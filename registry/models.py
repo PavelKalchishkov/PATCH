@@ -2,6 +2,7 @@ import uuid
 
 from django.contrib.gis.db import models
 from django.conf import settings
+from django.utils.translation import gettext_lazy as _
 from django.db.models.functions import Now
 from django.contrib.postgres.functions import RandomUUID
 from django.db.models import F, Q
@@ -17,7 +18,7 @@ class CityDistrict(models.Model):
     created_at = models.DateTimeField(db_default=Now())
 
     def __str__(self):
-        return self.company_name
+        return self.name_bg
 
     class Meta:
         db_table = "city_districts"
@@ -93,9 +94,20 @@ class DamageCatalog(models.Model):
     default_repair_method = models.CharField(max_length=250, blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
 
+    def __str__(self):
+        return self.name_bg
+
     class Meta:
         db_table = "damage_catalog"
         constraints = [models.CheckConstraint(condition=Q(base_price_per_unit__gte=0), name="catalog_rate_nonnegative")]
+
+
+REPORT_STATUS_LABELS = {
+    "submitted": _("Submitted"), "processing": _("Processing"), "pending_manual_review": _("Awaiting review"),
+    "verified": _("Verified"), "merged_duplicate": _("Duplicate"), "assigned_to_task": _("Assigned"),
+    "repaired_by_contractor": _("Repaired by contractor"), "awaiting_inspection": _("Awaiting inspection"),
+    "repaired": _("Repaired"), "rejected": _("Rejected"),
+}
 
 
 class RoadReport(UUIDRecord):
@@ -117,6 +129,14 @@ class RoadReport(UUIDRecord):
     moderation_notes = models.TextField(null=True, blank=True)
     created_at = models.DateTimeField(db_default=Now())
     updated_at = models.DateTimeField(db_default=Now())
+
+    @property
+    def status_label(self):
+        return REPORT_STATUS_LABELS[self.status]
+
+    @property
+    def awaiting_review(self):
+        return self.status in {"submitted", "processing", "pending_manual_review"}
 
     class Meta:
         db_table = "road_reports"

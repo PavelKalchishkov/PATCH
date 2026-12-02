@@ -709,4 +709,18 @@ BG = {
     "This account hasn't sent any reports.": "Този профил не е подавал сигнали.",
     "Delete this report permanently? Its photos, any repair task and the contractor's photos, confirmations and votes are deleted too. This cannot be undone.":
         "Да се изтрие ли сигналът окончателно? Изтриват се и снимките му, задачата за ремонт със снимките на изпълнителя, потвържденията и гласовете. Действието е необратимо.",
+    "Damage type": "Вид повреда",
+    "The location is outside the registered districts.": "Местоположението е извън районите в регистъра.",
+    "Choose a district covering this location.": "Изберете един от районите, в които попада точката.",
+    "District lookup failed. Please retry.": "Районът не беше намерен. Опитайте отново.",
+    "Choose a damage type.": "Изберете вид повреда.",
+    "Verified reports from the registry. Select a marker to see the damage and its location.": "Картата показва потвърдените сигнали. Изберете маркер, за да видите повредата и местоположението ѝ.",
+    "Original photo": "Оригинална снимка",
+    "Verify report": "Потвърди сигнала",
+    "Registry reports awaiting review": "Сигнали от регистъра за проверка",
+    "Photo unavailable": "Снимката е недостъпна",
+    "Please try again.": "Опитайте отново.",
+    "Confirmed after review.": "Потвърден след преглед.",
+    "Repaired by contractor": "Ремонтиран от изпълнителя",
+    "Awaiting inspection": "Очаква инспекция",
 }

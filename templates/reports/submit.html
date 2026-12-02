@@ -47,26 +47,18 @@
       <span id="location-text">{% trans "Getting your location…" %}</span>
     </p>
 
-    <div class="duplicate-panel" id="duplicate-panel" role="alertdialog" aria-labelledby="duplicate-title" hidden>
-      <strong id="duplicate-title">{% trans "Is this the same problem?" %}</strong>
-      <span class="muted">{% trans "Someone already reported a problem right here. If it's the same one, add your photo to it instead of sending a new report." %}</span>
-      <div id="duplicate-list" class="duplicate-list"></div>
-      <button type="button" class="btn ghost" id="duplicate-different">{% trans "No, it's a different problem" %}</button>
-    </div>
-
     <form method="post" enctype="multipart/form-data" id="report-form" novalidate>{% csrf_token %}
       <input type="file" name="original_image" id="id_original_image" accept="image/jpeg" hidden>
-      {{ form.latitude }}{{ form.longitude }}{{ form.location_accuracy }}{{ form.captured_at }}{{ form.confirm_new }}
-      <label for="{{ form.street_name.id_for_label }}">{% trans "Street" %}</label>{{ form.street_name }}
-      <label for="{{ form.district.id_for_label }}">{% trans "District" %}</label>{{ form.district }}
+      {{ form.latitude }}{{ form.longitude }}{{ form.location_accuracy }}{{ form.captured_at }}
+      <label for="id_catalog">{% trans "Damage type" %}</label>{{ form.catalog }}
+      <label for="id_description">{% trans "Description" %}</label>{{ form.description }}
+      <div id="district-choice" hidden>
+        <label for="id_district">{% trans "District" %}</label>
+        <select id="id_district" name="district" class="input"></select>
+      </div>
       <p class="field-hint" id="address-status" aria-live="polite" hidden></p>
-      <button class="btn" type="submit" id="report-submit">{% trans "Submit and analyse" %}</button>
-    </form>
-    {# Sends the same photo and location as a confirmation of an existing report. #}
-    <form method="post" enctype="multipart/form-data" id="confirm-form" hidden>{% csrf_token %}
-      <input type="file" name="photo" id="confirm-photo" hidden>
-      <input type="hidden" name="latitude"><input type="hidden" name="longitude">
-      <input type="hidden" name="location_accuracy"><input type="hidden" name="captured_at">
+      <button type="button" class="btn ghost btn-sm" id="retry-district" hidden>{% trans "Try again" %}</button>
+      <button class="btn" type="submit" id="report-submit">{% trans "Submit report" %}</button>
     </form>
     {% endif %}
   </div>
@@ -80,7 +72,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 {% if report_block %}
 <script>
-  const map = L.map('picker').setView([42.6977, 23.3219], 12);
+  const map = L.map('picker').setView([43.84, 25.96], 12);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19}).addTo(map);
 </script>
 {% else %}
@@ -103,15 +95,11 @@
     noLocation: "{% filter escapejs %}{% trans "Your location wasn't captured. Allow location access and take the photo again." %}{% endfilter %}",
     tooOld: "{% filter escapejs %}{% trans 'The photo is too old. Take a new photo and send the report right away.' %}{% endfilter %}",
     sending: "{% filter escapejs %}{% trans 'Sending…' %}{% endfilter %}",
-    lookingUp: "{% filter escapejs %}{% trans 'Looking up the street…' %}{% endfilter %}",
-    filled: "{% filter escapejs %}{% trans 'Filled in from where you took the photo. You can change it.' %}{% endfilter %}",
-    notFound: "{% filter escapejs %}{% trans 'No street name was found at this point. Please type it in.' %}{% endfilter %}",
-    failed: "{% filter escapejs %}{% trans "The street couldn't be looked up right now. Please type it in." %}{% endfilter %}",
+    outside: "{% filter escapejs %}{% trans 'The location is outside the registered districts.' %}{% endfilter %}",
+    choose: "{% filter escapejs %}{% trans 'Choose a district covering this location.' %}{% endfilter %}",
+    lookupFailed: "{% filter escapejs %}{% trans 'District lookup failed. Please retry.' %}{% endfilter %}",
+    catalog: "{% filter escapejs %}{% trans 'Choose a damage type.' %}{% endfilter %}",
   };
-  T.dupAdd = "{% filter escapejs %}{% trans 'Yes, add my photo to this report' %}{% endfilter %}";
-  T.dupMine = "{% filter escapejs %}{% trans 'You reported this one yourself.' %}{% endfilter %}";
-  T.dupDone = "{% filter escapejs %}{% trans 'You already added a photo to this one.' %}{% endfilter %}";
-  T.dupAway = "{% filter escapejs %}{% trans '{m} m away' %}{% endfilter %}";
   // Same wording as reports/photo_quality.py, which checks again on the server.
   T.photoProblem = {
     too_small: "{% filter escapejs %}{% trans 'The photo is too small. Take it with the camera on this page.' %}{% endfilter %}",
@@ -121,7 +109,6 @@
     blurry: "{% filter escapejs %}{% trans 'The photo is too blurry. Hold the phone still for a moment and take it again.' %}{% endfilter %}",
   };
   const geocodeUrl = "{% url 'reports:geocode' %}";
-  const nearbyUrl = "{% url 'reports:nearby' %}";
   const MAX_PHOTO_AGE_MS = 15 * 60 * 1000;
   const FRESH_FIX_MS = 30 * 1000;
   const MAX_PHOTO_SIDE = 2048;
@@ -138,7 +125,7 @@
   [lat, lng, accuracy, capturedAt].forEach((input) => { input.value = ''; });
 
   // ---- Map: shows where you are; the pin can't be placed by hand ----
-  const map = L.map('picker').setView([42.6977, 23.3219], 13);
+  const map = L.map('picker').setView([43.84, 25.96], 13);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19}).addTo(map);
   let hereMarker = null, accuracyCircle = null, photoMarker = null;
 
@@ -339,7 +326,6 @@
     showPhotoPin(fix, imageUrl);
     errorBox.hidden = true;
     lookupAddress();
-    checkNearby();
   }
 
   function retakePhoto() {
@@ -353,7 +339,7 @@
     shutter.hidden = false;
     retake.hidden = true;
     clearPhotoPin();
-    resetDuplicateQuestion();
+    clearDistricts();
     lastFix = null;
     startWatching();
     startCamera();
@@ -382,135 +368,50 @@
     startWatching();
   }
 
-  // ---- Street and district from the photo's location ----
-  // A field the user typed in is never overwritten; one we filled is updated on a retake.
-  const streetInput = $('{{ form.street_name.id_for_label }}');
-  const districtInput = $('{{ form.district.id_for_label }}');
-  const addressStatus = $('address-status');
-  const autofilled = new WeakSet();
-  [streetInput, districtInput].forEach((input) => {
-    input.addEventListener('input', () => {
-      autofilled.delete(input);
-      input.classList.remove('is-autofilled');
-    });
-  });
-  let lookupController = null;
-  const canFill = (input) => !input.value.trim() || autofilled.has(input);
-  function showAddressStatus(text) {
-    addressStatus.textContent = text;
-    addressStatus.hidden = !text;
+  const district = $('id_district');
+  const districtChoice = $('district-choice');
+  const statusText = $('address-status');
+  const retryDistrict = $('retry-district');
+  const submitButton = $('report-submit');
+  retryDistrict.addEventListener('click', lookupAddress);
+  let lookupController;
+
+  function clearDistricts() {
+    lookupController?.abort();
+    district.replaceChildren();
+    districtChoice.hidden = true;
+    statusText.hidden = true;
+    retryDistrict.hidden = true;
+    submitButton.disabled = false;
   }
+
   async function lookupAddress() {
-    if (!canFill(streetInput) && !canFill(districtInput)) return;
-    if (lookupController) lookupController.abort();
+    clearDistricts();
+    submitButton.disabled = true;
     lookupController = new AbortController();
-    showAddressStatus(T.lookingUp);
     try {
-      const params = new URLSearchParams({ lat: lat.value, lng: lng.value });
-      const response = await fetch(`${geocodeUrl}?${params}`, { signal: lookupController.signal });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const address = await response.json();
-      let filledAny = false;
-      for (const [input, value] of [[streetInput, address.street], [districtInput, address.district]]) {
-        if (value && canFill(input)) {
-          input.value = value;
-          autofilled.add(input);
-          input.classList.add('is-autofilled');
-          filledAny = true;
-        }
-      }
-      showAddressStatus(filledAny ? T.filled : (address.street ? '' : T.notFound));
+      const params = new URLSearchParams({lat: lat.value, lng: lng.value});
+      const response = await fetch(`${geocodeUrl}?${params}`, {signal: lookupController.signal});
+      if (!response.ok) throw new Error();
+      const {districts} = await response.json();
+      if (districts.length > 1) district.add(new Option(T.choose, ''));
+      for (const item of districts) district.add(new Option(item.name_bg, item.id));
+      districtChoice.hidden = districts.length < 2;
+      submitButton.disabled = districts.length === 0;
+      statusText.textContent = districts.length ? (districts.length === 1 ? districts[0].name_bg : T.choose) : T.outside;
     } catch (error) {
-      if (error.name !== 'AbortError') showAddressStatus(T.failed);
+      if (error.name === 'AbortError') return;
+      statusText.textContent = T.lookupFailed;
+      retryDistrict.hidden = false;
     }
+    statusText.hidden = false;
   }
-
-  // ---- Already reported nearby? ----
-  const dupPanel = $('duplicate-panel'), dupList = $('duplicate-list');
-  const confirmNew = $('id_confirm_new');
-  let duplicateDecisionPending = false;
-
-  function resetDuplicateQuestion() {
-    duplicateDecisionPending = false;
-    confirmNew.checked = false;
-    confirmNew.value = '';
-    dupPanel.hidden = true;
-    dupList.innerHTML = '';
-  }
-
-  function escapeHtml(value) {
-    const node = document.createElement('span');
-    node.textContent = value == null ? '' : String(value);
-    return node.innerHTML;
-  }
-
-  async function checkNearby() {
-    try {
-      const params = new URLSearchParams({ lat: lat.value, lng: lng.value });
-      const response = await fetch(`${nearbyUrl}?${params}`);
-      if (!response.ok) return;
-      const { reports } = await response.json();
-      if (!reports.length) return;
-      dupList.innerHTML = '';
-      for (const r of reports) {
-        const item = document.createElement('div');
-        item.className = 'duplicate-item';
-        let action = `<button type="button" class="btn btn-sm" data-confirm="${escapeHtml(r.confirm_url)}">${escapeHtml(T.dupAdd)}</button>`;
-        if (r.mine) action = `<span class="muted small">${escapeHtml(T.dupMine)}</span>`;
-        else if (r.already_confirmed) action = `<span class="muted small">${escapeHtml(T.dupDone)}</span>`;
-        item.innerHTML = `
-          ${r.image ? `<img src="${escapeHtml(r.image)}" alt="">` : '<span class="duplicate-noimg"></span>'}
-          <div>
-            <strong>${escapeHtml(r.title)}</strong>
-            <span class="muted small">${escapeHtml(r.damages)} · ${escapeHtml(T.dupAway.replace('{m}', r.distance_m))}</span>
-            <span class="badge ${escapeHtml(r.status)}">${escapeHtml(r.status_label)}</span>
-            ${action}
-          </div>`;
-        dupList.appendChild(item);
-      }
-      dupList.querySelectorAll('[data-confirm]').forEach((button) => {
-        button.addEventListener('click', () => sendAsConfirmation(button.dataset.confirm, button));
-      });
-      duplicateDecisionPending = true;
-      dupPanel.hidden = false;
-      dupPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    } catch (error) {
-      // If the check fails the server still asks before saving a duplicate.
-    }
-  }
-
-  function sendAsConfirmation(url, button) {
-    const confirmForm = $('confirm-form');
-    confirmForm.action = url;
-    const transfer = new DataTransfer();
-    transfer.items.add(fileInput.files[0]);
-    $('confirm-photo').files = transfer.files;
-    for (const [name, source] of [['latitude', lat], ['longitude', lng], ['location_accuracy', accuracy], ['captured_at', capturedAt]]) {
-      confirmForm.querySelector(`[name="${name}"]`).value = source.value;
-    }
-    button.disabled = true;
-    button.textContent = T.sending;
-    confirmForm.submit();
-  }
-
-  $('duplicate-different').addEventListener('click', () => {
-    duplicateDecisionPending = false;
-    confirmNew.value = 'on';
-    dupPanel.hidden = true;
-  });
 
   // ---- Sending ----
   form.addEventListener('submit', (event) => {
-    if (duplicateDecisionPending) {
-      // The question is the next step, so take the person there instead of showing an error.
-      event.preventDefault();
-      dupPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      dupPanel.classList.remove('is-flash');
-      void dupPanel.offsetWidth;
-      dupPanel.classList.add('is-flash');
-      return;
-    }
     const problems = [];
+    if (!$('id_catalog').value) problems.push(T.catalog);
+    if (!districtChoice.hidden && !district.value) problems.push(T.choose);
     if (!fileInput.files.length) problems.push(T.noPhoto);
     else if (!lat.value || !lng.value || !accuracy.value) problems.push(T.noLocation);
     else if (Date.now() - Number(capturedAt.value) > MAX_PHOTO_AGE_MS) problems.push(T.tooOld);
@@ -527,9 +428,8 @@
       errorBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
-    const button = $('report-submit');
-    button.disabled = true;
-    button.textContent = T.sending;
+    submitButton.disabled = true;
+    submitButton.textContent = T.sending;
   });
 </script>
 {% endif %}

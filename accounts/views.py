@@ -109,10 +109,12 @@ def profile(request):
     else:
         reports_url = reverse("reports:mine")
         reports = user.road_reports.all()
+        registry = user.roadreport_set.all()
         stats = [
-            (reports.count(), _("Reports"), reports_url),
-            (reports.exclude(status__in=[ReportStatus.REPAIRED, ReportStatus.REJECTED]).count(), _("Open"), reports_url),
-            (reports.filter(status=ReportStatus.REPAIRED).count(), pgettext("count", "Repaired"), reports_url),
+            (reports.count() + registry.count(), _("Reports"), reports_url),
+            (reports.exclude(status__in=[ReportStatus.REPAIRED, ReportStatus.REJECTED]).count()
+             + registry.exclude(status__in=["repaired", "rejected", "merged_duplicate"]).count(), _("Open"), reports_url),
+            (reports.filter(status=ReportStatus.REPAIRED).count() + registry.filter(status="repaired").count(), pgettext("count", "Repaired"), reports_url),
         ]
     initials = user.initials
     # With no mail server, the link can't reach anyone's inbox, so show it here (development only).
@@ -176,7 +178,7 @@ def _report_sending(request, outcome, user):
 
 @role_required(UserRole.ADMIN)
 def user_directory(request):
-    users = User.objects.annotate(report_count=Count("road_reports"))
+    users = User.objects.annotate(report_count=Count("road_reports", distinct=True) + Count("roadreport", distinct=True))
     pending = [u for u in users if u.has_pending_role_request]
     return render(
         request,
@@ -194,6 +196,7 @@ def user_reports(request, user_id):
         "reports": reports,
         "title": _("Reports by %(name)s") % {"name": account.full_name},
         "account": account,
+        "registry_reports": account.roadreport_set.select_related("catalog", "district", "street").order_by("-created_at"),
         "admin_view": True,
     })
 

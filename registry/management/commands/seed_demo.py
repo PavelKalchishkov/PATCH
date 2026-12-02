@@ -1,26 +1,16 @@
 from datetime import timedelta
 
 from django.contrib.auth.hashers import make_password
-from django.contrib.gis.geos import LineString, MultiLineString, MultiPolygon, Point, Polygon
+from django.contrib.gis.geos import Point
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 from django.utils import timezone
 
-from registry import workflow as flow
 from accounts.models import User
+from registry import workflow as flow
+from registry.demo_geography import CATALOG, seed_geography
 from registry.models import (BOQItem, CityDistrict, Contract, ContractCategory, Contractor, DamageCatalog,
-                             DamageDetection, RepairTask, Street, RepairTaskItem)
-
-
-CATALOG = [
-    ("POTHOLE", "road_surface", "Дупка", "м²", True),
-    ("CRACK", "road_surface", "Пукнатина", "м", True),
-    ("BROKEN_CURB", "sidewalk_curb", "Счупен бордюр", "м", False),
-    ("STREETLIGHT_OUT", "street_lighting", "Неработеща лампа", "бр.", False),
-    ("TRAFFIC_LIGHT_FAULT", "traffic_signaling", "Повреден светофар", "бр.", False),
-    ("FALLEN_TREE", "trees_greenery", "Паднало дърво", "бр.", False),
-    ("BUS_STOP", "public_facilities", "Повредена спирка", "бр.", False),
-]
+                             DamageDetection, RepairTask, RepairTaskItem)
 
 
 class Command(BaseCommand):
@@ -34,17 +24,11 @@ class Command(BaseCommand):
         if RepairTask.objects.filter(task_number=number).exists():
             self.stdout.write("Demo already present.")
             return
-        if CityDistrict.objects.exists() or DamageCatalog.objects.exists():
-            raise CommandError("Demo requires a clean workspace with no existing registry data.")
-        district = CityDistrict.objects.create(code="DEMO_RUSE", name_bg="Русе – демонстрационен район",
-            boundary_geom=MultiPolygon(Polygon.from_bbox((25.94,43.83,25.96,43.85)), srid=4326),
-            center_geom=Point(25.95,43.84,srid=4326))
-        Street.objects.create(district=district,name_bg="Демонстрационна",
-            line_geom=MultiLineString(LineString((25.94,43.84),(25.96,43.84)),srid=4326))
-        catalog = {}
-        for code, category, name, unit, area in CATALOG:
-            catalog[code] = DamageCatalog.objects.create(damage_code=code, category=category,
-                name_bg=name, unit_of_measure=unit, requires_area_calc=area, base_price_per_unit=25)
+        if (CityDistrict.objects.exclude(code__in=["DEMO_RUSE", "DEMO_RUSE_EAST"]).exists()
+                or DamageCatalog.objects.exclude(damage_code__in=[row[0] for row in CATALOG]).exists()):
+            raise CommandError("Workshop expects the demo geography and catalog.")
+        seed_geography()
+        catalog = DamageCatalog.objects.in_bulk(field_name="damage_code")
         firm = Contractor.objects.create(company_name="Демо ремонти", eik_bulstat="DEMO-FIRM")
         today = timezone.localdate()
         contract = Contract.objects.create(contractor=firm,contract_number="DEMO-CONTRACT",

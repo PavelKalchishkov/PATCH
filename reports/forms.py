@@ -3,7 +3,8 @@ import time
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
-from reports.models import RoadReport
+from django.contrib.gis.geos import Point
+from registry.models import CityDistrict, DamageCatalog
 from reports.photo_quality import validate_photo
 
 
@@ -42,35 +43,41 @@ class CameraCaptureMixin:
 
 def _location_fields():
     return {
-        "latitude": forms.DecimalField(max_digits=9, decimal_places=6, widget=forms.HiddenInput(), localize=False),
-        "longitude": forms.DecimalField(max_digits=9, decimal_places=6, widget=forms.HiddenInput(), localize=False),
+        "latitude": forms.DecimalField(max_digits=9, decimal_places=6, min_value=-90, max_value=90, widget=forms.HiddenInput(), localize=False),
+        "longitude": forms.DecimalField(max_digits=9, decimal_places=6, min_value=-180, max_value=180, widget=forms.HiddenInput(), localize=False),
         # Filled in by the camera page at the moment the photo is taken.
         "location_accuracy": forms.FloatField(widget=forms.HiddenInput(), min_value=0, localize=False),
         "captured_at": forms.IntegerField(widget=forms.HiddenInput(), localize=False),
     }
 
 
-class ReportSubmitForm(CameraCaptureMixin, forms.ModelForm):
+class ReportSubmitForm(CameraCaptureMixin, forms.Form):
+    catalog = forms.ModelChoiceField(queryset=DamageCatalog.objects.order_by("name_bg"))
+    district = forms.IntegerField(required=False, min_value=1)
+    description = forms.CharField(required=False, max_length=2000, widget=forms.Textarea(attrs={"rows": 2}))
+    original_image = forms.ImageField(validators=[validate_photo])
     latitude = _location_fields()["latitude"]
     longitude = _location_fields()["longitude"]
     location_accuracy = _location_fields()["location_accuracy"]
     captured_at = _location_fields()["captured_at"]
-    # Set when the citizen says a nearby existing report is a different problem.
-    confirm_new = forms.BooleanField(required=False, widget=forms.HiddenInput())
-
-    class Meta:
-        model = RoadReport
-        fields = ("street_name", "district", "original_image", "latitude", "longitude")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        for name, field in self.fields.items():
-            if not isinstance(field.widget, forms.HiddenInput):
-                field.widget.attrs["class"] = "input"
         self._setup_capture_messages("original_image")
-        self.fields["original_image"].validators.append(validate_photo)
-        self.fields["street_name"].widget.attrs["placeholder"] = _("Street or boulevard")
-        self.fields["district"].widget.attrs["placeholder"] = _("District / municipality")
+
+    def clean(self):
+        data = super().clean()
+        if "latitude" in data and "longitude" in data:
+            point = Point(float(data["longitude"]), float(data["latitude"]), srid=4326)
+            districts = list(CityDistrict.objects.filter(boundary_geom__covers=point).values_list("pk", flat=True))
+            if not districts:
+                self.add_error("district", _("The location is outside the registered districts."))
+            elif data.get("district") is not None and data["district"] not in districts:
+                self.add_error("district", _("Choose a district covering this location."))
+            elif len(districts) > 1 and not data.get("district"):
+                self.add_error("district", _("Choose a district covering this location."))
+            data["point"] = point
+        return data
 
 
 class ConfirmationForm(CameraCaptureMixin, forms.Form):

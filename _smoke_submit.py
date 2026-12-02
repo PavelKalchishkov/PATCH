@@ -1,5 +1,10 @@
+"""Exercise stage 2 against a running local demo, creating one verified report."""
 import io
+import json
+import re
+import time
 from http.cookiejar import CookieJar
+from urllib.parse import urlsplit
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 from PIL import Image
@@ -41,10 +46,8 @@ status, html = get("/reports/submit/")
 print("submit form", status)
 token = csrf_from(html)
 
-img = Image.new("RGB", (640, 480), (40, 40, 40))
-for x in range(200, 420):
-    for y in range(160, 340):
-        img.putpixel((x, y), (12, 12, 12))
+catalog = re.search(r'<select[^>]+name="catalog"[^>]*>.*?<option value="(\d+)"', html, re.S).group(1)
+img = Image.effect_noise((480, 480), 60).convert("RGB")
 buf = io.BytesIO()
 img.save(buf, format="JPEG")
 jpeg = buf.getvalue()
@@ -60,12 +63,11 @@ def add_field(name, value):
 
 
 add_field("csrfmiddlewaretoken", token)
-add_field("street_name", "bul. Vitosha")
-add_field("district", "Sofia")
-add_field("latitude", "42.697700")
-add_field("longitude", "23.321900")
-add_field("device_make", "Pixel")
-add_field("capture_angle", "30")
+add_field("catalog", catalog)
+add_field("latitude", "43.840000")
+add_field("longitude", "25.950000")
+add_field("location_accuracy", "4")
+add_field("captured_at", str(int(time.time() * 1000)))
 parts.append(
     (
         f"--{boundary}\r\nContent-Disposition: form-data; name=\"original_image\"; filename=\"hole.jpg\"\r\n"
@@ -85,7 +87,25 @@ req = Request(
     },
 )
 resp = opener.open(req)
-print("submitted", resp.status, resp.geturl())
-html = resp.read().decode("utf-8", "ignore")
-print("has detection", "POTHOLE" in html or "Дупка" in html or "detection" in html.lower())
-print("has image", "annotated" in html or "/media/" in html)
+detail = urlsplit(resp.geturl()).path
+assert resp.status == 200 and detail.startswith("/reports/registry/"), detail
+report_id = detail.strip("/").split("/")[-1]
+assert detail in get("/reports/mine/")[1]
+assert opener.open(BASE + detail + "original/").read() == jpeg
+
+def public_ids():
+    with build_opener().open(BASE + "/damages/map.geojson") as response:
+        return {f["properties"]["id"]: f for f in json.load(response)["features"]}
+
+assert report_id not in public_ids()
+opener = build_opener(HTTPCookieProcessor(CookieJar()))
+login("inspector@patch.local", "inspector123")
+assert detail in get("/reports/moderation/")[1]
+review = Request(BASE + detail + "verify/", data=("csrfmiddlewaretoken=" + csrf_from(get(detail)[1])).encode(),
+                 headers={"Referer": BASE + detail})
+opener.open(review).close()
+feature = public_ids()[report_id]
+assert feature["geometry"]["coordinates"] == [25.95, 43.84]
+assert feature["properties"]["street_name"] == "Демонстрационна"
+assert feature["properties"]["status"] == "verified"
+print("Verified registry submission, private original, moderation and public map:", report_id)

@@ -103,10 +103,8 @@ If you set the start commands in the dashboard instead of using the `Procfile`, 
 
 - **Costs:** the Trial is a one-time $5 credit for 30 days; trial data is deleted 30 days after
   it runs out. Hobby is $5/month including $5 of usage.
-- **Photos** are served by Django from the volume. Fine for testing; a busy site would move them to
-  object storage (S3, Cloudflare R2).
+- **Registry originals** require a private S3 bucket and an HTTPS endpoint. Configure the `PATCH_S3_*` variables described in the [project README](../../README.md). The volume holds legacy prototype uploads.
 - **Your local data stays local.** The online site starts empty apart from the damage catalog.
-  Copying it over is possible with `pg_dump`/`pg_restore` plus the `media/` folder.
+  Copying it over is possible with `pg_dump`/`pg_restore` plus the `media/` folder and the private S3 objects.
 - **Logs:** web service → **Deployments** → **View logs**. Errors show up there.
-- **Street autofill** uses OpenStreetMap's free Nominatim service, fine for testing; heavy use needs
-  a self-hosted or paid geocoder.
+- **District and street lookup** uses the PostGIS geography loaded for the deployment. Run `python manage.py seed_geography` for the synthetic Ruse demo.

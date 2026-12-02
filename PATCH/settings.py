@@ -228,3 +228,12 @@ else:
             "OPTIONS": {"file_path": BASE_DIR / "sent_emails"},
         },
     }
+
+# Private originals in the registry. Compose supplies the local TLS trust anchor.
+PATCH_S3_ENDPOINT = os.getenv("PATCH_S3_ENDPOINT", "")
+PATCH_S3_BUCKET = os.getenv("PATCH_S3_BUCKET", "patch-originals")
+PATCH_S3_CA = os.getenv("PATCH_S3_CA") or True
+PATCH_S3_KEY = os.getenv("PATCH_S3_KEY")
+PATCH_S3_SECRET = os.getenv("PATCH_S3_SECRET")
+PATCH_S3_SECRET_FILE = os.getenv("PATCH_S3_SECRET_FILE")
+PATCH_S3_REGION = os.getenv("PATCH_S3_REGION", "us-east-1")

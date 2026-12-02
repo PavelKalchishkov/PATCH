@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{{ report.catalog.name_bg }}{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{{ report.catalog.name_bg }}</h2>
+  <p>{{ report.district.name_bg }}{% if report.street %} · {{ report.street.street_type }} {{ report.street.name_bg }}{% endif %}</p>
+  <p><span class="badge {{ report.status }}">{{ report.status_label }}</span> · {{ report.created_at|date:"d.m.Y H:i" }}</p>
+  {% if report.citizen_description %}<p>{{ report.citizen_description }}</p>{% endif %}
+  <a href="{% url 'reports:original' report.pk %}">{% trans "Original photo" %}</a>
+  {% if user.can_moderate and report.awaiting_review %}
+    <form method="post" action="{% url 'reports:registry_verify' report.pk %}">{% csrf_token %}
+      <button class="btn" type="submit">{% trans "Verify report" %}</button>
+    </form>
+  {% endif %}
+</section>
+{% endblock %}

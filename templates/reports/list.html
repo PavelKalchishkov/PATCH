@@ -13,6 +13,12 @@
   <table class="table">
     <thead><tr><th>{% trans "Street" %}</th><th>{% trans "Status" %}</th><th>{% trans "Filed" %}</th><th></th></tr></thead>
     <tbody>
+      {% for report in registry_reports %}
+      <tr>
+        <td><a href="{% url 'reports:registry_detail' report.pk %}">{{ report.catalog.name_bg }}</a> · {{ report.district.name_bg }}{% if report.street %} · {{ report.street.name_bg }}{% endif %}</td>
+        <td>{{ report.status_label }}</td><td>{{ report.created_at|date:"d.m.Y H:i" }}</td><td></td>
+      </tr>
+      {% endfor %}
       {% for report in reports %}
       <tr class="click-row{% if report.status == 'repaired' %} is-repaired{% endif %}">
         <td>
@@ -40,9 +46,9 @@
           {% endif %}
         </td>
       </tr>
-      {% empty %}
+      {% empty %}{% if not registry_reports %}
       <tr><td colspan="4" class="muted">{% if admin_view %}{% trans "This account hasn't sent any reports." %}{% else %}{% trans "No reports yet." %}{% endif %}</td></tr>
-      {% endfor %}
+      {% endif %}{% endfor %}
     </tbody>
   </table>
 </section>

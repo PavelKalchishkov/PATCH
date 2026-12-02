@@ -32,7 +32,7 @@
         {% if user.is_contractor %}
           <a href="{% url 'repairs:available' %}">{% trans "Available work" %}</a>
         {% elif not user.is_admin_role %}
-          <a href="{% url 'reports:submit' %}">{% trans "Report damage" %}</a>
+          {% if user.is_citizen %}<a href="{% url 'reports:submit' %}">{% trans "Report damage" %}</a>{% endif %}
           <a href="{% url 'reports:mine' %}">{% trans "My reports" %}</a>
         {% endif %}
         {% if user.can_moderate %}

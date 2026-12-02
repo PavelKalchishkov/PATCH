@@ -25,11 +25,12 @@ def acting(user_id, roles, reason):
                            [previous_actor or "", previous_reason or ""])
 
 
-def submit(user_id, catalog_id, point, photo_url, description="", district_id=None, street_id=None):
+def submit(user_id, catalog_id, point, photo_url, description="", district_id=None, street_id=None, *,
+           device_metadata=None):
     with acting(user_id, {"citizen"}, "Подаване на сигнал"):
         report = RoadReport.objects.create(user_id=user_id, catalog_id=catalog_id, geom=point,
                      original_image_url=photo_url, citizen_description=description,
-                     district_id=district_id, street_id=street_id)
+                     district_id=district_id, street_id=street_id, device_metadata=device_metadata)
         report.refresh_from_db()
         return report
 

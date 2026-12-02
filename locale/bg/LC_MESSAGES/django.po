@@ -2388,3 +2388,52 @@ msgstr "Неуспешна"
 #~ msgid "Point"
 #~ msgstr "Точка"
 
+
+msgid "Damage type"
+msgstr "Вид повреда"
+
+msgid "Description"
+msgstr "Описание"
+
+msgid "The location is outside the registered districts."
+msgstr "Местоположението е извън районите в регистъра."
+
+msgid "Choose a district covering this location."
+msgstr "Изберете един от районите, в които попада точката."
+
+msgid "District lookup failed. Please retry."
+msgstr "Районът не беше намерен. Опитайте отново."
+
+msgid "Choose a damage type."
+msgstr "Изберете вид повреда."
+
+msgid ""
+"Verified reports from the registry. Select a marker to see the damage and "
+"its location."
+msgstr ""
+"Картата показва потвърдените сигнали. Изберете маркер, за да видите "
+"повредата и местоположението ѝ."
+
+msgid "Original photo"
+msgstr "Оригинална снимка"
+
+msgid "Verify report"
+msgstr "Потвърди сигнала"
+
+msgid "Registry reports awaiting review"
+msgstr "Сигнали от регистъра за проверка"
+
+msgid "Photo unavailable"
+msgstr "Снимката е недостъпна"
+
+msgid "Please try again."
+msgstr "Опитайте отново."
+
+msgid "Confirmed after review."
+msgstr "Потвърден след преглед."
+
+msgid "Repaired by contractor"
+msgstr "Ремонтиран от изпълнителя"
+
+msgid "Awaiting inspection"
+msgstr "Очаква инспекция"

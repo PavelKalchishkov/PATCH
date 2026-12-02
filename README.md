@@ -9,7 +9,7 @@ Built with Django 6.1, Python 3.12 and PostgreSQL with PostGIS.
 See the [project documentation](docs/README.md) for the system overview, data model,
 development plan, and deployment guide.
 
-## Stage 1 — shared accounts and PostGIS
+## Local demo with PostGIS and private photo storage
 
 Start Docker Desktop (Linux containers). Put two different random passwords in a local
 `.env` file as `PATCH_OWNER_PASSWORD` and `PATCH_APP_PASSWORD`. Compose keeps the
@@ -18,9 +18,23 @@ database in its own volume. The site listens on localhost port 8000, or `PATCH_W
 ```sh
 docker compose up --build -d web
 docker compose run --rm migrate python manage.py seed_patch
+docker compose run --rm migrate python manage.py seed_geography
 ```
 
-Open <http://localhost:8000/>. Sign in with each demo account in the table below,
+Open <http://localhost:8000/>. To exercise stage 2, sign in as the demo citizen, select a damage type and take a photo. The demo covers two synthetic districts near Ruse. For a desktop walkthrough, set the browser's geolocation override before taking the photo.
+
+| Latitude | Longitude | Expected location |
+| --- | --- | --- |
+| 43.840000 | 25.950000 | Western district, Демонстрационна street |
+| 43.840000 | 25.970000 | Eastern district, a different street also named Демонстрационна |
+| 43.840000 | 25.960000 | Shared boundary, select either district |
+| 43.845000 | 25.950000 | Western district only, no street within 30 m |
+
+Open **My reports**, then sign in as the inspector, open **Review** and verify the report. The public map now shows its location. Only the author and municipal reviewers can open the original photo. For an automated HTTP walkthrough against a disposable running demo on port 8000, run `python _smoke_submit.py` with Pillow installed. Each run creates and verifies one signal.
+
+Compose initializes a private VersityGW S3 bucket over HTTPS. Docker volumes hold the objects, a local certificate and a generated storage password. The storage service has no published host port. Outside Compose, configure `PATCH_S3_ENDPOINT` (HTTPS origin), `PATCH_S3_BUCKET`, `PATCH_S3_REGION`, `PATCH_S3_KEY` and `PATCH_S3_SECRET` (or `PATCH_S3_SECRET_FILE`), and optionally `PATCH_S3_CA` for a private CA. Provision a private bucket with read, write and delete access for the application.
+
+Sign in with each demo account in the table below,
 visit the profile, then open `/accounts/users/`. Only the administrator should see
 the user directory. Register a new citizen, open the email verification link on the
 local profile, sign out, and sign in again. Stop the local stack with `docker compose stop`.
@@ -110,6 +124,7 @@ instead, and the profile page shows the verification link directly.
 ```bash
 python manage.py migrate
 python manage.py seed_patch
+python manage.py seed_geography
 ```
 
 `seed_patch` loads the damage catalog and four demo accounts:
@@ -138,11 +153,10 @@ Open <http://127.0.0.1:8000>.
   HTTPS. On your computer, `http://127.0.0.1:8000` works. A phone opening your computer's
   local IP over plain HTTP won't get the camera. To test on a phone, use the deployed site or
   an HTTPS tunnel.
-- **Uploaded photos** go to `media/`, which git ignores.
+- **Registry originals** are in private S3 storage. Older prototype uploads remain in `media/`.
 - **Django admin** is at `/admin/` (log in with the admin account).
 - **Error page previews** are at `/errors/<code>/` (for example `/errors/404/`) while `DEBUG` is on.
-- **Damage detection and face/number-plate blurring are placeholders**, not real models.
-  They run in a background thread after each report. To run any queued jobs by hand:
+- **Prototype vision jobs** use placeholder detection and blurring. Stage 2 registry reports go directly to the municipal review queue. To run queued prototype jobs by hand:
   `python manage.py process_vision_jobs`.
 
 ## Translations
