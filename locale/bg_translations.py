@@ -723,4 +723,12 @@ BG = {
     "Confirmed after review.": "Потвърден след преглед.",
     "Repaired by contractor": "Ремонтиран от изпълнителя",
     "Awaiting inspection": "Очаква инспекция",
+    "Pending manual review": "За ръчна проверка",
+    "Select a status or priority.": "Изберете статус или приоритет.",
+    "This pair of reports can no longer be linked.": "Тези два сигнала вече не могат да бъдат свързани.",
+    "Duplicate confirmed.": "Дубликатът е потвърден.",
+    "Select a report and enter a reason of up to 2000 characters.": "Изберете сигнал и въведете мотив до 2000 знака.",
+    "Main report status": "Статус на основния сигнал",
+    "Possible duplicates within 10 m": "Възможни дубликати в радиус 10 м",
+    "Link this submission to the selected main report": "Свържи този сигнал с избрания основен сигнал",
 }

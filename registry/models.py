@@ -103,11 +103,14 @@ class DamageCatalog(models.Model):
 
 
 REPORT_STATUS_LABELS = {
-    "submitted": _("Submitted"), "processing": _("Processing"), "pending_manual_review": _("Awaiting review"),
+    "submitted": _("Submitted"), "processing": _("Processing"), "pending_manual_review": _("Pending manual review"),
     "verified": _("Verified"), "merged_duplicate": _("Duplicate"), "assigned_to_task": _("Assigned"),
     "repaired_by_contractor": _("Repaired by contractor"), "awaiting_inspection": _("Awaiting inspection"),
     "repaired": _("Repaired"), "rejected": _("Rejected"),
 }
+
+
+PRIORITY_LABELS = {"low": _("Low"), "medium": _("Medium"), "high": _("High"), "critical": _("Critical")}
 
 
 class RoadReport(UUIDRecord):
@@ -161,6 +164,14 @@ class ReportHistory(UUIDRecord):
     new_priority = EnumField("severity_level", max_length=16)
     change_reason = models.TextField(null=True)
     created_at = models.DateTimeField(db_default=Now())
+
+    @property
+    def status_change(self):
+        return REPORT_STATUS_LABELS.get(self.old_status), REPORT_STATUS_LABELS[self.new_status]
+
+    @property
+    def priority_change(self):
+        return PRIORITY_LABELS.get(self.old_priority), PRIORITY_LABELS[self.new_priority]
 
     class Meta:
         db_table = "report_history"

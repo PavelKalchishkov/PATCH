@@ -4,7 +4,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from django.contrib import messages
 from django.db import transaction
 from django.contrib.gis.geos import Point
-from django.http import FileResponse, Http404, JsonResponse
+from django.http import FileResponse, Http404, HttpResponseForbidden, JsonResponse
 from django.views.decorators.cache import never_cache
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
@@ -18,7 +18,7 @@ from PATCH.errors import error_page
 from accounts.mixins import role_required
 from accounts.models import SPAM_STRIKE_LIMIT, User, UserRole
 from reports import antispam
-from reports.forms import ConfirmationForm, ReportSubmitForm
+from reports.forms import ConfirmationForm, DuplicateConfirmationForm, RegistryReviewForm, ReportSubmitForm
 from registry import photos, workflow
 from registry.models import CityDistrict, RoadReport as RegistryReport
 from reports.models import ReportConfirmation, ReportStatus, ReportVote, RoadReport, VoteKind
@@ -224,7 +224,7 @@ def my_reports(request):
 
 
 def registry_reports():
-    return RegistryReport.objects.select_related("catalog", "district", "street").order_by("-created_at")
+    return RegistryReport.objects.select_related("catalog", "district", "street", "parent_report").order_by("-created_at")
 
 
 def private_report(request, report_id):
@@ -236,8 +236,58 @@ def private_report(request, report_id):
 
 @login_required
 @never_cache
-def registry_detail(request, report_id):
-    return render(request, "reports/registry_detail.html", {"report": private_report(request, report_id)})
+def registry_detail(request, report_id, *, verify_only=False):
+    report = private_report(request, report_id)
+    can_review = request.user.role in {UserRole.ADMIN, UserRole.MUNICIPAL_OFFICIAL}
+    form = None
+    if request.method == "POST":
+        if not can_review:
+            return HttpResponseForbidden()
+        with transaction.atomic():
+            report = RegistryReport.objects.select_for_update().get(pk=report.pk)
+            data = request.POST
+            if verify_only:
+                data = {"status": "verified", "reason": request.POST.get("reason", "")}
+            form = RegistryReviewForm(data, report=report, user=request.user)
+            if form.is_valid():
+                data = form.cleaned_data
+                if data["priority"]:
+                    workflow.prioritize(request.user.pk, report.pk, data["priority"], data["reason"])
+                if data["status"]:
+                    workflow.moderate(request.user.pk, report.pk, data["status"], data["reason"])
+                return redirect("reports:registry_detail", report_id=report.pk)
+    elif can_review and (report.awaiting_review or (
+        request.user.is_inspector and report.status not in {"rejected", "merged_duplicate", "repaired"}
+    )):
+        form = RegistryReviewForm(report=report, user=request.user)
+    history = report.reporthistory_set.select_related("changed_by_user").order_by("-created_at", "-pk")
+    candidates = []
+    if can_review and (report.awaiting_review or report.status == "verified"):
+        distances = workflow.nearby(report.pk)
+        matches = registry_reports().in_bulk([pk for pk, _ in distances])
+        candidates = [(matches[pk], distance) for pk, distance in distances if pk in matches]
+    return render(request, "reports/registry_detail.html",
+                  {"report": report, "form": form, "history": history, "candidates": candidates},
+                  status=400 if request.method == "POST" else 200)
+
+
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+@require_POST
+def confirm_duplicate(request, report_id):
+    report = get_object_or_404(RegistryReport, pk=report_id)
+    if request.user.role not in {UserRole.ADMIN, UserRole.MUNICIPAL_OFFICIAL}:
+        return HttpResponseForbidden()
+    form = DuplicateConfirmationForm(request.POST)
+    if form.is_valid():
+        try:
+            workflow.merge(request.user.pk, report.pk, form.cleaned_data["parent"], form.cleaned_data["reason"])
+        except ValueError:
+            messages.error(request, _("This pair of reports can no longer be linked."))
+        else:
+            messages.success(request, _("Duplicate confirmed."))
+    else:
+        messages.error(request, _("Select a report and enter a reason of up to 2000 characters."))
+    return redirect("reports:registry_detail", report_id=report.pk)
 
 
 @login_required
@@ -262,12 +312,7 @@ def original_photo(request, report_id):
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 @require_POST
 def verify_registry_report(request, report_id):
-    report = get_object_or_404(RegistryReport, pk=report_id)
-    try:
-        workflow.moderate(request.user.pk, report.pk, "verified", _("Confirmed after review."))
-    except ValueError:
-        messages.info(request, _("This report has already been reviewed."))
-    return redirect("reports:registry_detail", report_id=report.pk)
+    return registry_detail(request, report_id, verify_only=True)
 
 
 def report_detail(request, report_id):

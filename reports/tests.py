@@ -4,12 +4,13 @@ from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.db import connection
 from django.test import TestCase
 from django.urls import reverse
 from PIL import Image
 
 from accounts.models import User
-from registry.models import CityDistrict, DamageCatalog, RoadReport, Street
+from registry.models import CityDistrict, DamageCatalog, DamageDetection, RoadReport, Street
 from reports.models import SubmissionLog
 
 
@@ -86,13 +87,103 @@ class RegistrySubmissionTests(TestCase):
         self.client.force_login(self.official)
         self.assertContains(self.client.get(reverse("reports:moderation")), detail)
         self.assertEqual(self.client.get(verify).status_code, 405)
+        self.assertEqual(self.client.post(verify).status_code, 400)
         for report in [west, east]:
-            self.assertEqual(self.client.post(reverse("reports:registry_verify", args=[report.pk])).status_code, 302)
+            url = reverse("reports:registry_verify", args=[report.pk])
+            self.assertEqual(self.client.post(url, {"reason": "Checked original"}).status_code, 302)
         self.client.logout()
         features = self.client.get(reverse("damages:map_geojson")).json()["features"]
         self.assertEqual({(f["properties"]["district"], f["properties"]["street_name"]) for f in features},
                          {(d.name_bg, "Демонстрационна") for d in [self.west, self.east]})
         self.assertNotIn(self.save.return_value, str(features))
+
+    def test_review_and_audit_through_site(self):
+        self.submit()
+        report = RoadReport.objects.get()
+        detail = reverse("reports:registry_detail", args=[report.pk])
+        manual = {"status": "pending_manual_review", "reason": "Check the location"}
+        self.assertEqual(self.client.post(detail, manual).status_code, 403)
+        self.client.force_login(self.official)
+        self.assertEqual(self.client.post(detail, {**manual, "reason": "  "}).status_code, 400)
+        self.assertEqual(self.client.post(detail, manual).status_code, 302)
+        self.assertContains(self.client.get(reverse("reports:moderation")), detail)
+        self.assertEqual(self.client.post(detail, manual).status_code, 400)
+        self.assertEqual(self.client.post(detail, {"priority": "high", "reason": "Traffic risk"}).status_code, 302)
+        admin = User.objects.create_user(email="admin@example.test", full_name="Admin", role="admin")
+        self.client.force_login(admin)
+        self.assertEqual(self.client.post(detail, {"priority": "critical", "reason": "Urgent"}).status_code, 400)
+        rejection = {"status": "rejected", "reason": "Outside municipal scope"}
+        self.assertEqual(self.client.post(detail, rejection).status_code, 302)
+        self.assertEqual(self.client.post(detail, {"status": "verified", "reason": "Retry"}).status_code, 400)
+        self.assertNotContains(self.client.get(reverse("reports:moderation")), detail)
+        entry = report.reporthistory_set.get(new_status="rejected")
+        self.assertEqual((entry.old_status, entry.changed_by_user, entry.change_reason),
+                         ("pending_manual_review", admin, rejection["reason"]))
+        priority = report.reporthistory_set.get(old_priority="medium", new_priority="high")
+        self.assertEqual((priority.changed_by_user, priority.change_reason), (self.official, "Traffic risk"))
+        self.client.force_login(self.citizen)
+        response = self.client.get(detail)
+        for value in ["Traffic risk", manual["reason"], rejection["reason"], admin.full_name]:
+            self.assertContains(response, value)
+        self.assertEqual(self.client.get(reverse("damages:map_geojson")).json()["features"], [])
+
+    def test_confirm_duplicate_and_follow_main_report(self):
+        self.submit()
+        main = RoadReport.objects.get()
+        self.client.force_login(self.other)
+        self.submit(lon="25.95006", catalog=DamageCatalog.objects.get(damage_code="CRACK").pk)
+        child = RoadReport.objects.get(user=self.other)
+        detail = reverse("reports:registry_detail", args=[child.pk])
+        main_detail = reverse("reports:registry_detail", args=[main.pk])
+        merge = reverse("reports:registry_duplicate", args=[child.pk])
+        decision = {"parent": main.pk, "reason": "Same damaged surface"}
+        self.assertNotContains(self.client.get(detail), main_detail)
+        self.assertEqual(self.client.post(merge, decision).status_code, 403)
+        self.client.force_login(self.official)
+        self.assertContains(self.client.get(detail), main_detail)
+        for report, amount in [(main, 75), (child, 60)]:
+            DamageDetection.objects.create(report=report, catalog_id=report.catalog_id, confidence=1,
+                                           raw_bbox=[], estimated_repair_cost=amount, is_selected=True)
+        self.assertContains(self.client.post(merge, decision, follow=True), decision["reason"])
+        child.refresh_from_db()
+        self.assertEqual((child.parent_report_id, child.status), (main.pk, "merged_duplicate"))
+        self.client.post(merge, decision)
+        self.assertEqual(child.reporthistory_set.filter(new_status="merged_duplicate").count(), 1)
+        self.assertEqual(self.client.post(main_detail, {"status": "verified", "reason": "Checked"}).status_code, 302)
+        main.refresh_from_db()
+        for owner, url in [(self.citizen, main_detail), (self.other, detail)]:
+            self.client.force_login(owner)
+            self.assertContains(self.client.get(url), main.status_label)
+            self.assertContains(self.client.get(reverse("reports:mine")), url)
+        self.assertEqual(self.client.get(main_detail).status_code, 404)
+        self.assertEqual(self.client.get(reverse("reports:original", args=[main.pk])).status_code, 404)
+        self.client.logout()
+        features = self.client.get(reverse("damages:map_geojson")).json()["features"]
+        self.assertEqual([f["properties"]["id"] for f in features], [str(main.pk)])
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT report_count, estimated_eur FROM patch_street_budget WHERE street_id=%s",
+                           [main.street_id])
+            self.assertEqual(cursor.fetchall(), [(1, 75)])
+
+    def test_candidates_exclude_other_categories_distant_and_closed_reports(self):
+        self.submit()
+        child = RoadReport.objects.get()
+        self.client.force_login(self.other)
+        self.submit(catalog=DamageCatalog.objects.get(damage_code="FALLEN_TREE").pk)
+        self.submit(lon="25.951")
+        self.submit(lon="25.95003")
+        near = RoadReport.objects.latest("created_at")
+        detail = reverse("reports:registry_detail", args=[child.pk])
+        merge = reverse("reports:registry_duplicate", args=[child.pk])
+        self.client.force_login(self.official)
+        candidates = self.client.get(detail).context["candidates"]
+        self.assertEqual([report.pk for report, _ in candidates], [near.pk])
+        self.client.post(reverse("reports:registry_detail", args=[near.pk]), {"status": "rejected", "reason": "Closed"})
+        for parent in RoadReport.objects.all():
+            self.client.post(merge, {"parent": parent.pk, "reason": "Stale selection"})
+        child.refresh_from_db()
+        self.assertIsNone(child.parent_report_id)
+        self.assertFalse(self.client.get(detail).context["candidates"])
 
     @patch("reports.views.photos.delete")
     @patch("reports.views.antispam.log_submission", side_effect=RuntimeError("test rollback"))

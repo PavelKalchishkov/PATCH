@@ -2437,3 +2437,27 @@ msgstr "Ремонтиран от изпълнителя"
 
 msgid "Awaiting inspection"
 msgstr "Очаква инспекция"
+
+msgid "Pending manual review"
+msgstr "За ръчна проверка"
+
+msgid "Select a status or priority."
+msgstr "Изберете статус или приоритет."
+
+msgid "This pair of reports can no longer be linked."
+msgstr "Тези два сигнала вече не могат да бъдат свързани."
+
+msgid "Duplicate confirmed."
+msgstr "Дубликатът е потвърден."
+
+msgid "Select a report and enter a reason of up to 2000 characters."
+msgstr "Изберете сигнал и въведете мотив до 2000 знака."
+
+msgid "Main report status"
+msgstr "Статус на основния сигнал"
+
+msgid "Possible duplicates within 10 m"
+msgstr "Възможни дубликати в радиус 10 м"
+
+msgid "Link this submission to the selected main report"
+msgstr "Свържи този сигнал с избрания основен сигнал"

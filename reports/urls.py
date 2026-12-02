@@ -9,6 +9,7 @@ urlpatterns = [
     path("mine/", views.my_reports, name="mine"),
     path("registry/<uuid:report_id>/", views.registry_detail, name="registry_detail"),
     path("registry/<uuid:report_id>/original/", views.original_photo, name="original"),
+    path("registry/<uuid:report_id>/duplicate/", views.confirm_duplicate, name="registry_duplicate"),
     path("registry/<uuid:report_id>/verify/", views.verify_registry_report, name="registry_verify"),
     path("geocode/", views.geocode, name="geocode"),
     path("nearby/", views.nearby_reports, name="nearby"),

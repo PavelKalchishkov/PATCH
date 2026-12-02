@@ -4,7 +4,7 @@ from django import forms
 from django.utils.translation import gettext_lazy as _
 
 from django.contrib.gis.geos import Point
-from registry.models import CityDistrict, DamageCatalog
+from registry.models import CityDistrict, DamageCatalog, PRIORITY_LABELS, REPORT_STATUS_LABELS
 from reports.photo_quality import validate_photo
 
 
@@ -12,6 +12,39 @@ from reports.photo_quality import validate_photo
 # allowance covers phones whose time is slightly off.
 MAX_PHOTO_AGE_SECONDS = 15 * 60
 CLOCK_SKEW_SECONDS = 5 * 60
+
+
+class DuplicateConfirmationForm(forms.Form):
+    parent = forms.UUIDField()
+    reason = forms.CharField(max_length=2000)
+
+
+class RegistryReviewForm(forms.Form):
+    status = forms.ChoiceField(label=_("New status"), required=False)
+    priority = forms.ChoiceField(label=_("Priority"), required=False)
+    reason = forms.CharField(label=_("Reason"), max_length=2000, widget=forms.Textarea(attrs={"rows": 2}))
+
+    def __init__(self, *args, report, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        statuses = ("verified", "pending_manual_review", "rejected") if report.awaiting_review else ()
+        self.fields["status"].choices = [("", "—")] + [
+            (key, REPORT_STATUS_LABELS[key]) for key in statuses if key != report.status
+        ]
+        priorities = PRIORITY_LABELS if user.is_inspector and report.status not in {
+            "rejected", "merged_duplicate", "repaired"
+        } else {}
+        self.fields["priority"].choices = [("", "—")] + [
+            (key, label) for key, label in priorities.items() if key != report.official_priority
+        ]
+        for field in ("status", "priority"):
+            if len(self.fields[field].choices) == 1:
+                self.fields[field].widget = forms.HiddenInput()
+
+    def clean(self):
+        data = super().clean()
+        if not self.errors and not (data.get("status") or data.get("priority")):
+            raise forms.ValidationError(_("Select a status or priority."))
+        return data
 
 
 class CameraCaptureMixin:

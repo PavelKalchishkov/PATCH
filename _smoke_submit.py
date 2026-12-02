@@ -4,7 +4,7 @@ import json
 import re
 import time
 from http.cookiejar import CookieJar
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 from PIL import Image
@@ -101,7 +101,8 @@ assert report_id not in public_ids()
 opener = build_opener(HTTPCookieProcessor(CookieJar()))
 login("inspector@patch.local", "inspector123")
 assert detail in get("/reports/moderation/")[1]
-review = Request(BASE + detail + "verify/", data=("csrfmiddlewaretoken=" + csrf_from(get(detail)[1])).encode(),
+review = Request(BASE + detail, data=urlencode({"csrfmiddlewaretoken": csrf_from(get(detail)[1]),
+                                                "status": "verified", "reason": "Demo photo reviewed"}).encode(),
                  headers={"Referer": BASE + detail})
 opener.open(review).close()
 feature = public_ids()[report_id]

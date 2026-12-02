@@ -62,6 +62,8 @@ def nearby(report_id):
             FROM road_reports r JOIN damage_catalog a ON a.id=r.catalog_id
             JOIN damage_catalog b ON b.category=a.category JOIN road_reports p ON p.catalog_id=b.id
            WHERE r.id=%s AND p.id<>r.id AND p.status NOT IN ('rejected','repaired','merged_duplicate')
+             AND r.status IN ('submitted','processing','pending_manual_review','verified')
+             AND NOT EXISTS (SELECT FROM road_reports child WHERE child.parent_report_id=r.id)
              AND ST_DWithin(p.geom::geography,r.geom::geography,10)
            ORDER BY metres,p.id""", [report_id])
         return cursor.fetchall()
@@ -74,7 +76,10 @@ def merge(user_id, child_id, parent_id, reason):
         locked = list(RoadReport.objects.select_for_update().filter(pk__in=[child_id, parent_id]).order_by("pk"))
         if len(locked) != 2:
             raise ValueError("Two existing reports required")
-        RoadReport.objects.filter(pk=child_id).update(parent_report_id=parent_id, status="merged_duplicate")
+        if parent_id not in {candidate_id for candidate_id, _ in nearby(child_id)}:
+            raise ValueError("Reports can no longer be linked")
+        RoadReport.objects.filter(pk=child_id).update(parent_report_id=parent_id, status="merged_duplicate",
+                                                      moderated_by_user_id=user_id, moderation_notes=reason)
 
 
 def assign(user_id, number, contract_id, report_ids, deadline, instructions=""):

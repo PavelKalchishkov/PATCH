@@ -196,7 +196,7 @@ def user_reports(request, user_id):
         "reports": reports,
         "title": _("Reports by %(name)s") % {"name": account.full_name},
         "account": account,
-        "registry_reports": account.roadreport_set.select_related("catalog", "district", "street").order_by("-created_at"),
+        "registry_reports": account.roadreport_set.select_related("catalog", "district", "street", "parent_report").order_by("-created_at"),
         "admin_view": True,
     })
 
