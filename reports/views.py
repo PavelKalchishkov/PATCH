@@ -313,7 +313,7 @@ def admin_delete_report(request, report_id):
     return redirect("reports:moderation")
 
 
-@role_required(UserRole.INSPECTOR, UserRole.ADMIN)
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def moderation_queue(request):
     reports = RoadReport.objects.exclude(status=ReportStatus.REJECTED).select_related("user")
     repairs = (
@@ -337,7 +337,7 @@ def moderation_queue(request):
     )
 
 
-@role_required(UserRole.INSPECTOR, UserRole.ADMIN)
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def moderate_report(request, report_id):
     report = get_object_or_404(RoadReport, pk=report_id)
     if request.method != "POST":
@@ -372,7 +372,7 @@ def moderate_report(request, report_id):
     return redirect("reports:detail", report_id=report.id)
 
 
-@role_required(UserRole.INSPECTOR, UserRole.ADMIN)
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def moderation_result(request, report_id):
     report = get_object_or_404(RoadReport.objects.prefetch_related("detections__catalog"), pk=report_id)
     if report.status not in (ReportStatus.VERIFIED, ReportStatus.REJECTED):

@@ -1,0 +1,46 @@
+name: patch-stage-one
+services:
+  db:
+    image: postgis/postgis:18-3.6
+    environment:
+      POSTGRES_DB: patch
+      POSTGRES_PASSWORD: ${PATCH_OWNER_PASSWORD:?Set a local database owner password}
+      APP_PASSWORD: ${PATCH_APP_PASSWORD:?Set a local application password}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./db/20-access.sh:/docker-entrypoint-initdb.d/20-access.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d patch"]
+      interval: 3s
+      timeout: 5s
+      retries: 45
+  migrate:
+    build: .
+    image: patch-stage-one-web
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: &db
+      DB_HOST: db
+      DB_NAME: patch
+      DB_USER: postgres
+      DB_PASSWORD: ${PATCH_OWNER_PASSWORD}
+    command: python manage.py migrate --noinput
+  web:
+    image: patch-stage-one-web
+    pull_policy: never
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: *db
+      DB_USER: patch_app
+      DB_PASSWORD: ${PATCH_APP_PASSWORD}
+    volumes:
+      - media:/app/media
+    ports:
+      - "127.0.0.1:${PATCH_WEB_PORT:-8000}:8000"
+    command: python manage.py runserver 0.0.0.0:8000 --noreload
+volumes:
+  pgdata:
+  media:

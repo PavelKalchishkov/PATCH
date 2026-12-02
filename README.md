@@ -4,12 +4,55 @@ A web app for reporting road damage. Citizens photograph damage, inspectors veri
 contractors repair it, and everyone can follow progress on a map. The interface is in
 Bulgarian by default, with an English switch (`BG | EN`).
 
-Built with Django 6.1, Python 3.12 and PostgreSQL.
+Built with Django 6.1, Python 3.12 and PostgreSQL with PostGIS.
 
-## Requirements
+See the [project documentation](docs/README.md) for the system overview, data model,
+development plan, and deployment guide.
+
+## Stage 1 — shared accounts and PostGIS
+
+Start Docker Desktop (Linux containers). Put two different random passwords in a local
+`.env` file as `PATCH_OWNER_PASSWORD` and `PATCH_APP_PASSWORD`. Compose keeps the
+database in its own volume. The site listens on localhost port 8000, or `PATCH_WEB_PORT`.
+
+```sh
+docker compose up --build -d web
+docker compose run --rm migrate python manage.py seed_patch
+```
+
+Open <http://localhost:8000/>. Sign in with each demo account in the table below,
+visit the profile, then open `/accounts/users/`. Only the administrator should see
+the user directory. Register a new citizen, open the email verification link on the
+local profile, sign out, and sign in again. Stop the local stack with `docker compose stop`.
+
+```sh
+docker compose run --rm migrate python manage.py makemigrations --check --dry-run
+docker compose run --rm migrate python manage.py test --noinput
+docker compose run --rm migrate python manage.py check_upgrade
+docker compose run --rm migrate python manage.py check_roundtrip
+```
+
+`check_roundtrip` uses a disposable database with legacy accounts and a company.
+It checks the original table names, roles and company name after rollback, then reapplies
+the migrations. To revert stage one, run `python manage.py migrate registry zero`
+using the stage-one code before switching to the old code. Back up the database first:
+rolling back removes the registry tables and their records, including new contracts and inspections.
+
+The registry comes from [PATCH-DataBase](https://github.com/STodorov17/PATCH-DataBase/tree/882b9ff28b1d864a44e79181b293a1c2447a6ab6).
+All users and registry foreign keys share `accounts.User`. The stored municipal role
+is `municipal_official`; the inspector demo login is still available. Companies can
+have several representatives. A self-registered contractor gets a separate firm with
+an unverified registration number. An administrator can associate an account with an
+existing firm in Django admin. The prototype tables for reports, estimates and repairs
+carry a `prototype_` prefix until those screens move to the registry in later stages.
+The registry tracks contracts separately, confirms potential duplicates through moderation
+and records inspections for individual task items.
+
+## Running without Docker
 
 - **Python 3.12**
-- **PostgreSQL** (any recent version) running locally
+- **PostgreSQL with PostGIS**, plus GDAL and GEOS libraries for GeoDjango
+- Create the SQL roles `patch_app` and `patch_reader` as in `db/20-access.sh`. Run migrations as a database owner who can install the PostGIS extension.
 - Git
 
 ## Run it locally
@@ -123,6 +166,7 @@ python manage.py compilemessages -l bg --ignore=.venv
 | `reports/` | Damage reports, confirmations, votes, anti-spam, photo quality checks |
 | `damages/` | Damage catalog, detections, bill of quantities |
 | `repairs/` | Repair tasks and their photos |
+| `registry/` | PostGIS registry and database migrations |
 | `vision/` | Placeholder damage detection and privacy blur |
 | `templates/` | HTML templates |
 | `static/css/app.css` | All styles |
@@ -130,4 +174,4 @@ python manage.py compilemessages -l bg --ignore=.venv
 
 ## Deploying
 
-The app runs on Railway. See [DEPLOY_RAILWAY.md](DEPLOY_RAILWAY.md) for the full steps.
+The app runs on Railway. See the [Railway deployment guide](docs/deployment/railway.md) for the full steps.

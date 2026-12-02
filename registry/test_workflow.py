@@ -1,0 +1,135 @@
+from datetime import timedelta
+from io import StringIO
+from decimal import Decimal
+
+from django.contrib.gis.geos import Point
+from django.core.management import call_command
+from django.db import DatabaseError, connection, transaction
+from django.test import TestCase
+from django.utils import timezone
+
+from . import workflow as flow
+from accounts.models import User
+from .models import (BOQItem, Contract, ContractCategory, Contractor, DamageCatalog, DamageDetection,
+                     RepairTask, RepairTaskItem, ReportHistory, RoadReport, TaskInspection)
+
+
+class RepairWorkflowTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_demo", stdout=StringIO())
+        cls.task = RepairTask.objects.get(task_number="DEMO-RUSE-001")
+        cls.official = User.objects.get(role="municipal_official")
+        cls.worker = User.objects.get(role="contractor")
+        cls.citizen = User.objects.get(role="citizen")
+        cls.pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
+
+    def open_item(self):
+        return RepairTaskItem.objects.get(task=self.task, active=True)
+
+    def new_report(self, x=25.953):
+        return flow.submit(self.citizen.pk,self.pothole.pk,Point(x,43.84,srid=4326),
+                           "https://media.example.invalid/before.jpg")
+
+    def test_partial_acceptance_and_second_inspection(self):
+        self.assertEqual(RoadReport.objects.filter(status="repaired").count(), 4)
+        self.assertEqual(self.task.status, "rework_required")
+        item = self.open_item()
+        attempt = flow.submit_proof(self.worker.pk,item.pk,"https://media.example.invalid/second.jpg")
+        flow.inspect(self.official.pk,attempt.pk)
+        flow.inspect(self.official.pk,attempt.pk,positive=True,photo="https://media.example.invalid/checked.jpg")
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status,"approved")
+        self.assertSetEqual(set(TaskInspection.objects.filter(item=item).values_list("is_positive_evaluation", flat=True)),
+                            {True,False})
+        self.assertEqual(RoadReport.objects.filter(status="repaired").count(),5)
+        self.assertFalse(RepairTaskItem.objects.filter(active=True).exists())
+
+    def test_nearby_is_suggestion_and_duplicate_tracks_root(self):
+        report = self.new_report(25.94902)
+        self.assertIn(self.open_item().report_id, [row[0] for row in flow.nearby(report.pk)])
+        self.assertIsNone(report.parent_report_id)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT effective_status,submission_count FROM patch_report_progress WHERE parent_report_id IS NOT NULL")
+            self.assertEqual(cursor.fetchone(),("repaired",2))
+
+    def test_failed_inspection_keeps_item_open(self):
+        item = self.open_item()
+        attempt = flow.submit_proof(self.worker.pk,item.pk,"https://media.example.invalid/again.jpg")
+        with self.assertRaises(ValueError):
+            flow.inspect(self.official.pk,attempt.pk,positive=True)
+        with self.assertRaises(ValueError):
+            flow.inspect(self.official.pk,attempt.pk,positive=False,photo="https://media.example.invalid/x.jpg")
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            RoadReport.objects.filter(pk=item.report_id).update(status="repaired")
+        attempt.refresh_from_db()
+        self.assertIsNone(attempt.is_positive_evaluation)
+
+    def test_audit_and_generated_cost(self):
+        report = self.new_report()
+        flow.prioritize(self.official.pk,report.pk,"high","Опасно място")
+        change = ReportHistory.objects.get(report=report,old_priority="medium")
+        self.assertEqual((change.changed_by_user_id,change.new_priority,change.change_reason),
+                         (self.official.pk,"high","Опасно място"))
+        self.assertEqual(BOQItem.objects.first().total_line_cost,Decimal("50.00"))
+
+    def test_wrong_actor_or_firm_cannot_report_work(self):
+        item = self.open_item()
+        with self.assertRaises(PermissionError):
+            flow.submit_proof(self.citizen.pk,item.pk,"https://media.example.invalid/bad.jpg")
+        firm = Contractor.objects.create(company_name="Друга",eik_bulstat="OTHER")
+        other = User.objects.create(email="other@patch.example",full_name="Other",password="!",
+                                    role="contractor",contractor=firm)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            flow.submit_proof(other.pk,item.pk,"https://media.example.invalid/bad.jpg")
+
+    def test_contract_scope_and_expiry_rollback_whole_assignment(self):
+        report = self.new_report()
+        flow.moderate(self.official.pk,report.pk,"verified","Проверено")
+        today = timezone.localdate()
+        for expired in [True,False]:
+            contract = Contract.objects.create(contractor=self.worker.contractor,contract_number=str(expired),
+                    valid_from=today-timedelta(days=4),valid_until=today+timedelta(days=-1 if expired else 1))
+            ContractCategory.objects.create(contract=contract,category="road_surface" if expired else "street_lighting")
+            with self.assertRaises(DatabaseError), transaction.atomic():
+                flow.assign(self.official.pk,"INVALID",contract.pk,[report.pk],timezone.now()+timedelta(days=1))
+        self.assertFalse(RepairTask.objects.filter(task_number="INVALID").exists())
+        report.refresh_from_db()
+        self.assertEqual(report.status,"verified")
+
+    def test_selection_and_double_assignment(self):
+        item = self.open_item()
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            DamageDetection.objects.create(report=item.report,catalog=self.pothole,confidence=1,raw_bbox=[],is_selected=True)
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            flow.assign(self.official.pk,"DUP",self.task.contract_id,[item.report_id],timezone.now()+timedelta(days=1))
+        self.assertFalse(RepairTask.objects.filter(task_number="DUP").exists())
+
+    def test_rerun_demo_preserves_work(self):
+        call_command("seed_demo",stdout=StringIO())
+        self.assertEqual(RoadReport.objects.count(),6)
+        self.assertEqual(TaskInspection.objects.count(),5)
+
+    def test_database_permissions(self):
+        with connection.cursor() as cursor:
+            for role,table,privilege,expected in [
+                ("patch_app","report_history","INSERT",False),("patch_app","report_history","UPDATE",False),
+                ("patch_reader","users","SELECT",False),("patch_reader","road_reports","SELECT",False),
+                ("patch_reader","patch_public_map","SELECT",True),("patch_app","road_reports","INSERT",True),
+            ]:
+                cursor.execute("SELECT has_table_privilege(%s,%s,%s)",[role,table,privilege])
+                self.assertEqual(cursor.fetchone()[0],expected)
+
+    def test_release_on_decline_and_reassignment(self):
+        report=self.new_report()
+        flow.moderate(self.official.pk,report.pk,"verified","Преглед")
+        due=timezone.now()+timedelta(days=3)
+        task=flow.assign(self.official.pk,"FIRST",self.task.contract_id,[report.pk],due)
+        flow.respond(self.worker.pk,task.pk,"postpone_requested","Дъжд")
+        flow.revise(self.official.pk,task.pk,due+timedelta(days=1),"Нов срок")
+        flow.respond(self.worker.pk,task.pk,"declined","Няма свободен екип")
+        second=flow.assign(self.official.pk,"SECOND",self.task.contract_id,[report.pk],due)
+        flow.cancel(self.official.pk,second.pk,"Отложено от общината")
+        report.refresh_from_db()
+        self.assertEqual(report.status,"verified")
+        self.assertEqual(RepairTaskItem.objects.filter(report=report,active=True).count(),0)

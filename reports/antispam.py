@@ -30,7 +30,7 @@ class Quota:
 
 
 def is_exempt(user):
-    return user.is_superuser or user.role in (UserRole.INSPECTOR, UserRole.ADMIN)
+    return user.is_superuser or user.role in (UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 
 
 def quota_for(user) -> Quota:

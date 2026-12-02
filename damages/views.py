@@ -35,12 +35,12 @@ def public_register(request):
     return render(request, "damages/register.html", {"reports": reports})
 
 
-@role_required(UserRole.INSPECTOR, UserRole.ADMIN)
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def catalog_list(request):
     return render(request, "damages/catalog.html", {"items": DamageCatalog.objects.all()})
 
 
-@role_required(UserRole.INSPECTOR, UserRole.ADMIN)
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def override_priority(request, detection_id):
     detection = get_object_or_404(DamageDetection, pk=detection_id)
     if request.method == "POST":

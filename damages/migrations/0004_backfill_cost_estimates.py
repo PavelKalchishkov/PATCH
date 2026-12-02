@@ -9,7 +9,7 @@ SITE_PREPARATION = ("Traffic management and site preparation", Decimal("1.000"),
 def backfill(apps, schema_editor):
     DamageDetection = apps.get_model("damages", "DamageDetection")
     BOQItem = apps.get_model("damages", "BOQItem")
-    for detection in DamageDetection.objects.filter(boq_items__isnull=True).select_related("catalog"):
+    for detection in DamageDetection.objects.using(schema_editor.connection.alias).filter(boq_items__isnull=True).select_related("catalog"):
         catalog = detection.catalog
         rows = [
             (f"{catalog.name_bg} repair — {catalog.default_repair_technique or 'standard patch'}",
@@ -17,7 +17,7 @@ def backfill(apps, schema_editor):
             SITE_PREPARATION,
         ]
         for name, quantity, unit, rate in rows:
-            BOQItem.objects.create(detection=detection, material_or_service=name, quantity=quantity, unit=unit, unit_rate=rate)
+            BOQItem.objects.using(schema_editor.connection.alias).create(detection=detection, material_or_service=name, quantity=quantity, unit=unit, unit_rate=rate)
         detection.estimated_repair_cost = sum((quantity * rate for _, quantity, _, rate in rows), Decimal("0"))
         detection.save(update_fields=["estimated_repair_cost"])
 
