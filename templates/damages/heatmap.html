@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{% trans "Heat map" %}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
+{% block content %}
+<section class="card map-card">
+  <a href="{% url 'damages:map' %}">{% trans "Public map" %}</a> ·
+  <a href="{% url 'damages:statistics' %}">{% trans "District statistics" %}</a>
+  <h1>{% trans "Heat map" %}</h1>
+  <p>{% trans "Each cell covers 100 × 100 m. Select a cell to inspect its public reports and estimates." %}</p>
+  <div class="map-filters" role="group" aria-label="{% trans 'Heat map' %}">
+    <button class="map-filter is-active" data-mode="density" aria-pressed="true">{% trans "Report density" %}</button>
+    <button class="map-filter" data-mode="priority" aria-pressed="false">{% trans "Highest priority" %}</button>
+    <button class="map-filter" data-mode="cost" aria-pressed="false">{% trans "Estimated cost" %} (EUR)</button>
+  </div>
+  <div class="map" id="heat-map"></div>
+  <div class="map-legend" id="heat-legend" aria-live="polite"></div>
+  {% if not cells %}<p>{% trans "No registered problems on the map yet." %}</p>{% endif %}
+</section>
+{{ cells|json_script:"heat-cells" }}
+{% endblock %}
+{% block extra_js %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  const cells = JSON.parse(document.getElementById('heat-cells').textContent);
+  const map = L.map('heat-map').setView([43.84, 25.96], 13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(map);
+  const colors = ['#fff0aa', '#feb24c', '#f03b20', '#800026'];
+  const priorities = ['low', 'medium', 'high', 'critical'];
+  const labels = ['{% trans "Low" %}', '{% trans "Medium" %}', '{% trans "High" %}', '{% trans "Critical" %}'];
+  const number = new Intl.NumberFormat(document.documentElement.lang);
+  const euro = new Intl.NumberFormat(document.documentElement.lang, {style: 'currency', currency: 'EUR'});
+  const legend = document.getElementById('heat-legend');
+  let mode = 'density';
+  let limits = [];
+  function color(p) {
+    if (mode === 'priority') return colors[priorities.indexOf(p.priority)];
+    if (p[mode] === null) return '#88919a';
+    return colors[limits.findIndex(limit => p[mode] <= limit)];
+  }
+  const layer = L.geoJSON(cells, {onEachFeature(feature, polygon) {
+    const p = feature.properties;
+    const popup = document.createElement('div');
+    const rows = [
+      ['{% trans "Public reports" %}', p.density],
+      ['{% trans "Highest priority" %}', labels[priorities.indexOf(p.priority)]],
+      ['{% trans "Estimated cost" %}', p.cost === null ? '—' : euro.format(p.cost)],
+      ['{% trans "Without estimate" %}', p.density - p.estimated],
+    ];
+    for (const [label, value] of rows) {
+      const line = document.createElement('div');
+      line.textContent = label + ' · ' + value;
+      popup.append(line);
+    }
+    polygon.bindPopup(popup);
+  }}).addTo(map);
+  if (cells.length) map.fitBounds(layer.getBounds(), {padding: [24, 24], maxZoom: 16});
+  function legendItem(label, fill) {
+    const item = document.createElement('span');
+    const dot = document.createElement('i');
+    dot.className = 'dot';
+    dot.style.backgroundColor = fill;
+    item.append(dot, label);
+    legend.append(item);
+  }
+  function display(next) {
+    mode = next;
+    legend.replaceChildren();
+    if (mode === 'priority') {
+      labels.forEach((label, index) => legendItem(label, colors[index]));
+    } else {
+      const values = cells.map(cell => cell.properties[mode]).filter(value => value !== null);
+      const max = values.reduce((a, b) => Math.max(a, b), 0);
+      const thresholds = [1, 2, 3, 4].map(n => mode === 'density' ? Math.ceil(max * n / 4) : Math.ceil(max * n * 25) / 100);
+      limits = [...new Set(thresholds)];
+      const fmt = mode === 'density' ? number : euro;
+      if (values.length) limits.forEach((v, i) => legendItem('≤ ' + fmt.format(v), colors[i]));
+      if (mode === 'cost' && values.length < cells.length) legendItem('{% trans "Without estimate" %}', '#88919a');
+    }
+    layer.setStyle(feature => ({fillColor: color(feature.properties), color: '#555', weight: 1, fillOpacity: 0.72}));
+    document.querySelectorAll('[data-mode]').forEach(button => {
+      const active = button.dataset.mode === mode;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+  }
+  document.querySelectorAll('[data-mode]').forEach(button => button.addEventListener('click', () => display(button.dataset.mode)));
+  display('density');
+</script>
+{% endblock %}

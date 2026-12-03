@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from . import workflow as flow
 from accounts.models import User
-from .models import (BOQItem, Contract, ContractCategory, Contractor, DamageCatalog, DamageDetection, Notification,
+from .models import (BOQItem, CityDistrict, Contract, ContractCategory, Contractor, DamageCatalog, DamageDetection, Notification,
                      RepairTask, RepairTaskItem, ReportHistory, RoadReport, TaskInspection)
 
 
@@ -30,6 +30,79 @@ class RepairWorkflowTests(TestCase):
 
     def open_item(self):
         return RepairTaskItem.objects.get(task=self.task, active=True)
+
+    def test_public_heatmap_counts_selected_estimates_once(self):
+        private = self.new_report(25.97)
+        known = self.new_report(25.97)
+        flow.moderate(self.official.pk, known.pk, "verified", "Проверено")
+        flow.prioritize(self.official.pk, known.pk, "critical", "Спешно")
+        cells = self.client.get(reverse("damages:heatmap")).context["cells"]
+        rows = [c["properties"] for c in cells]
+        self.assertEqual(sum(r["density"] for r in rows), 6)
+        self.assertEqual(sum(r["estimated"] for r in rows), 5)
+        self.assertEqual(sum(r["cost"] or 0 for r in rows), 250)
+        self.assertIn({"density": 1, "priority": "critical", "estimated": 0, "cost": None}, rows)
+        self.assertTrue(all(c["geometry"]["type"] == "Polygon" for c in cells))
+        self.assertNotContains(self.client.get(reverse("damages:heatmap")), str(private.pk))
+
+    def test_average_uses_first_contractor_response_per_task(self):
+        def assign(number):
+            report = self.new_report()
+            flow.moderate(self.official.pk, report.pk, "verified", "Проверено")
+            return flow.assign(self.official.pk, number, self.task.contract_id, [report.pk],
+                               timezone.now() + timedelta(days=7))
+
+        url = reverse("damages:statistics")
+        baseline = self.client.get(url).context["mean_hours"]
+        assign("STILL-OPEN")
+        changed = assign("DELAYED")
+        flow.respond(self.worker.pk, changed.pk, "postpone_requested", "Дъжд")
+        flow.revise(self.official.pk, changed.pk, timezone.now() + timedelta(days=5), "Нов срок")
+        flow.respond(self.worker.pk, changed.pk, "accepted", team="A")
+        Notification.objects.filter(related_task=changed, type="contractor_explanation").update(
+            created_at=changed.created_at + timedelta(hours=2))
+        RepairTask.objects.filter(pk=changed.pk).update(accepted_at=changed.created_at + timedelta(hours=8))
+        refused = assign("REFUSED")
+        flow.respond(self.worker.pk, refused.pk, "declined", "Няма екип")
+        Notification.objects.filter(related_task=refused, type="contractor_explanation").update(
+            created_at=refused.created_at + timedelta(hours=4))
+        context = self.client.get(url).context
+        self.assertEqual((context["tasks"], context["responded"]), (4, 3))
+        self.assertAlmostEqual(context["mean_hours"], (baseline + 6) / 3)
+
+    def test_public_district_and_street_statistics(self):
+        west = CityDistrict.objects.get(code="DEMO_RUSE")
+        east = CityDistrict.objects.get(code="DEMO_RUSE_EAST")
+        west_street, east_street = west.street_set.get(), east.street_set.get()
+        self.assertEqual(west_street.name_bg, east_street.name_bg)
+        other = self.new_report(25.97)
+        unknown = flow.submit(self.citizen.pk, self.pothole.pk, Point(25.97, 43.845, srid=4326),
+                              "https://private.example/unknown")
+        for report in (other, unknown):
+            flow.moderate(self.official.pk, report.pk, "verified", "Проверено")
+        private = self.new_report(25.97)
+        index = self.client.get(reverse("damages:statistics"))
+        self.assertEqual({pk: count for pk, _, count in index.context["districts"]}, {west.pk: 5, east.pk: 2})
+        west_url = reverse("damages:stat_district", args=[west.pk])
+        west_page = self.client.get(west_url)
+        self.assertEqual(west_page.context["streets"][0][2:], (5, 1, 0, Decimal("50.00")))
+        self.assertEqual(sum(count for _, count in west_page.context["categories"]), 5)
+        east_page = self.client.get(reverse("damages:stat_district", args=[east.pk]))
+        self.assertEqual([(row[0], row[2:]) for row in east_page.context["streets"]],
+                         [(east_street.pk, (1, 1, 1, None)), (None, (1, 1, 1, None))])
+        street_url = reverse("damages:stat_street", args=[east.pk, east_street.pk])
+        self.assertContains(east_page, street_url)
+        street = self.client.get(street_url)
+        self.assertEqual([row[0] for row in street.context["reports"]], [other.pk])
+        self.assertNotContains(street, str(private.pk)[:8])
+        self.assertNotContains(street, other.original_image_url)
+        self.assertEqual(self.client.get(reverse("damages:stat_street", args=[west.pk, east_street.pk])).status_code, 404)
+        missing = self.client.get(reverse("damages:stat_without_street", args=[east.pk]))
+        self.assertEqual([row[0] for row in missing.context["reports"]], [unknown.pk])
+        item = self.open_item()
+        attempt = flow.submit_proof(self.worker.pk, item.pk, "https://private.example/after")
+        flow.inspect(self.official.pk, attempt.pk, positive=True, photo="https://private.example/control")
+        self.assertEqual(self.client.get(west_url).context["streets"][0][2:], (5, 0, 0, 0))
 
     def test_group_inspection_and_notifications_through_site(self):
         reports = [self.new_report(25.95 + i * .001) for i in range(5)]

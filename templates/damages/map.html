@@ -8,6 +8,8 @@
 <section class="map-layout">
   <div class="card map-card">
     <h2>{% trans "Public damage map" %}</h2>
+    <a href="{% url 'damages:statistics' %}">{% trans "District statistics" %}</a>
+    · <a href="{% url 'damages:heatmap' %}">{% trans "Heat map" %}</a>
     <p class="muted">{% trans "Verified reports from the registry. Select a marker to see the damage and its location." %}</p>
     <div class="map-filters" role="group" aria-label="{% trans 'Show on the map' %}">
       <button type="button" class="map-filter is-active" data-filter="all" aria-pressed="true">{% trans "All" %} <span class="tab-count" data-count="all">0</span></button>

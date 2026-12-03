@@ -2680,3 +2680,72 @@ msgstr "Отбележи като прочетено"
 
 msgid "No notifications."
 msgstr "Няма известия."
+
+msgid "Road surface"
+msgstr "Пътна настилка"
+
+msgid "Sidewalks and curbs"
+msgstr "Тротоари и бордюри"
+
+msgid "Street lighting"
+msgstr "Улично осветление"
+
+msgid "Traffic signals"
+msgstr "Пътна сигнализация"
+
+msgid "Trees and green spaces"
+msgstr "Дървета и зелени площи"
+
+msgid "Public facilities"
+msgstr "Обществени съоръжения"
+
+msgid "District statistics"
+msgstr "Справки по райони"
+
+msgid "Public reports"
+msgstr "Публични сигнали"
+
+msgid "No districts."
+msgstr "Няма въведени райони."
+
+msgid "Damage by category"
+msgstr "Повреди по категория"
+
+msgid "Remaining repair estimates"
+msgstr "Прогнозна стойност на оставащите ремонти"
+
+msgid "The amount sums available estimates for unfinished repairs. Reports awaiting an estimate are counted separately."
+msgstr "Сумата включва наличните оценки за незавършените ремонти. В отделна колона е посочен броят на сигналите, които още нямат оценка."
+
+msgid "Without estimate"
+msgstr "Без оценка"
+
+msgid "Without assigned street"
+msgstr "Без определена улица"
+
+msgid "No streets."
+msgstr "Няма въведени улици."
+
+msgid "Heat map"
+msgstr "Топлинна карта"
+
+msgid "Each cell covers 100 × 100 m. Select a cell to inspect its public reports and estimates."
+msgstr "Всяка клетка покрива 100 × 100 м. Изберете клетка, за да видите броя публични сигнали и стойността на оценките."
+
+msgid "Report density"
+msgstr "Гъстота на повредите"
+
+msgid "Highest priority"
+msgstr "Най-висок приоритет"
+
+msgid "Time to first contractor response"
+msgstr "Време до първи отговор на изпълнителя"
+
+msgid "Average for all districts"
+msgstr "Средно за всички райони"
+
+msgid "hours"
+msgstr "часа"
+
+msgid "%(responded)s of %(tasks)s assignments have a recorded response. Acceptance, a postponement request or a refusal counts once per assignment."
+msgstr "Възлагания с отговор: %(responded)s от %(tasks)s. За всяка задача се отчита първото приемане, искане за отлагане или отказ."
