@@ -2572,3 +2572,78 @@ msgstr "без ДДС"
 
 msgid "Calculate estimate"
 msgstr "Изчисли КСС"
+
+msgid "Contract"
+msgstr "Договор"
+
+msgid "Verified reports"
+msgstr "Потвърдени сигнали"
+
+msgid "Deadline"
+msgstr "Краен срок"
+
+msgid "Instructions"
+msgstr "Указания"
+
+msgid "Choose a future deadline."
+msgstr "Изберете бъдещ краен срок."
+
+msgid "The contract must cover every selected report."
+msgstr "Договорът трябва да покрива категориите на всички избрани сигнали."
+
+msgid "Assignment changed. Check the contract and available reports."
+msgstr "Данните за възлагане са променени. Проверете договора и наличните сигнали."
+
+msgid "No verified reports available."
+msgstr "Няма потвърдени сигнали за възлагане."
+
+msgid "No assigned tasks."
+msgstr "Няма възложени задачи."
+
+msgid "Prototype repair tasks"
+msgstr "Задачи от прототипа"
+
+msgid "Postponement requested"
+msgstr "Поискано отлагане"
+
+msgid "Task declined"
+msgstr "Отказана задача"
+
+msgid "Task cancelled"
+msgstr "Прекратена задача"
+
+msgid "Inspection passed"
+msgstr "Приета при оглед"
+
+msgid "Inspection failed"
+msgstr "Отхвърлена при оглед"
+
+msgid "Rework required"
+msgstr "За доработка"
+
+msgid "Accept task"
+msgstr "Приеми задачата"
+
+msgid "Request postponement"
+msgstr "Поискай отлагане"
+
+msgid "Revise assignment"
+msgstr "Промени възлагането"
+
+msgid "Cancel assignment"
+msgstr "Прекрати възлагането"
+
+msgid "The assignment changed. Reopen it before submitting."
+msgstr "Задачата е променена. Отворете я отново преди запис."
+
+msgid "Contractor response"
+msgstr "Обяснение на изпълнителя"
+
+msgid "Latest revision"
+msgstr "Основание за последната промяна"
+
+msgid "Cancellation reason"
+msgstr "Основание за прекратяване"
+
+msgid "Open assignment"
+msgstr "Отвори задачата"

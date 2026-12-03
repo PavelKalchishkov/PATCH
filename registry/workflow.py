@@ -103,7 +103,13 @@ def respond(user_id, task_id, decision, explanation="", team=""):
             raise PermissionError("Task belongs to another firm")
         if task.status not in {"assigned", "postpone_requested"}:
             raise ValueError("Task has already moved on")
-        task.status, task.contractor_explanation = decision, explanation
+        if decision == "accepted" and not team.strip():
+            raise ValueError("Supply the assigned team")
+        if decision != "accepted" and not explanation.strip():
+            raise ValueError("Supply an explanation")
+        task.status = decision
+        if explanation:
+            task.contractor_explanation = explanation
         if decision == "accepted":
             task.accepted_at, task.assigned_team_info = timezone.now(), team
         task.save(update_fields=["status", "contractor_explanation", "accepted_at", "assigned_team_info"])
@@ -117,14 +123,15 @@ def release_items(task):
     items.update(active=False)
 
 
-def revise(user_id, task_id, deadline, instructions):
-    with acting(user_id, {"municipal_official"}, "Промяна по задача"):
+def revise(user_id, task_id, deadline, instructions, reason="Промяна по задача"):
+    with acting(user_id, {"municipal_official"}, reason):
         task = RepairTask.objects.select_for_update().get(pk=task_id)
         if task.status not in {"assigned","postpone_requested"} or deadline <= timezone.now():
             raise ValueError("Expected an open assignment and a future deadline")
         task.deadline, task.instructions, task.status = deadline, instructions, "assigned"
         task.revision_count += 1
-        task.save(update_fields=["deadline","instructions","status","revision_count"])
+        task.revision_reason = reason
+        task.save(update_fields=["deadline","instructions","status","revision_count","revision_reason"])
 
 
 def cancel(user_id, task_id, reason):

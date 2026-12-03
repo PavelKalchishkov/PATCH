@@ -1,8 +1,10 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
-from registry.models import Contractor
+from django.utils import timezone
+from registry.models import Contract, ContractCategory, Contractor
 
 from accounts.models import ContractorProfile, ContractorTeam, User, UserRole
 from damages.models import DamageCatalog
@@ -67,6 +69,12 @@ class Command(BaseCommand):
             eik_bulstat="DEMO-PATCH", defaults={"company_name": "Geo Asphalt Ltd"}
         )
         created_users = {}
+        today = timezone.localdate()
+        contract, _ = Contract.objects.get_or_create(
+            contractor=firm, contract_number="PATCH-DEMO-ROAD",
+            defaults={"valid_from": today, "valid_until": today + timedelta(days=365)},
+        )
+        ContractCategory.objects.get_or_create(contract=contract, category="road_surface")
         for email, name, password, role, staff in users:
             user, made = User.objects.get_or_create(
                 email=email,

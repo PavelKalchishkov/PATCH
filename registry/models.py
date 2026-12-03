@@ -251,6 +251,17 @@ class BOQItem(UUIDRecord):
 
 
 class RepairTask(UUIDRecord):
+    STATUS_LABELS = {
+        "assigned": _("Assigned"), "accepted": _("Accepted"), "postpone_requested": _("Postponement requested"),
+        "declined": _("Task declined"), "cancelled": _("Task cancelled"), "approved": _("Approved"),
+        "completed_pending_inspection": _("Awaiting inspection"), "inspection_accepted": _("Inspection passed"),
+        "inspection_declined": _("Inspection failed"), "rework_required": _("Rework required"),
+    }
+
+    @property
+    def status_label(self):
+        return self.STATUS_LABELS[self.status]
+
     task_number = models.CharField(max_length=50, unique=True)
     contract = models.ForeignKey("Contract", on_delete=models.PROTECT)
     assigned_by_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
@@ -260,6 +271,7 @@ class RepairTask(UUIDRecord):
     contractor_explanation = models.TextField(null=True, blank=True)
     cancellation_reason = models.TextField(null=True, blank=True)
     revision_count = models.PositiveIntegerField(db_default=0)
+    revision_reason = models.TextField(null=True, blank=True)
     deadline = models.DateTimeField()
     accepted_at = models.DateTimeField(null=True)
     completed_at = models.DateTimeField(null=True)

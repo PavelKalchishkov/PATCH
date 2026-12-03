@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block content %}
+<section class="card">
+  <a href="{% url 'repairs:assignments' %}">{% trans "Repair tasks" %}</a>
+  <h1>{{ task.task_number }}</h1>
+  <p>{{ task.status_label }} · {{ task.contract.contract_number }} · {{ task.contract.contractor.company_name }}</p>
+  <p>{% trans "Deadline" %} · {{ task.deadline }}</p>
+  {% if task.instructions %}<p>{% trans "Instructions" %} · {{ task.instructions }}</p>{% endif %}
+  {% if task.assigned_team_info %}<p>{% trans "Team" %} · {{ task.assigned_team_info }}</p>{% endif %}
+  {% if task.contractor_explanation %}<p>{% trans "Contractor response" %} · {{ task.contractor_explanation }}</p>{% endif %}
+  {% if task.revision_reason %}<p>{% trans "Latest revision" %} · {{ task.revision_reason }}</p>{% endif %}
+  {% if task.cancellation_reason %}<p>{% trans "Cancellation reason" %} · {{ task.cancellation_reason }}</p>{% endif %}
+  {% for item in task.repairtaskitem_set.all %}
+    <details><summary>{{ item.report.catalog.name_bg }} · {{ item.report.pk|stringformat:"s"|slice:":8" }}</summary>
+      <p>{{ item.report.district.name_bg }}{% if item.report.street %} · {{ item.report.street.name_bg }}{% endif %} · {{ item.report.status_label }}</p>
+      {% if user.is_inspector %}<a href="{% url 'reports:registry_detail' item.report_id %}">{% trans "Open report" %}</a>{% endif %}
+    </details>
+  {% endfor %}
+  {% if form %}
+    <h2>{{ action_label }}</h2>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="action" value="{{ action }}">
+      {{ form.as_p }}
+      <button class="btn">{{ action_label }}</button>
+      <a href="{% url 'repairs:assignment' task.pk %}">{% trans "Open assignment" %}</a>
+    </form>
+  {% else %}
+    {% for key, label in actions %}<a class="btn" href="?action={{ key }}">{{ label }}</a>{% endfor %}
+  {% endif %}
+</section>
+{% endblock %}

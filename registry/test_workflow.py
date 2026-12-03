@@ -6,6 +6,7 @@ from django.contrib.gis.geos import Point
 from django.core.management import call_command
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from . import workflow as flow
@@ -105,6 +106,32 @@ class RepairWorkflowTests(TestCase):
             flow.assign(self.official.pk,"DUP",self.task.contract_id,[item.report_id],timezone.now()+timedelta(days=1))
         self.assertFalse(RepairTask.objects.filter(task_number="DUP").exists())
 
+    def test_assign_two_reports_through_site(self):
+        reports = [self.new_report(), self.new_report(25.955)]
+        for report in reports:
+            flow.moderate(self.official.pk, report.pk, "verified", "Проверено")
+        url = reverse("repairs:assign")
+        listing = reverse("repairs:assignments")
+        self.client.force_login(self.official)
+        self.assertContains(self.client.get(url), self.task.contract.contract_number)
+        data = {"contract": self.task.contract_id, "reports": [r.pk for r in reports],
+                "deadline": (timezone.localtime() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"),
+                "instructions": "Тестово възлагане"}
+        self.assertRedirects(self.client.post(url, data), listing)
+        task = RepairTask.objects.get(instructions=data["instructions"])
+        self.assertEqual(task.repairtaskitem_set.count(), 2)
+        self.assertEqual(self.client.post(url, data).status_code, 400)
+        self.assertEqual(RepairTask.objects.filter(instructions=data["instructions"]).count(), 1)
+        self.client.force_login(self.worker)
+        self.assertContains(self.client.get(listing), task.task_number)
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        other = User.objects.create(email="another@example.test", role="contractor",
+                                    contractor=Contractor.objects.create(company_name="Друга фирма"))
+        self.client.force_login(other)
+        self.assertNotContains(self.client.get(listing), task.task_number)
+        self.client.force_login(self.citizen)
+        self.assertEqual(self.client.get(listing).status_code, 403)
+
     def test_rerun_demo_preserves_work(self):
         call_command("seed_demo",stdout=StringIO())
         self.assertEqual(RoadReport.objects.count(),6)
@@ -133,3 +160,46 @@ class RepairWorkflowTests(TestCase):
         report.refresh_from_db()
         self.assertEqual(report.status,"verified")
         self.assertEqual(RepairTaskItem.objects.filter(report=report,active=True).count(),0)
+
+    def test_assignment_responses_through_site(self):
+        report = self.new_report()
+        flow.moderate(self.official.pk, report.pk, "verified", "Преглед")
+        due = timezone.now() + timedelta(days=3)
+        task = flow.assign(self.official.pk, "WEB", self.task.contract_id, [report.pk], due)
+        url = reverse("repairs:assignment", args=[task.pk])
+
+        def submit(action, **fields):
+            page = self.client.get(url, {"action": action})
+            version = page.context["form"].initial["version"]
+            return self.client.post(url, {"action": action, "version": version, **fields})
+
+        self.client.force_login(self.worker)
+        self.assertEqual(submit("accepted", team=" ").status_code, 400)
+        self.assertEqual(submit("declined", reason=" ").status_code, 400)
+        self.assertEqual(self.client.post(url, {"action": "cancel"}).status_code, 403)
+        self.assertRedirects(submit("postpone_requested", reason="Дъжд"), url)
+        stale = self.client.get(url, {"action": "accepted"}).context["form"].initial["version"]
+        self.client.force_login(self.official)
+        self.assertContains(self.client.get(url), "Дъжд")
+        self.assertRedirects(submit("revise", deadline=due.isoformat(), instructions="Нов участък",
+                                    reason="Съгласуван срок"), url)
+        self.client.force_login(self.worker)
+        self.assertContains(self.client.get(url), "Съгласуван срок")
+        self.assertEqual(self.client.post(url, {"action": "accepted", "team": "A", "version": stale}).status_code, 409)
+        self.assertRedirects(submit("accepted", team="Екип А"), url)
+        self.assertContains(self.client.get(url), "Екип А")
+        self.client.force_login(self.official)
+        self.assertRedirects(submit("cancel", reason="Отменен ремонт"), url)
+        self.assertContains(self.client.get(url), "Отменен ремонт")
+        task = flow.assign(self.official.pk, "WEB-2", self.task.contract_id, [report.pk], due)
+        url = reverse("repairs:assignment", args=[task.pk])
+        other = User.objects.create(email="outside@example.test", role="contractor",
+                                    contractor=Contractor.objects.create(company_name="Друг изпълнител"))
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post(url, {"action": "declined"}).status_code, 404)
+        self.client.force_login(self.worker)
+        self.assertRedirects(submit("declined", reason="Няма екип"), url)
+        report.refresh_from_db()
+        self.assertEqual(report.status, "verified")
+        self.assertFalse(RepairTaskItem.objects.filter(report=report, active=True).exists())
