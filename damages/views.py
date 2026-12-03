@@ -1,3 +1,6 @@
+import json
+
+from django.conf import settings
 from django.contrib import messages
 from django.db import connection
 from registry.models import DamageCatalog, REPORT_STATUS_LABELS
@@ -13,6 +16,12 @@ from reports.models import ReportStatus, RoadReport
 
 def public_map(request):
     return render(request, "damages/map.html")
+
+
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+def district_editor(request):
+    source = settings.BASE_DIR / "docs/reference/ruse-district-drafts.geojson"
+    return render(request, "damages/district_editor.html", {"drafts": json.loads(source.read_text(encoding="utf-8"))})
 
 
 def map_geojson(request):

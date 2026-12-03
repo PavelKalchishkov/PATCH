@@ -66,6 +66,33 @@ class RegistrySubmissionTests(TestCase):
         self.assertEqual(report.district, self.west)
         self.assertIsNone(report.street_id)
 
+    def test_ruse_crossroads_choice_is_validated_and_saved(self):
+        call_command("loaddata", "ruse_crossroads_test", verbosity=0)
+        lon, lat = "25.9754207", "43.8454665"
+        district = CityDistrict.objects.get(code="PILOT_RODINA_1")
+        neighbour = CityDistrict.objects.get(code="PILOT_ZDRAVETS")
+        candidates = self.client.get(reverse("reports:geocode"), {"lng": lon, "lat": lat}).json()
+        for area in (district, neighbour):
+            self.assertIn(area.pk, [d["id"] for d in candidates["districts"]])
+            self.assertEqual({s["name_bg"] for s in candidates["streets"] if s["district_id"] == area.pk},
+                             {"Тича", "Чипровци"})
+        selected = Street.objects.get(district=district, name_bg="Чипровци")
+        wrong_area = Street.objects.get(district=neighbour, name_bg=selected.name_bg)
+        for choice in ({}, {"street": wrong_area.pk}, {"street": selected.pk + 100_000}):
+            response = self.submit(lon, lat, district=district.pk, **choice)
+            self.assertEqual(response.status_code, 400)
+            self.assertIn("street", response.context["form"].errors)
+        # Both submitted IDs are genuine and belong together, but the fix is too far from the street.
+        far = self.submit("25.95", "43.845", district=self.west.pk, street=Street.objects.get(district=self.west).pk)
+        self.assertIn("street", far.context["form"].errors)
+        self.save.assert_not_called()
+        response = self.submit(lon, lat, district=district.pk, street=selected.pk)
+        self.assertEqual(response.status_code, 302)
+        report = RoadReport.objects.get()
+        self.assertEqual((report.street_id, report.district_id), (selected.pk, district.pk))
+        self.assertEqual(report.geom.coords, (float(lon), float(lat)))
+        self.assertContains(self.client.get(response.url), selected.name_bg)
+
     def test_verify_two_same_named_streets_and_keep_originals_private(self):
         for lon in ["25.95", "25.97"]:
             self.assertEqual(self.submit(lon).status_code, 302)

@@ -2741,6 +2741,12 @@ msgstr "Най-висок приоритет"
 msgid "Time to first contractor response"
 msgstr "Време до първи отговор на изпълнителя"
 
+msgid "Choose the street where the damage is located."
+msgstr "Изберете улицата, на която е повредата."
+
+msgid "Choose a nearby street in the selected district."
+msgstr "Изберете близка улица в избрания квартал."
+
 msgid "Average for all districts"
 msgstr "Средно за всички райони"
 

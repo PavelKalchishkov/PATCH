@@ -56,6 +56,10 @@
         <label for="id_district">{% trans "District" %}</label>
         <select id="id_district" name="district" class="input"></select>
       </div>
+      <div id="street-choice" hidden>
+        <label for="id_street">{% trans "Street" %}</label>
+        <select id="id_street" name="street" class="input"></select>
+      </div>
       <p class="field-hint" id="address-status" aria-live="polite" hidden></p>
       <button type="button" class="btn ghost btn-sm" id="retry-district" hidden>{% trans "Try again" %}</button>
       <button class="btn" type="submit" id="report-submit">{% trans "Submit report" %}</button>
@@ -97,6 +101,7 @@
     sending: "{% filter escapejs %}{% trans 'Sending…' %}{% endfilter %}",
     outside: "{% filter escapejs %}{% trans 'The location is outside the registered districts.' %}{% endfilter %}",
     choose: "{% filter escapejs %}{% trans 'Choose a district covering this location.' %}{% endfilter %}",
+    chooseStreet: "{% filter escapejs %}{% trans 'Choose the street where the damage is located.' %}{% endfilter %}",
     lookupFailed: "{% filter escapejs %}{% trans 'District lookup failed. Please retry.' %}{% endfilter %}",
     catalog: "{% filter escapejs %}{% trans 'Choose a damage type.' %}{% endfilter %}",
   };
@@ -319,8 +324,8 @@
       setLocation('error', T.locationFailed);
       return;
     }
-    lat.value = fix.coords.latitude.toFixed(6);
-    lng.value = fix.coords.longitude.toFixed(6);
+    lat.value = fix.coords.latitude.toFixed(7);
+    lng.value = fix.coords.longitude.toFixed(7);
     accuracy.value = fix.coords.accuracy.toFixed(1);
     setLocation('ok', T.photoLocated.replace('{m}', metres(fix)));
     showPhotoPin(fix, imageUrl);
@@ -370,15 +375,32 @@
 
   const district = $('id_district');
   const districtChoice = $('district-choice');
+  const street = $('id_street');
+  const streetChoice = $('street-choice');
   const statusText = $('address-status');
   const retryDistrict = $('retry-district');
   const submitButton = $('report-submit');
   retryDistrict.addEventListener('click', lookupAddress);
   let lookupController;
+  let streets = [];
+
+  function showDistrictStreets() {
+    const candidates = streets.filter(item => String(item.district_id) === district.value);
+    street.replaceChildren();
+    streetChoice.hidden = candidates.length < 2;
+    if (candidates.length > 1) street.add(new Option(T.chooseStreet, ''));
+    for (const item of candidates) street.add(new Option(item.street_type + ' ' + item.name_bg, item.id));
+    const districtName = district.selectedOptions[0]?.textContent;
+    statusText.textContent = candidates.length === 1 ? districtName + ' · ' + street.options[0].textContent : districtName;
+  }
+  district.addEventListener('change', showDistrictStreets);
 
   function clearDistricts() {
     lookupController?.abort();
     district.replaceChildren();
+    streets = [];
+    street.replaceChildren();
+    streetChoice.hidden = true;
     districtChoice.hidden = true;
     statusText.hidden = true;
     retryDistrict.hidden = true;
@@ -393,12 +415,15 @@
       const params = new URLSearchParams({lat: lat.value, lng: lng.value});
       const response = await fetch(`${geocodeUrl}?${params}`, {signal: lookupController.signal});
       if (!response.ok) throw new Error();
-      const {districts} = await response.json();
+      const location = await response.json();
+      const {districts} = location;
+      streets = location.streets;
       if (districts.length > 1) district.add(new Option(T.choose, ''));
       for (const item of districts) district.add(new Option(item.name_bg, item.id));
       districtChoice.hidden = districts.length < 2;
       submitButton.disabled = districts.length === 0;
-      statusText.textContent = districts.length ? (districts.length === 1 ? districts[0].name_bg : T.choose) : T.outside;
+      if (districts.length) showDistrictStreets();
+      else statusText.textContent = T.outside;
     } catch (error) {
       if (error.name === 'AbortError') return;
       statusText.textContent = T.lookupFailed;
@@ -412,6 +437,7 @@
     const problems = [];
     if (!$('id_catalog').value) problems.push(T.catalog);
     if (!districtChoice.hidden && !district.value) problems.push(T.choose);
+    if (!streetChoice.hidden && !street.value) problems.push(T.chooseStreet);
     if (!fileInput.files.length) problems.push(T.noPhoto);
     else if (!lat.value || !lng.value || !accuracy.value) problems.push(T.noLocation);
     else if (Date.now() - Number(capturedAt.value) > MAX_PHOTO_AGE_MS) problems.push(T.tooOld);

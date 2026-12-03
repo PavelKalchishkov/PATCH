@@ -5,6 +5,7 @@ from damages import statistics, views
 app_name = "damages"
 
 urlpatterns = [
+    path("district-editor/", views.district_editor, name="district_editor"),
     path("map/heat/", statistics.heatmap, name="heatmap"),
     path("statistics/", statistics.districts, name="statistics"),
     path("statistics/<int:district_id>/", statistics.district, name="stat_district"),

@@ -852,3 +852,4 @@ label.choice input { margin-top: 4px; accent-color: var(--accent); }
 /* Admin: an account's reports */
 .back-link { display: inline-block; margin-bottom: 8px; font-size: 14px; font-weight: 500; }
 .report-count-link { white-space: nowrap; font-weight: 600; }
+.district-vertex { background: white; border: 2px solid #944009; border-radius: 50%; }

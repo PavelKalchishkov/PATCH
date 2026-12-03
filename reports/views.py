@@ -21,6 +21,7 @@ from accounts.models import SPAM_STRIKE_LIMIT, User, UserRole
 from reports import antispam
 from reports.forms import ConfirmationForm, DuplicateConfirmationForm, RegistryReviewForm, ReportSubmitForm
 from registry import estimates, photos, workflow
+from registry.geography import nearby_streets
 from registry.models import DamageDetection as RegistryDetection
 from registry.models import CityDistrict, RoadReport as RegistryReport
 from reports.models import ReportConfirmation, ReportStatus, ReportVote, RoadReport, VoteKind
@@ -95,7 +96,7 @@ def submit_report(request):
                 return render(request, "reports/submit.html", context, status=403 if block == "banned" else 429)
             url = photos.save(data["original_image"])
             report = workflow.submit(actor.pk, data["catalog"].pk, data["point"], url,
-                                     data["description"], district_id=data.get("district"), device_metadata={
+                                     data["description"], district_id=data["district"], street_id=data["street"], device_metadata={
                                          "source": "camera", "captured_at_ms": data["captured_at"],
                                          "location_accuracy_m": round(data["location_accuracy"], 1),
                                      })
@@ -206,7 +207,7 @@ def vote(request, report_id, kind):
 @login_required
 @require_GET
 def geocode(request):
-    """Return the districts covering the GPS fix, including shared boundaries."""
+    """Return covering districts and their streets within 30 metres of the photo."""
     try:
         lat, lng = float(request.GET["lat"]), float(request.GET["lng"])
     except (KeyError, ValueError):
@@ -214,8 +215,12 @@ def geocode(request):
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
         return JsonResponse({"error": "coordinates out of range"}, status=400)
     point = Point(lng, lat, srid=4326)
-    districts = CityDistrict.objects.filter(boundary_geom__covers=point).order_by("name_bg")
-    return JsonResponse({"districts": list(districts.values("id", "name_bg"))})
+    districts = list(CityDistrict.objects.filter(boundary_geom__covers=point)
+                     .order_by("name_bg").values("id", "name_bg"))
+    streets = nearby_streets(point, [d["id"] for d in districts])
+    return JsonResponse({"districts": districts, "streets": list(streets.values(
+        "id", "district_id", "street_type", "name_bg"
+    ))})
 
 
 @login_required

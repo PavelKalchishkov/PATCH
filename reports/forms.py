@@ -4,6 +4,7 @@ from django import forms
 from django.utils.translation import gettext_lazy as _
 
 from django.contrib.gis.geos import Point
+from registry.geography import nearby_streets
 from registry.models import CityDistrict, DamageCatalog, PRIORITY_LABELS, REPORT_STATUS_LABELS
 from reports.photo_quality import validate_photo
 
@@ -76,8 +77,8 @@ class CameraCaptureMixin:
 
 def _location_fields():
     return {
-        "latitude": forms.DecimalField(max_digits=9, decimal_places=6, min_value=-90, max_value=90, widget=forms.HiddenInput(), localize=False),
-        "longitude": forms.DecimalField(max_digits=9, decimal_places=6, min_value=-180, max_value=180, widget=forms.HiddenInput(), localize=False),
+        "latitude": forms.DecimalField(max_digits=10, decimal_places=7, min_value=-90, max_value=90, widget=forms.HiddenInput(), localize=False),
+        "longitude": forms.DecimalField(max_digits=10, decimal_places=7, min_value=-180, max_value=180, widget=forms.HiddenInput(), localize=False),
         # Filled in by the camera page at the moment the photo is taken.
         "location_accuracy": forms.FloatField(widget=forms.HiddenInput(), min_value=0, localize=False),
         "captured_at": forms.IntegerField(widget=forms.HiddenInput(), localize=False),
@@ -87,6 +88,7 @@ def _location_fields():
 class ReportSubmitForm(CameraCaptureMixin, forms.Form):
     catalog = forms.ModelChoiceField(queryset=DamageCatalog.objects.order_by("name_bg"))
     district = forms.IntegerField(required=False, min_value=1)
+    street = forms.IntegerField(required=False, min_value=1)
     description = forms.CharField(required=False, max_length=2000, widget=forms.Textarea(attrs={"rows": 2}))
     original_image = forms.ImageField(validators=[validate_photo])
     latitude = _location_fields()["latitude"]
@@ -109,6 +111,17 @@ class ReportSubmitForm(CameraCaptureMixin, forms.Form):
                 self.add_error("district", _("Choose a district covering this location."))
             elif len(districts) > 1 and not data.get("district"):
                 self.add_error("district", _("Choose a district covering this location."))
+            elif "street" not in self.errors and "district" not in self.errors:
+                district = data.get("district") or districts[0]
+                candidates = list(nearby_streets(point, [district]).values_list("pk", flat=True))
+                if data.get("street") is not None and data["street"] not in candidates:
+                    self.add_error("street", _("Choose a nearby street in the selected district."))
+                elif len(candidates) > 1 and not data.get("street"):
+                    self.add_error("street", _("Choose the street where the damage is located."))
+                else:
+                    data["district"] = district
+                    if len(candidates) == 1:
+                        data["street"] = candidates[0]
             data["point"] = point
         return data
 

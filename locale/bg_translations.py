@@ -819,6 +819,8 @@ BG = {
     "Without estimate": "Без оценка",
     "Without assigned street": "Без определена улица",
     "No streets.": "Няма въведени улици.",
+    "Choose the street where the damage is located.": "Изберете улицата, на която е повредата.",
+    "Choose a nearby street in the selected district.": "Изберете близка улица в избрания квартал.",
     "Heat map": "Топлинна карта",
     "Each cell covers 100 × 100 m. Select a cell to inspect its public reports and estimates.": "Всяка клетка покрива 100 × 100 м. Изберете клетка, за да видите броя публични сигнали и стойността на оценките.",
     "Report density": "Гъстота на повредите",
