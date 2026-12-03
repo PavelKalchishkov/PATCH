@@ -1,0 +1,37 @@
+name: Докладване на дефект
+description: Опиши как да възпроизведем проблема в PATCH.
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Версия или commit
+      placeholder: Например краткият Git SHA на тестваната версия
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Среда и роля
+      placeholder: Например локално демо, Chrome, инспектор
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Стъпки за възпроизвеждане
+      description: Посочи началните условия и действията по ред.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Очакван резултат
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Действителен резултат
+      description: Включи съобщението за грешка или връзка към QA отчета, ако има такива.
+    validations:
+      required: true
