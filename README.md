@@ -7,7 +7,8 @@ Bulgarian by default, with an English switch (`BG | EN`).
 Built with Django 6.1, Python 3.12 and PostgreSQL with PostGIS.
 
 See the [project documentation](docs/README.md) for the system overview, data model,
-development plan, and deployment guide.
+development plan, and deployment guide. The [QA guide](qa/README.md) shows where to
+contribute test cases and record release results.
 
 ## Local demo with PostGIS and private photo storage
 
@@ -31,7 +32,7 @@ Open <http://localhost:8000/>. To exercise stage 2, sign in as the demo citizen,
 | 43.840000 | 25.960000 | Shared boundary, select either district |
 | 43.845000 | 25.950000 | Western district only, no street within 30 m |
 
-Open **My reports**, then sign in as the inspector, open **Review** and verify the report. The public map now shows its location. Only the author and municipal reviewers can open the original photo. For an automated HTTP walkthrough against a disposable running demo on port 8000, run `python _smoke_submit.py` with Pillow installed. Each run creates and verifies one signal.
+Open **My reports**, then sign in as the inspector, open **Review** and verify the report. The public map now shows its location. Only the author and municipal reviewers can open the original photo. For an automated HTTP walkthrough against a disposable running demo on port 8000, run `python qa/automated/smoke_submit.py` with Pillow installed. Each run creates and verifies one signal.
 
 Compose initializes a private VersityGW S3 bucket over HTTPS. Docker volumes hold the objects, a local certificate and a generated storage password. The storage service has no published host port. Outside Compose, configure `PATCH_S3_ENDPOINT` (HTTPS origin), `PATCH_S3_BUCKET`, `PATCH_S3_REGION`, `PATCH_S3_KEY` and `PATCH_S3_SECRET` (or `PATCH_S3_SECRET_FILE`), and optionally `PATCH_S3_CA` for a private CA. Provision a private bucket with read, write and delete access for the application.
 
@@ -187,6 +188,9 @@ python manage.py compilemessages -l bg --ignore=.venv
 | `templates/` | HTML templates |
 | `static/css/app.css` | All styles |
 | `locale/` | Bulgarian translations |
+| [docs/](docs/README.md) | System documentation, development plans, reference data and deployment |
+| [qa/](qa/README.md) | Manual scenarios, cross-application QA automation and release reports |
+| `scripts/` | Data preparation and standalone acceptance and recovery tools |
 
 ## Deploying
 
