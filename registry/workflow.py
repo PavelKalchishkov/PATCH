@@ -5,7 +5,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import User
-from .models import RepairTask, RepairTaskItem, RoadReport, TaskInspection
+from .models import Notification, RepairTask, RepairTaskItem, RoadReport, TaskInspection
 
 
 @contextmanager
@@ -144,8 +144,13 @@ def cancel(user_id, task_id, reason):
 
 def submit_proof(user_id, item_id, photo_url, notes=""):
     with acting(user_id, {"contractor"}, "Отчет от изпълнител"):
-        return TaskInspection.objects.create(item_id=item_id, contractor_user_id=user_id,
+        attempt = TaskInspection.objects.create(item_id=item_id, contractor_user_id=user_id,
                    contractor_proof_image_url=photo_url, contractor_notes=notes)
+        task = attempt.item.task
+        Notification.objects.create(recipient_user_id=task.assigned_by_user_id, sender_user_id=user_id,
+            type="awaiting_inspection", title=task.task_number, message="repaired_by_contractor",
+            related_task=task, related_report_id=attempt.item.report_id)
+        return attempt
 
 
 def inspect(user_id, attempt_id, *, accept_visit=True, positive=None, photo=None, notes=""):
@@ -163,3 +168,16 @@ def inspect(user_id, attempt_id, *, accept_visit=True, positive=None, photo=None
         attempt.inspected_at = timezone.now() if positive is not None or not accept_visit else None
         attempt.save(update_fields=["inspector_user","inspection_accepted","is_positive_evaluation",
                                     "inspection_image_url","inspection_data_notes","inspected_at"])
+        task = attempt.item.task
+        if positive is None:
+            event = "task_updated" if accept_visit else "inspection_rejected"
+            message = "visit_accepted" if accept_visit else "visit_declined"
+        else:
+            event = "inspection_approved" if positive else "inspection_rejected"
+            message = "inspection_passed" if positive else "rework_required"
+        recipients = User.objects.filter(is_active=True, contractor_id=task.contract.contractor_id, role="contractor")
+        Notification.objects.bulk_create([
+            Notification(recipient_user_id=pk, sender_user_id=user_id, type=event, title=task.task_number,
+                         message=message, related_task=task, related_report_id=attempt.item.report_id)
+            for pk in recipients.values_list("pk", flat=True)
+        ])

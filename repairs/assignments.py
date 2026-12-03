@@ -4,13 +4,14 @@ from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import DatabaseError, transaction
+from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods, require_safe
 
 from registry import workflow
-from registry.models import Contract, RepairTask, RoadReport
+from registry.models import Contract, RepairTask, RepairTaskItem, RoadReport, TaskInspection
 
 
 class ContractChoice(forms.ModelChoiceField):
@@ -141,7 +142,11 @@ def detail(request, task_id):
     posting = request.method == "POST"
     if posting:
         tasks = tasks.select_for_update(of=("self",))
-    task = get_object_or_404(tasks, pk=task_id)
+    items = RepairTaskItem.objects.select_related("report__catalog", "report__street", "report__district").prefetch_related(
+        Prefetch("taskinspection_set", queryset=TaskInspection.objects.order_by("submitted_at", "pk"))
+    ).order_by("added_at", "pk")
+    task = get_object_or_404(tasks.prefetch_related(None).prefetch_related(Prefetch("repairtaskitem_set", queryset=items)),
+                             pk=task_id)
     actions = available_actions(request.user, task)
     action = request.POST.get("action") if posting else request.GET.get("action")
     form = None

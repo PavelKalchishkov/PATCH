@@ -29,6 +29,7 @@
       <a href="{% url 'damages:map' %}">{% trans "Public map" %}</a>
       <a href="{% url 'damages:register' %}">{% trans "Damage register" %}</a>
       {% if user.is_authenticated %}
+        <a href="{% url 'repairs:notifications' %}">{% trans "Notifications" %}</a>
         {% if user.is_contractor %}
           <a href="{% url 'repairs:available' %}">{% trans "Available work" %}</a>
         {% elif not user.is_admin_role %}

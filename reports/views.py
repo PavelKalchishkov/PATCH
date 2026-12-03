@@ -323,8 +323,12 @@ def confirm_duplicate(request, report_id):
 @never_cache
 def original_photo(request, report_id):
     report = private_report(request, report_id)
+    return private_photo_response(request, report.original_image_url)
+
+
+def private_photo_response(request, url):
     try:
-        obj = photos.open_original(report.original_image_url)
+        obj = photos.open_original(url)
     except ValueError:
         raise Http404
     except ClientError as error:

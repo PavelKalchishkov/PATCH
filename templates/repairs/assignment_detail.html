@@ -12,9 +12,25 @@
   {% if task.revision_reason %}<p>{% trans "Latest revision" %} · {{ task.revision_reason }}</p>{% endif %}
   {% if task.cancellation_reason %}<p>{% trans "Cancellation reason" %} · {{ task.cancellation_reason }}</p>{% endif %}
   {% for item in task.repairtaskitem_set.all %}
-    <details><summary>{{ item.report.catalog.name_bg }} · {{ item.report.pk|stringformat:"s"|slice:":8" }}</summary>
+    <details id="report-{{ item.report_id }}"><summary>{{ item.report.catalog.name_bg }} · {{ item.report.pk|stringformat:"s"|slice:":8" }}</summary>
       <p>{{ item.report.district.name_bg }}{% if item.report.street %} · {{ item.report.street.name_bg }}{% endif %} · {{ item.report.status_label }}</p>
       {% if user.is_inspector %}<a href="{% url 'reports:registry_detail' item.report_id %}">{% trans "Open report" %}</a>{% endif %}
+      {% for attempt in item.taskinspection_set.all %}
+        <p>{{ attempt.submitted_at }} · <a href="{% url 'repairs:proof_photo' attempt.pk %}">{% trans "Photo of the finished repair" %}</a>{% if attempt.contractor_notes %} · {{ attempt.contractor_notes }}{% endif %}</p>
+        {% if attempt.is_positive_evaluation == True %}<p>{% trans "Inspection passed" %} · {{ attempt.inspected_at }}</p>
+        {% elif attempt.is_positive_evaluation == False %}<p>{% trans "Rework required" %} · {{ attempt.inspected_at }}</p>
+        {% elif attempt.inspection_accepted == False %}<p>{% trans "Visit declined" %} · {{ attempt.inspected_at }}</p>
+        {% elif attempt.inspection_accepted == True %}<p>{% trans "Visit accepted" %}</p>{% endif %}
+        {% if attempt.inspection_data_notes %}<p>{{ attempt.inspection_data_notes }}</p>{% endif %}
+        {% if attempt.inspection_image_url %}<a href="{% url 'repairs:control_photo' attempt.pk %}">{% trans "Control photo" %}</a>{% endif %}
+        {% if user.is_inspector and item.active and attempt.is_positive_evaluation == None %}
+          {% if attempt.inspection_accepted == None %}<a class="btn" href="{% url 'repairs:visit' task.pk attempt.pk %}">{% trans "Inspection visit" %}</a>
+          {% elif attempt.inspection_accepted %}<a class="btn" href="{% url 'repairs:verdict' task.pk attempt.pk %}">{% trans "Inspection result" %}</a>{% endif %}
+        {% endif %}
+      {% endfor %}
+      {% if user.is_contractor and item.can_submit_proof %}
+        <a class="btn" href="{% url 'repairs:submit_proof' task.pk item.pk %}">{% trans "Mark finished" %}</a>
+      {% endif %}
     </details>
   {% endfor %}
   {% if form %}

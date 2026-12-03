@@ -289,6 +289,10 @@ class RepairTask(UUIDRecord):
 
 
 class RepairTaskItem(UUIDRecord):
+    @property
+    def can_submit_proof(self):
+        return self.active and self.task.accepted_at is not None and self.report.status == "assigned_to_task"
+
     task = models.ForeignKey("RepairTask", on_delete=models.PROTECT)
     report = models.ForeignKey("RoadReport", on_delete=models.PROTECT)
     active = models.BooleanField(db_default=True)

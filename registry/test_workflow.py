@@ -1,9 +1,12 @@
 from datetime import timedelta
-from io import StringIO
+from io import BytesIO, StringIO
+from unittest.mock import patch
 from decimal import Decimal
 
 from django.contrib.gis.geos import Point
 from django.core.management import call_command
+from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image
 from django.db import DatabaseError, connection, transaction
 from django.test import TestCase
 from django.urls import reverse
@@ -11,7 +14,7 @@ from django.utils import timezone
 
 from . import workflow as flow
 from accounts.models import User
-from .models import (BOQItem, Contract, ContractCategory, Contractor, DamageCatalog, DamageDetection,
+from .models import (BOQItem, Contract, ContractCategory, Contractor, DamageCatalog, DamageDetection, Notification,
                      RepairTask, RepairTaskItem, ReportHistory, RoadReport, TaskInspection)
 
 
@@ -27,6 +30,118 @@ class RepairWorkflowTests(TestCase):
 
     def open_item(self):
         return RepairTaskItem.objects.get(task=self.task, active=True)
+
+    def test_group_inspection_and_notifications_through_site(self):
+        reports = [self.new_report(25.95 + i * .001) for i in range(5)]
+        for report in reports:
+            flow.moderate(self.official.pk, report.pk, "verified", "Проверено")
+        task = flow.assign(self.official.pk, "FIVE", self.task.contract_id, [r.pk for r in reports],
+                           timezone.now() + timedelta(days=2))
+        flow.respond(self.worker.pk, task.pk, "accepted", team="A")
+        attempts = [flow.submit_proof(self.worker.pk, item.pk, "https://media.example.invalid/after")
+                    for item in task.repairtaskitem_set.order_by("pk")]
+        image = BytesIO()
+        Image.effect_noise((320, 320), 60).save(image, "JPEG")
+
+        def result(attempt, decision, notes=""):
+            upload = SimpleUploadedFile("control.jpg", image.getvalue(), "image/jpeg")
+            return self.client.post(reverse("repairs:verdict", args=[task.pk, attempt.pk]),
+                                    {"decision": decision, "photo": upload, "notes": notes})
+
+        def visit(attempt, decision="accept", notes=""):
+            return self.client.post(reverse("repairs:visit", args=[task.pk, attempt.pk]),
+                                    {"decision": decision, "notes": notes})
+
+        fifth = attempts[-1]
+        self.client.force_login(self.worker)
+        self.assertEqual(visit(fifth).status_code, 403)
+        self.client.force_login(self.official)
+        self.assertEqual(visit(fifth, "decline", "Нужен е нов отчет").status_code, 302)
+        self.assertEqual(visit(fifth).status_code, 409)
+        fifth = attempts[-1] = flow.submit_proof(self.worker.pk, fifth.item_id, "https://media.example.invalid/retry")
+        with patch("repairs.inspections.photos.save", return_value="https://media.example.invalid/control") as save:
+            self.assertEqual(result(fifth, "approve").status_code, 409)
+            for attempt in attempts:
+                self.assertEqual(visit(attempt).status_code, 302)
+                if attempt != fifth:
+                    self.assertEqual(result(attempt, "approve").status_code, 302)
+            self.assertEqual(result(fifth, "rework").status_code, 400)
+            self.assertEqual(result(fifth, "rework", "Липсва уплътняване").status_code, 302)
+            task.refresh_from_db()
+            self.assertEqual(task.status, "rework_required")
+            self.assertEqual(task.repairtaskitem_set.filter(report__status="repaired", active=False).count(), 4)
+            last = flow.submit_proof(self.worker.pk, fifth.item_id, "https://media.example.invalid/final")
+            self.assertEqual(visit(last).status_code, 302)
+            self.assertEqual(result(last, "approve").status_code, 302)
+            self.assertEqual(result(last, "approve").status_code, 409)
+            self.assertEqual(save.call_count, 6)
+        task.refresh_from_db()
+        self.assertEqual(task.status, "approved")
+        self.assertEqual(fifth.item.taskinspection_set.count(), 3)
+        notice = Notification.objects.get(recipient_user=self.worker, related_task=task,
+                                          related_report_id=fifth.item.report_id, message="rework_required")
+        read = reverse("repairs:read_notification", args=[notice.pk])
+        self.assertEqual(self.client.post(read).status_code, 404)
+        self.client.force_login(self.worker)
+        self.assertContains(self.client.get(reverse("repairs:notifications")), read)
+        self.assertEqual(self.client.post(read).status_code, 302)
+        notice.refresh_from_db()
+        self.assertTrue(notice.is_read)
+        self.assertIsNotNone(notice.read_at)
+        detail = self.client.get(reverse("repairs:assignment", args=[task.pk]))
+        self.assertContains(detail, "Липсва уплътняване")
+        photo = reverse("repairs:control_photo", args=[last.pk])
+        self.assertContains(detail, photo)
+        self.client.force_login(self.citizen)
+        self.assertEqual(self.client.get(photo).status_code, 403)
+
+    def test_contractor_reports_one_item_with_private_photo(self):
+        first, second = self.new_report(), self.new_report(25.955)
+        for report in (first, second):
+            flow.moderate(self.official.pk, report.pk, "verified", "Проверено")
+        task = flow.assign(self.official.pk, "PROOF", self.task.contract_id, [first.pk, second.pk],
+                           timezone.now() + timedelta(days=2))
+        item = task.repairtaskitem_set.get(report=first)
+        url = reverse("repairs:submit_proof", args=[task.pk, item.pk])
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.get(url).status_code, 409)
+        flow.respond(self.worker.pk, task.pk, "accepted", team="A")
+        version = self.client.get(url).context["form"].initial["version"]
+        buf = BytesIO()
+        Image.effect_noise((320, 320), 60).save(buf, "JPEG")
+
+        def send():
+            return self.client.post(url, {"version": version, "notes": "Преасфалтирано",
+                                          "photo": SimpleUploadedFile("after.jpg", buf.getvalue(), "image/jpeg")})
+
+        with patch("repairs.proofs.photos.save", return_value="https://private.example/proof") as save:
+            self.assertEqual(self.client.post(url, {"version": version}).status_code, 400)
+            with patch("repairs.proofs.workflow.submit_proof", side_effect=DatabaseError), patch("repairs.proofs.photos.delete") as delete:
+                self.assertEqual(send().status_code, 503)
+                delete.assert_called_once_with(save.return_value)
+            self.assertRedirects(send(), reverse("repairs:assignment", args=[task.pk]))
+            self.assertEqual(send().status_code, 409)
+            self.assertEqual(save.call_count, 2)
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.status, second.status), ("repaired_by_contractor", "assigned_to_task"))
+        proof = item.taskinspection_set.get()
+        photo = reverse("repairs:proof_photo", args=[proof.pk])
+        self.client.force_login(self.official)
+        page = self.client.get(reverse("repairs:assignment", args=[task.pk]))
+        self.assertContains(page, proof.contractor_notes)
+        self.assertContains(page, photo)
+        self.assertNotContains(page, proof.contractor_proof_image_url)
+        with patch("registry.photos.open_original", return_value={"Body": BytesIO(buf.getvalue()), "ContentType": "image/jpeg"}):
+            response = self.client.get(photo)
+            self.assertEqual(b"".join(response.streaming_content), buf.getvalue())
+        self.client.force_login(self.citizen)
+        self.assertEqual(self.client.get(photo).status_code, 403)
+        other = User.objects.create(email="outside@proof.test", role="contractor",
+                                    contractor=Contractor.objects.create(company_name="Друга фирма"))
+        self.client.force_login(other)
+        self.assertEqual(self.client.get(photo).status_code, 404)
+        self.assertEqual(send().status_code, 404)
 
     def new_report(self, x=25.953):
         return flow.submit(self.citizen.pk,self.pothole.pk,Point(x,43.84,srid=4326),

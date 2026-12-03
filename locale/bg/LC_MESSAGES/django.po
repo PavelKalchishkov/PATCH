@@ -2647,3 +2647,36 @@ msgstr "Основание за прекратяване"
 
 msgid "Open assignment"
 msgstr "Отвори задачата"
+
+msgid "Inspection visit"
+msgstr "Оглед"
+
+msgid "Accept visit"
+msgstr "Приеми огледа"
+
+msgid "Decline visit"
+msgstr "Откажи огледа"
+
+msgid "Enter a reason."
+msgstr "Въведете мотив."
+
+msgid "Inspection result"
+msgstr "Резултат от огледа"
+
+msgid "Control photo"
+msgstr "Контролна снимка"
+
+msgid "Visit declined"
+msgstr "Отказан оглед"
+
+msgid "Visit accepted"
+msgstr "Приет оглед"
+
+msgid "Notifications"
+msgstr "Известия"
+
+msgid "Mark as read"
+msgstr "Отбележи като прочетено"
+
+msgid "No notifications."
+msgstr "Няма известия."
