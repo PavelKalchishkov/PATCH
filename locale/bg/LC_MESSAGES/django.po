@@ -2461,3 +2461,114 @@ msgstr "Възможни дубликати в радиус 10 м"
 
 msgid "Link this submission to the selected main report"
 msgstr "Свържи този сигнал с избрания основен сигнал"
+
+msgid "Prepared demo result"
+msgstr "Подготвен демо резултат"
+
+msgid "Prepared demo analysis"
+msgstr "Подготвен демо анализ"
+
+msgid "The demo requires a pothole report awaiting review."
+msgstr "За демото е нужен сигнал за дупка, който чака преглед."
+
+msgid "Load the demo damage catalog first."
+msgstr "Първо заредете демо каталога за повреди."
+
+msgid "Low confidence requires manual review."
+msgstr "Ниска увереност — необходима е ръчна проверка."
+
+msgid "Damage and estimate confirmed after review."
+msgstr "Повредата и КСС са потвърдени след преглед."
+
+msgid "This finding does not belong to this submission."
+msgstr "Резултатът не принадлежи към това подаване."
+
+msgid "An estimate is required for confirmation."
+msgstr "За потвърждение е нужна КСС."
+
+msgid "Confirm the damage estimate below."
+msgstr "Потвърдете повредата чрез нейната КСС."
+
+msgid "Original submission"
+msgstr "Първоначално подаване"
+
+msgid "Load demo analysis: pothole and broken curb"
+msgstr "Зареди демо анализ за дупка и счупен бордюр"
+
+msgid "Repair estimates (EUR excluding VAT)"
+msgstr "Количествено-стойностни сметки (EUR без ДДС)"
+
+msgid "Confidence"
+msgstr "Увереност"
+
+msgid "Quantity"
+msgstr "Количество"
+
+msgid "Unit rate"
+msgstr "Единична цена"
+
+msgid "Amount"
+msgstr "Стойност"
+
+msgid "Confirmed"
+msgstr "Потвърдено"
+
+msgid "Open report"
+msgstr "Отвори сигнала"
+
+msgid "Confirm damage and estimate"
+msgstr "Потвърди повредата и КСС"
+
+msgid "Confirmed total"
+msgstr "Общо по потвърдените сметки"
+
+msgid "Import a price book before calculating."
+msgstr "Заредете ценоразпис преди изчислението."
+
+msgid "Missing compatible net rate for %(item)s."
+msgstr "Липсва съвместима цена без ДДС за „%(item)s“."
+
+msgid "Asphalt quantity must fit the estimate precision (0.001–99999.999 t)."
+msgstr "Изчисленото количество асфалт трябва да бъде между 0,001 и 99 999,999 т."
+
+msgid "Asphalt placement labor (excluding rolling)"
+msgstr "Труд за полагане на асфалт без валиране"
+
+msgid "Total exceeds the supported estimate amount."
+msgstr "Сумата надвишава допустимата стойност на сметката."
+
+msgid "Measured asphalt repair estimate confirmed."
+msgstr "Потвърдена КСС за асфалтова кръпка по измервания."
+
+msgid "This report already has an analysis or is closed."
+msgstr "Сигналът не е подходящ за нова КСС за асфалтова кръпка."
+
+msgid "Repair area (m²)"
+msgstr "Площ за ремонт (м²)"
+
+msgid "Layer thickness (cm)"
+msgstr "Дебелина на ремонтния слой (см)"
+
+msgid "Asphalt density (t/m³)"
+msgstr "Плътност на асфалта (т/м³)"
+
+msgid "Placement labor (hours, excluding rolling)"
+msgstr "Труд за полагане без валиране (часове)"
+
+msgid "Placement labor rate (EUR/hour excl. VAT)"
+msgstr "Ставка за труд при полагане (EUR/час без ДДС)"
+
+msgid "The estimate changed. Review the new amounts before confirming."
+msgstr "Сметката е променена. Прегледайте новите стойности преди потвърждение."
+
+msgid "Measured asphalt repair"
+msgstr "КСС за асфалтова кръпка по измервания"
+
+msgid "Prepared base: dense asphalt, placement labor and roller compaction. Enter placement hours separately; the roller rate includes its operator."
+msgstr "Методът е за подготвена основа и включва плътен асфалт, полагане и уплътняване с валяк. Въведете само часовете за полагане. Ставката за уплътняване включва труда при валиране."
+
+msgid "excluding VAT"
+msgstr "без ДДС"
+
+msgid "Calculate estimate"
+msgstr "Изчисли КСС"

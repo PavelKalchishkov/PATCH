@@ -8,6 +8,46 @@
   <p><span class="badge {{ report.status }}">{{ report.status_label }}</span> · {{ report.created_at|date:"d.m.Y H:i" }}</p>
   {% if report.citizen_description %}<p>{{ report.citizen_description }}</p>{% endif %}
   <a href="{% url 'reports:original' report.pk %}">{% trans "Original photo" %}</a>
+  {% if can_estimate and not findings and report.catalog.damage_code == "POTHOLE" %}
+    <p><a class="btn" href="{% url 'reports:measured_estimate' report.pk %}">{% trans "Measured asphalt repair" %}</a></p>
+  {% endif %}
+  {% if report.source_report_id %}
+    <p><a href="{% url 'reports:registry_detail' report.source_report_id %}">{% trans "Original submission" %}</a></p>
+  {% endif %}
+  {% if can_estimate and report.awaiting_review and not findings and report.catalog.damage_code == "POTHOLE" %}
+    <form method="post" action="{% url 'reports:demo_analysis' report.pk %}">{% csrf_token %}
+      <button class="btn" type="submit">{% trans "Load demo analysis: pothole and broken curb" %}</button>
+    </form>
+  {% endif %}
+  {% if findings %}
+  <h3>{% trans "Repair estimates (EUR excluding VAT)" %}</h3>
+  {% for item in findings %}
+    <h4>{{ item.catalog.name_bg }} · {{ item.estimated_repair_cost|floatformat:2 }} €</h4>
+    {% if item.analysis_source == "ruse_demo_v1" %}<p>{% trans "Prepared demo result" %}</p>{% endif %}
+    <p>{% if item.analysis_source == "measured_patch_v1" %}
+      {% trans "Layer thickness (cm)" %} · {{ item.calculation_inputs.thickness }} · {% trans "Asphalt density (t/m³)" %} · {{ item.calculation_inputs.density }}
+      · {{ item.calculation_inputs.book }} ({{ item.calculation_inputs.version|slice:":12" }})
+      {% else %}{% trans "Confidence" %} · {{ item.confidence }}{% if item.confidence < manual_threshold and not item.is_confirmed_by_human %} · {% trans "Pending manual review" %}{% endif %}{% endif %}
+      {% if item.estimated_area_sqm %} · {{ item.estimated_area_sqm }} m²{% endif %}
+      {% if item.estimated_depth_cm %} · {{ item.estimated_depth_cm }} cm{% endif %}
+      {% if item.estimated_length_m %} · {{ item.estimated_length_m }} m{% endif %}
+    </p>
+    <table class="table">
+      <thead><tr><th>{% trans "Item" %}</th><th>{% trans "Quantity" %}</th><th>{% trans "Unit rate" %}</th><th>{% trans "Amount" %}</th></tr></thead>
+      <tbody>{% for line in item.boqitem_set.all %}
+        <tr><td>{{ line.material_or_service }}</td><td>{{ line.quantity }} {{ line.unit }}</td><td>{{ line.unit_rate }} €</td><td>{{ line.total_line_cost }} €</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% if item.is_selected and item.is_confirmed_by_human %}
+      <p>{% trans "Confirmed" %}{% if item.report_id != report.pk %} · <a href="{% url 'reports:registry_detail' item.report_id %}">{% trans "Open report" %}</a>{% endif %}</p>
+    {% elif can_estimate %}
+      <form method="post" action="{% url 'reports:confirm_estimate' report.pk item.pk %}">{% csrf_token %}
+        <button class="btn" type="submit">{% trans "Confirm damage and estimate" %}</button>
+      </form>
+    {% endif %}
+  {% endfor %}
+  <p><strong>{% trans "Confirmed total" %} · {{ confirmed_total|floatformat:2 }} €</strong></p>
+  {% endif %}
   {% if report.parent_report_id %}
     <p>{% trans "Main report status" %} · <strong>{{ report.parent_report.status_label }}</strong></p>
   {% endif %}

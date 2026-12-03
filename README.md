@@ -19,6 +19,7 @@ database in its own volume. The site listens on localhost port 8000, or `PATCH_W
 docker compose up --build -d web
 docker compose run --rm migrate python manage.py seed_patch
 docker compose run --rm migrate python manage.py seed_geography
+docker compose run --rm migrate python manage.py import_prices
 ```
 
 Open <http://localhost:8000/>. To exercise stage 2, sign in as the demo citizen, select a damage type and take a photo. The demo covers two synthetic districts near Ruse. For a desktop walkthrough, set the browser's geolocation override before taking the photo.
@@ -125,6 +126,7 @@ instead, and the profile page shows the verification link directly.
 python manage.py migrate
 python manage.py seed_patch
 python manage.py seed_geography
+python manage.py import_prices
 ```
 
 `seed_patch` loads the damage catalog and four demo accounts:

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{% trans "Measured asphalt repair" %}{% endblock %}
+{% block content %}
+<section class="card">
+  <a href="{% url 'reports:registry_detail' report.pk %}">{{ report.catalog.name_bg }} · {{ report.district.name_bg }}</a>
+  <h2>{% trans "Measured asphalt repair" %}</h2>
+  <p>{% trans "Prepared base: dense asphalt, placement labor and roller compaction. Enter placement hours separately; the roller rate includes its operator." %}</p>
+  {% if book %}
+    <p>{{ book.filename }} · {{ book.sha256|slice:":12" }} · EUR {% trans "excluding VAT" %}</p>
+    <form method="post">{% csrf_token %}
+      {{ form.as_p }}
+      <button class="btn" type="submit" name="action" value="preview">{% trans "Calculate estimate" %}</button>
+      {% if lines %}
+        <table class="table">
+          <thead><tr><th>{% trans "Item" %}</th><th>{% trans "Quantity" %}</th><th>{% trans "Unit rate" %}</th><th>{% trans "Amount" %}</th></tr></thead>
+          <tbody>{% for line in lines %}<tr><td>{{ line.name }}</td><td>{{ line.quantity }} {{ line.unit }}</td><td>{{ line.rate }} €</td><td>{{ line.amount }} €</td></tr>{% endfor %}</tbody>
+        </table>
+        <p><strong>{{ total|floatformat:2 }} € {% trans "excluding VAT" %}</strong></p>
+        <input type="hidden" name="preview" value="{{ preview }}">
+        <button class="btn" name="action" value="confirm">{% trans "Confirm damage and estimate" %}</button>
+      {% endif %}
+    </form>
+  {% else %}<p>{% trans "Import a price book before calculating." %}</p>{% endif %}
+</section>
+{% endblock %}

@@ -124,6 +124,8 @@ class RoadReport(UUIDRecord):
     suggested_priority = EnumField("severity_level", max_length=16, db_default="medium")
     official_priority = EnumField("severity_level", max_length=16, db_default="medium")
     parent_report = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True)
+    source_report = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True,
+                                      related_name="derived_reports")
     original_image_url = models.URLField(max_length=2048)
     annotated_image_url = models.URLField(max_length=2048, blank=True, null=True)
     citizen_description = models.TextField(blank=True, null=True)
@@ -178,7 +180,34 @@ class ReportHistory(UUIDRecord):
         indexes = [models.Index(fields=["report", "created_at"], name="history_report_time")]
 
 
+class PriceBook(models.Model):
+    filename = models.CharField(max_length=255)
+    sha256 = models.CharField(max_length=64, unique=True)
+    imported_at = models.DateTimeField(db_default=Now())
+    currency = models.CharField(max_length=3)
+    vat_basis = models.TextField()
+
+
+class PriceEntry(models.Model):
+    book = models.ForeignKey(PriceBook, on_delete=models.PROTECT)
+    number = models.PositiveIntegerField()
+    category = models.CharField(max_length=150)
+    name = models.CharField(max_length=200)
+    unit = models.CharField(max_length=20)
+    low = models.DecimalField(max_digits=10, decimal_places=2)
+    rate = models.DecimalField(max_digits=10, decimal_places=2)
+    high = models.DecimalField(max_digits=10, decimal_places=2)
+    source = models.CharField(max_length=120)
+    note = models.TextField(blank=True)
+    includes_labor_and_materials = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["book", "number"], name="price_number_per_book")]
+
+
 class DamageDetection(UUIDRecord):
+    calculation_inputs = models.JSONField(null=True, blank=True)
+    analysis_source = models.CharField(max_length=80, blank=True, default="")
     report = models.ForeignKey("RoadReport", on_delete=models.PROTECT)
     catalog = models.ForeignKey("DamageCatalog", on_delete=models.PROTECT)
     confidence = models.DecimalField(max_digits=4, decimal_places=3)
@@ -187,6 +216,7 @@ class DamageDetection(UUIDRecord):
     detected_items_count = models.PositiveIntegerField(db_default=1)
     estimated_area_sqm = models.DecimalField(max_digits=7, decimal_places=3, null=True)
     estimated_depth_cm = models.DecimalField(max_digits=5, decimal_places=2, null=True)
+    estimated_length_m = models.DecimalField(max_digits=7, decimal_places=3, null=True)
     estimated_repair_cost = models.DecimalField(max_digits=10, decimal_places=2, db_default=0)
     is_selected = models.BooleanField(db_default=False)
     is_confirmed_by_human = models.BooleanField(db_default=False)
@@ -203,6 +233,7 @@ class DamageDetection(UUIDRecord):
 
 
 class BOQItem(UUIDRecord):
+    price_entry = models.ForeignKey(PriceEntry, on_delete=models.PROTECT, null=True, blank=True)
     detection = models.ForeignKey("DamageDetection", on_delete=models.PROTECT)
     item_type = models.CharField(max_length=30, db_default="material")
     material_or_service = models.CharField(max_length=150)

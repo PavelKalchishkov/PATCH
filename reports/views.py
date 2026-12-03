@@ -3,6 +3,7 @@ import logging
 from botocore.exceptions import BotoCoreError, ClientError
 from django.contrib import messages
 from django.db import transaction
+from django.db.models import Q
 from django.contrib.gis.geos import Point
 from django.http import FileResponse, Http404, HttpResponseForbidden, JsonResponse
 from django.views.decorators.cache import never_cache
@@ -19,7 +20,8 @@ from accounts.mixins import role_required
 from accounts.models import SPAM_STRIKE_LIMIT, User, UserRole
 from reports import antispam
 from reports.forms import ConfirmationForm, DuplicateConfirmationForm, RegistryReviewForm, ReportSubmitForm
-from registry import photos, workflow
+from registry import estimates, photos, workflow
+from registry.models import DamageDetection as RegistryDetection
 from registry.models import CityDistrict, RoadReport as RegistryReport
 from reports.models import ReportConfirmation, ReportStatus, ReportVote, RoadReport, VoteKind
 from repairs.models import PhotoKind, RepairTask, TaskStatus
@@ -249,6 +251,11 @@ def registry_detail(request, report_id, *, verify_only=False):
             if verify_only:
                 data = {"status": "verified", "reason": request.POST.get("reason", "")}
             form = RegistryReviewForm(data, report=report, user=request.user)
+            if (form.is_valid() and form.cleaned_data["status"] == "verified"
+                    and report.damagedetection_set.filter(catalog_id=report.catalog_id, is_selected=False,
+                                                          boqitem__isnull=False).exists()
+                    and not report.damagedetection_set.filter(is_selected=True).exists()):
+                form.add_error("status", _("Confirm the damage estimate below."))
             if form.is_valid():
                 data = form.cleaned_data
                 if data["priority"]:
@@ -266,9 +273,31 @@ def registry_detail(request, report_id, *, verify_only=False):
         distances = workflow.nearby(report.pk)
         matches = registry_reports().in_bulk([pk for pk, _ in distances])
         candidates = [(matches[pk], distance) for pk, distance in distances if pk in matches]
+    findings = RegistryDetection.objects.filter(
+        Q(report=report) | Q(report__source_report=report)
+    ).select_related("catalog", "report").prefetch_related("boqitem_set").order_by("created_at", "pk")
+    confirmed_total = sum(item.estimated_repair_cost for item in findings if item.is_selected)
     return render(request, "reports/registry_detail.html",
-                  {"report": report, "form": form, "history": history, "candidates": candidates},
+                  {"report": report, "form": form, "history": history, "candidates": candidates,
+                   "findings": findings, "confirmed_total": confirmed_total, "manual_threshold": estimates.MANUAL_THRESHOLD,
+                   "can_estimate": can_review and not report.source_report_id and (report.awaiting_review or report.status == "verified")},
                   status=400 if request.method == "POST" else 200)
+
+
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+@require_POST
+def review_estimate(request, report_id, finding_id=None):
+    report = get_object_or_404(RegistryReport, pk=report_id)
+    if request.user.role not in estimates.REVIEWERS:
+        return HttpResponseForbidden()
+    try:
+        if finding_id is None:
+            estimates.prepare_demo(request.user.pk, report.pk)
+        else:
+            estimates.confirm_finding(request.user.pk, report.pk, finding_id)
+    except ValueError as error:
+        messages.error(request, str(error))
+    return redirect("reports:registry_detail", report_id=report.pk)
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
