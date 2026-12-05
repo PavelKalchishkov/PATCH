@@ -42,6 +42,9 @@ ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 ALLOWED_HOSTS += [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if h.strip()]
 if os.environ.get("RAILWAY_PUBLIC_DOMAIN"):
     ALLOWED_HOSTS.append(os.environ["RAILWAY_PUBLIC_DOMAIN"])
+if ON_RAILWAY:
+    # Railway's deploy health check (healthcheckPath in railway.json) calls the site from this host.
+    ALLOWED_HOSTS.append("healthcheck.railway.app")
 # Forms posted from the public https address must be trusted for CSRF.
 CSRF_TRUSTED_ORIGINS = [f"https://{h}" for h in ALLOWED_HOSTS if h not in ("127.0.0.1", "localhost")]
 
