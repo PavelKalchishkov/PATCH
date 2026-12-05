@@ -20,7 +20,7 @@ from reports.models import ReportStatus, RoadReport
 from reports.photo_quality import validate_photo
 
 
-@role_required(UserRole.INSPECTOR, UserRole.ADMIN, UserRole.CONTRACTOR)
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN, UserRole.CONTRACTOR)
 def task_list(request):
     tasks = RepairTask.objects.select_related("team", "assigned_to")
     if request.user.role != UserRole.CONTRACTOR:
@@ -59,7 +59,7 @@ def reserve(request, report_id):
     return redirect("repairs:detail", task_id=task.id)
 
 
-@role_required(UserRole.INSPECTOR, UserRole.ADMIN)
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def create_task(request):
     reports = reservable_reports().order_by("created_at")
     teams = ContractorTeam.objects.filter(is_active=True).select_related("contractor__user")
@@ -149,7 +149,7 @@ def transition_own_task(request, task_id, action):
     return redirect("repairs:detail", task_id=task.id)
 
 
-@role_required(UserRole.INSPECTOR, UserRole.ADMIN)
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def approve_task(request, task_id):
     task = get_object_or_404(RepairTask, pk=task_id)
     action = request.POST.get("action")
@@ -170,7 +170,7 @@ def approve_task(request, task_id):
     return redirect("repairs:approval_result", task_id=task.id)
 
 
-@role_required(UserRole.INSPECTOR, UserRole.ADMIN)
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def approval_result(request, task_id):
     task = get_object_or_404(
         RepairTask.objects.select_related("assigned_to", "team").prefetch_related("damages__report", "damages__catalog"),
@@ -192,7 +192,7 @@ def approval_result(request, task_id):
     )
 
 
-@role_required(UserRole.CONTRACTOR, UserRole.INSPECTOR, UserRole.ADMIN)
+@role_required(UserRole.CONTRACTOR, UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def upload_photo(request, task_id):
     task = get_object_or_404(RepairTask, pk=task_id)
     if request.user.role == UserRole.CONTRACTOR and task.assigned_to_id != request.user.id:

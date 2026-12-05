@@ -1,6 +1,8 @@
 # Deploying PATCH on Railway
 
-The project is ready for Railway: `railway.json` holds the start command, `requirements.txt` the
+The Stage 1 schema requires PostGIS, the SQL roles `patch_app` and `patch_reader`, and GDAL/GEOS on the web service. Provision these and test the migrations in a separate Railway environment before deploying. The Dockerfile includes the native web dependencies.
+
+For the application settings, `railway.json` holds the start command, `requirements.txt` the
 packages and `.python-version` the Python version. Everything secret comes from Railway's
 **Variables**, never from the code.
 
@@ -22,7 +24,7 @@ Create an **empty private** repository on GitHub, then push to it (GitHub shows 
 ## 2. Create the Railway project
 
 1. On [railway.com](https://railway.com) → **New Project** → **Deploy from GitHub repo** → pick the repository.
-2. In the same project: **+ Create** → **Database** → **PostgreSQL**.
+2. In the same project: provision a PostgreSQL service with PostGIS installed and the registry roles initialized as in `db/20-access.sh`.
 3. Open the web service → **Settings** → **Networking** → **Generate Domain**. You get
    `something.up.railway.app` with HTTPS (needed for the camera and location on phones).
 4. Web service → right-click → **Attach volume**, mount path **`/data`**. Photos are stored
@@ -101,10 +103,8 @@ If you set the start commands in the dashboard instead of using the `Procfile`, 
 
 - **Costs:** the Trial is a one-time $5 credit for 30 days; trial data is deleted 30 days after
   it runs out. Hobby is $5/month including $5 of usage.
-- **Photos** are served by Django from the volume. Fine for testing; a busy site would move them to
-  object storage (S3, Cloudflare R2).
+- **Registry originals** require a private S3 bucket and an HTTPS endpoint. Configure the `PATCH_S3_*` variables described in the [project README](../../README.md). The volume holds legacy prototype uploads.
 - **Your local data stays local.** The online site starts empty apart from the damage catalog.
-  Copying it over is possible with `pg_dump`/`pg_restore` plus the `media/` folder.
+  Copying it over is possible with `pg_dump`/`pg_restore` plus the `media/` folder and the private S3 objects.
 - **Logs:** web service → **Deployments** → **View logs**. Errors show up there.
-- **Street autofill** uses OpenStreetMap's free Nominatim service, fine for testing; heavy use needs
-  a self-hosted or paid geocoder.
+- **District and street lookup** uses the PostGIS geography loaded for the deployment. Run `python manage.py seed_geography` for the synthetic Ruse demo.

@@ -54,11 +54,11 @@ class RoadReport(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        db_table = "road_reports"
+        db_table = "prototype_road_reports"
         ordering = ["-created_at"]
         indexes = [
-            models.Index(fields=["status"]),
-            models.Index(fields=["created_at"]),
+            models.Index(fields=["status"], name="road_report_status_3bfc8b_idx"),
+            models.Index(fields=["created_at"], name="road_report_created_b019f6_idx"),
         ]
 
     def __str__(self):
@@ -174,7 +174,7 @@ class ReportHistory(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        db_table = "report_history"
+        db_table = "prototype_report_history"
         ordering = ["-created_at"]
 
     def __str__(self):

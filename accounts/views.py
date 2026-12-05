@@ -4,7 +4,9 @@ from django.contrib.auth import login, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView, LogoutView
 from django.shortcuts import get_object_or_404, redirect, render
+from django.db import transaction
 from django.db.models import Count
+from registry.models import Contractor
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import pgettext
@@ -70,9 +72,9 @@ def profile(request):
     profile_obj = getattr(user, "contractor_profile", None)
     if user.role == UserRole.CONTRACTOR:
         if profile_obj is None:
-            profile_obj = ContractorProfile.objects.create(user=user, company_name=user.full_name)
+            profile_obj = ContractorProfile.objects.get_or_create(user=user)[0]
         contractor_form = ContractorProfileForm(
-            request.POST if posted == "contractor" else None, instance=profile_obj
+            request.POST if posted == "contractor" else None, instance=profile_obj, initial={"company_name": user.contractor.company_name}
         )
 
     if posted == "details" and details_form.is_valid():
@@ -107,10 +109,12 @@ def profile(request):
     else:
         reports_url = reverse("reports:mine")
         reports = user.road_reports.all()
+        registry = user.roadreport_set.all()
         stats = [
-            (reports.count(), _("Reports"), reports_url),
-            (reports.exclude(status__in=[ReportStatus.REPAIRED, ReportStatus.REJECTED]).count(), _("Open"), reports_url),
-            (reports.filter(status=ReportStatus.REPAIRED).count(), pgettext("count", "Repaired"), reports_url),
+            (reports.count() + registry.count(), _("Reports"), reports_url),
+            (reports.exclude(status__in=[ReportStatus.REPAIRED, ReportStatus.REJECTED]).count()
+             + registry.exclude(status__in=["repaired", "rejected", "merged_duplicate"]).count(), _("Open"), reports_url),
+            (reports.filter(status=ReportStatus.REPAIRED).count() + registry.filter(status="repaired").count(), pgettext("count", "Repaired"), reports_url),
         ]
     initials = user.initials
     # With no mail server, the link can't reach anyone's inbox, so show it here (development only).
@@ -174,7 +178,7 @@ def _report_sending(request, outcome, user):
 
 @role_required(UserRole.ADMIN)
 def user_directory(request):
-    users = User.objects.annotate(report_count=Count("road_reports"))
+    users = User.objects.annotate(report_count=Count("road_reports", distinct=True) + Count("roadreport", distinct=True))
     pending = [u for u in users if u.has_pending_role_request]
     return render(
         request,
@@ -192,6 +196,7 @@ def user_reports(request, user_id):
         "reports": reports,
         "title": _("Reports by %(name)s") % {"name": account.full_name},
         "account": account,
+        "registry_reports": account.roadreport_set.select_related("catalog", "district", "street", "parent_report").order_by("-created_at"),
         "admin_view": True,
     })
 
@@ -215,8 +220,9 @@ def review_role_request(request, user_id, decision):
 
 
 @role_required(UserRole.ADMIN)
+@transaction.atomic
 def change_role(request, user_id):
-    target = get_object_or_404(User, pk=user_id)
+    target = get_object_or_404(User.objects.select_for_update(), pk=user_id)
     form = RoleChangeForm(request.POST or None)
     if request.method != "POST" or not form.is_valid():
         return redirect("accounts:users")
@@ -224,9 +230,13 @@ def change_role(request, user_id):
         messages.error(request, _("You cannot change your own role."))
         return redirect("accounts:users")
     target.role = form.cleaned_data["role"]
+    if target.is_contractor and not target.contractor_id:
+        target.contractor = Contractor.objects.create(company_name=target.full_name)
+    elif not target.is_contractor:
+        target.contractor = None
     # A direct change by an admin settles any open request.
     target.requested_role = ""
-    target.save(update_fields=["role", "requested_role", "updated_at"])
+    target.save(update_fields=["role", "contractor", "requested_role", "updated_at"])
     messages.success(
         request, _("%(name)s's role is now %(role)s.") % {"name": target.full_name, "role": target.get_role_display()}
     )

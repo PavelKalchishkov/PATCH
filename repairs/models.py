@@ -69,7 +69,7 @@ class RepairTask(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        db_table = "repair_tasks"
+        db_table = "prototype_repair_tasks"
         ordering = ["priority_override", "suggested_priority", "-created_at"]
 
     def __str__(self):

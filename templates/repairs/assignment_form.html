@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block content %}
+<section class="card">
+  <h1>{% trans "Assign repair" %}</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    {% if not form.reports.field.queryset %}<p>{% trans "No verified reports available." %}</p>{% endif %}
+    <button class="btn" type="submit">{% trans "Assign repair" %}</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,10 @@
+.git
+.env*
+.idea
+.claude
+.venv
+**/__pycache__
+media
+sent_emails
+staticfiles
+*.dump

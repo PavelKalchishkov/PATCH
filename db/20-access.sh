@@ -1,0 +1,8 @@
+#!/bin/sh
+set -e
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+\getenv app_password APP_PASSWORD
+CREATE ROLE patch_app LOGIN PASSWORD :'app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE ROLE patch_reader NOLOGIN;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+SQL

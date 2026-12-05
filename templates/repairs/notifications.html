@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block content %}
+<section class="card">
+  <h1>{% trans "Notifications" %}</h1>
+  {% for notice in page %}
+    <article>
+      <p>{% if notice.related_task_id %}<a href="{% url 'repairs:assignment' notice.related_task_id %}{% if notice.related_report_id %}#report-{{ notice.related_report_id }}{% endif %}">{{ notice.title }}</a>
+        {% elif notice.related_report_id %}<a href="{% url 'reports:registry_detail' notice.related_report_id %}">{{ notice.title }}</a>
+        {% else %}{{ notice.title }}{% endif %}
+        · {{ notice.description }}{% if notice.related_task_id and notice.related_report_id %} · {{ notice.related_report_id|stringformat:"s"|slice:":8" }}{% endif %} · {{ notice.created_at }}</p>
+      {% if not notice.is_read %}<form method="post" action="{% url 'repairs:read_notification' notice.pk %}">{% csrf_token %}<button>{% trans "Mark as read" %}</button></form>{% endif %}
+    </article>
+  {% empty %}<p>{% trans "No notifications." %}</p>{% endfor %}
+  {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">← {{ page.previous_page_number }}</a>{% endif %}
+  {% if page.has_next %}<a href="?page={{ page.next_page_number }}">{{ page.next_page_number }} →</a>{% endif %}
+</section>
+{% endblock %}

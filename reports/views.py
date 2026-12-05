@@ -1,11 +1,14 @@
 import logging
 
+from botocore.exceptions import BotoCoreError, ClientError
 from django.contrib import messages
 from django.db import transaction
-from django.http import JsonResponse
+from django.db.models import Q
+from django.contrib.gis.geos import Point
+from django.http import FileResponse, Http404, HttpResponseForbidden, JsonResponse
+from django.views.decorators.cache import never_cache
 from django.utils import timezone
-from django.utils.translation import get_language
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_POST
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib.auth.decorators import login_required
@@ -14,15 +17,17 @@ from django.utils.translation import gettext as _
 
 from PATCH.errors import error_page
 from accounts.mixins import role_required
-from accounts.models import SPAM_STRIKE_LIMIT, UserRole
+from accounts.models import SPAM_STRIKE_LIMIT, User, UserRole
 from reports import antispam
-from reports.forms import ConfirmationForm, ReportSubmitForm
-from reports.geocode import GeocodingError, reverse_geocode
+from reports.forms import ConfirmationForm, DuplicateConfirmationForm, RegistryReviewForm, ReportSubmitForm
+from registry import estimates, photos, workflow
+from registry.geography import nearby_streets
+from registry.models import DamageDetection as RegistryDetection
+from registry.models import CityDistrict, RoadReport as RegistryReport
 from reports.models import ReportConfirmation, ReportStatus, ReportVote, RoadReport, VoteKind
 from repairs.models import PhotoKind, RepairTask, TaskStatus
 from repairs.services import reservable_reports
 from reports.services import delete_report_completely, transition_report
-from vision.pipeline import enqueue_vision_job
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +63,8 @@ def submit_report(request):
     if request.user.role == UserRole.CONTRACTOR:
         messages.info(request, _("Contractor accounts don't file damage reports. Pick up verified damage from Available work."))
         return redirect("repairs:available")
+    if not request.user.is_citizen:
+        return redirect("reports:moderation")
     block, quota = _reporting_block(request.user)
     form = ReportSubmitForm(request.POST or None, request.FILES or None)
     context = {
@@ -77,50 +84,33 @@ def submit_report(request):
         # One line per problem; the location fields share a single message.
         problems = list(dict.fromkeys(str(e) for errors in form.errors.values() for e in errors))
         return render(request, "reports/submit.html", {**context, "problems": problems}, status=400)
-    if not form.cleaned_data["confirm_new"]:
-        if antispam.nearby_open_reports(form.cleaned_data["latitude"], form.cleaned_data["longitude"]):
-            # The page asks before sending; this catches anything that skipped the question.
-            problem = _("This problem may already be reported nearby. Take the photo again and choose "
-                        "whether it's the same problem.")
-            return render(request, "reports/submit.html", {**context, "problems": [problem]}, status=409)
-
+    data = form.cleaned_data
+    url = None
     try:
-        # One transaction, so a failure part-way never leaves half a report behind.
         with transaction.atomic():
-            report = form.save(commit=False)
-            report.user = request.user
-            report.device_metadata = {
-                "user_agent": request.META.get("HTTP_USER_AGENT", ""),
-                "source": "camera",
-                "captured_at_ms": form.cleaned_data["captured_at"],
-                "location_accuracy_m": round(form.cleaned_data["location_accuracy"], 1),
-            }
-            report.save()
-            if report.original_image:
-                report.original_image_url = report.original_image.url
-                report.save(update_fields=["original_image_url"])
-            antispam.log_submission(request.user)
+            actor = User.objects.select_for_update().get(pk=request.user.pk)
+            block, quota = _reporting_block(actor)
+            if block:
+                context.update(report_block=block, quota=quota,
+                               block_message=_banned_message() if block == "banned" else _limit_message(quota))
+                return render(request, "reports/submit.html", context, status=403 if block == "banned" else 429)
+            url = photos.save(data["original_image"])
+            report = workflow.submit(actor.pk, data["catalog"].pk, data["point"], url,
+                                     data["description"], district_id=data["district"], street_id=data["street"], device_metadata={
+                                         "source": "camera", "captured_at_ms": data["captured_at"],
+                                         "location_accuracy_m": round(data["location_accuracy"], 1),
+                                     })
+            antispam.log_submission(actor)
     except Exception:
-        logger.exception("Saving a road report failed")
-        return error_page(
-            request, None, _("Your report wasn't submitted"),
-            _("Something went wrong while saving it, so nothing was sent. Please take the photo again and resend it."),
-            status=500,
-            retry_url=reverse("reports:submit"),
-        )
-
-    try:
-        enqueue_vision_job(report)
-    except Exception:
-        logger.exception("Starting the vision job for report %s failed", report.id)
-        messages.warning(
-            request,
-            _("Your report was saved, but the automatic photo analysis couldn't start. "
-              "An inspector will review it manually."),
-        )
-    else:
-        messages.success(request, _("Report submitted. Computer vision analysis is running."))
-    return redirect("reports:detail", report_id=report.id)
+        logger.exception("Saving a registry report failed")
+        if url:
+            try:
+                photos.delete(url)
+            except Exception:
+                logger.exception("Removing unreferenced original failed: %s", url)
+        return error_page(request, None, _("Your report wasn't submitted"),
+                          _("Please try again."), status=503, retry_url=reverse("reports:submit"))
+    return redirect("reports:registry_detail", report_id=report.pk)
 
 
 @login_required
@@ -217,24 +207,150 @@ def vote(request, report_id, kind):
 @login_required
 @require_GET
 def geocode(request):
-    """Street and district for a map point, used to prefill the report form."""
+    """Return covering districts and their streets within 30 metres of the photo."""
     try:
         lat, lng = float(request.GET["lat"]), float(request.GET["lng"])
     except (KeyError, ValueError):
         return JsonResponse({"error": "lat and lng are required"}, status=400)
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
         return JsonResponse({"error": "coordinates out of range"}, status=400)
-    language = "bg" if (get_language() or "bg").startswith("bg") else "en"
-    try:
-        return JsonResponse(reverse_geocode(lat, lng, language))
-    except GeocodingError:
-        return JsonResponse({"error": "lookup failed"}, status=502)
+    point = Point(lng, lat, srid=4326)
+    districts = list(CityDistrict.objects.filter(boundary_geom__covers=point)
+                     .order_by("name_bg").values("id", "name_bg"))
+    streets = nearby_streets(point, [d["id"] for d in districts])
+    return JsonResponse({"districts": districts, "streets": list(streets.values(
+        "id", "district_id", "street_type", "name_bg"
+    ))})
 
 
 @login_required
 def my_reports(request):
     qs = RoadReport.objects.filter(user=request.user)
-    return render(request, "reports/list.html", {"reports": qs, "title": _("My reports")})
+    return render(request, "reports/list.html", {"reports": qs, "title": _("My reports"),
+                                                "registry_reports": registry_reports().filter(user=request.user)})
+
+
+def registry_reports():
+    return RegistryReport.objects.select_related("catalog", "district", "street", "parent_report").order_by("-created_at")
+
+
+def private_report(request, report_id):
+    queryset = registry_reports()
+    if not request.user.can_moderate:
+        queryset = queryset.filter(user=request.user)
+    return get_object_or_404(queryset, pk=report_id)
+
+
+@login_required
+@never_cache
+def registry_detail(request, report_id, *, verify_only=False):
+    report = private_report(request, report_id)
+    can_review = request.user.role in {UserRole.ADMIN, UserRole.MUNICIPAL_OFFICIAL}
+    form = None
+    if request.method == "POST":
+        if not can_review:
+            return HttpResponseForbidden()
+        with transaction.atomic():
+            report = RegistryReport.objects.select_for_update().get(pk=report.pk)
+            data = request.POST
+            if verify_only:
+                data = {"status": "verified", "reason": request.POST.get("reason", "")}
+            form = RegistryReviewForm(data, report=report, user=request.user)
+            if (form.is_valid() and form.cleaned_data["status"] == "verified"
+                    and report.damagedetection_set.filter(catalog_id=report.catalog_id, is_selected=False,
+                                                          boqitem__isnull=False).exists()
+                    and not report.damagedetection_set.filter(is_selected=True).exists()):
+                form.add_error("status", _("Confirm the damage estimate below."))
+            if form.is_valid():
+                data = form.cleaned_data
+                if data["priority"]:
+                    workflow.prioritize(request.user.pk, report.pk, data["priority"], data["reason"])
+                if data["status"]:
+                    workflow.moderate(request.user.pk, report.pk, data["status"], data["reason"])
+                return redirect("reports:registry_detail", report_id=report.pk)
+    elif can_review and (report.awaiting_review or (
+        request.user.is_inspector and report.status not in {"rejected", "merged_duplicate", "repaired"}
+    )):
+        form = RegistryReviewForm(report=report, user=request.user)
+    history = report.reporthistory_set.select_related("changed_by_user").order_by("-created_at", "-pk")
+    candidates = []
+    if can_review and (report.awaiting_review or report.status == "verified"):
+        distances = workflow.nearby(report.pk)
+        matches = registry_reports().in_bulk([pk for pk, _ in distances])
+        candidates = [(matches[pk], distance) for pk, distance in distances if pk in matches]
+    findings = RegistryDetection.objects.filter(
+        Q(report=report) | Q(report__source_report=report)
+    ).select_related("catalog", "report").prefetch_related("boqitem_set").order_by("created_at", "pk")
+    confirmed_total = sum(item.estimated_repair_cost for item in findings if item.is_selected)
+    return render(request, "reports/registry_detail.html",
+                  {"report": report, "form": form, "history": history, "candidates": candidates,
+                   "findings": findings, "confirmed_total": confirmed_total, "manual_threshold": estimates.MANUAL_THRESHOLD,
+                   "can_estimate": can_review and not report.source_report_id and (report.awaiting_review or report.status == "verified")},
+                  status=400 if request.method == "POST" else 200)
+
+
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+@require_POST
+def review_estimate(request, report_id, finding_id=None):
+    report = get_object_or_404(RegistryReport, pk=report_id)
+    if request.user.role not in estimates.REVIEWERS:
+        return HttpResponseForbidden()
+    try:
+        if finding_id is None:
+            estimates.prepare_demo(request.user.pk, report.pk)
+        else:
+            estimates.confirm_finding(request.user.pk, report.pk, finding_id)
+    except ValueError as error:
+        messages.error(request, str(error))
+    return redirect("reports:registry_detail", report_id=report.pk)
+
+
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+@require_POST
+def confirm_duplicate(request, report_id):
+    report = get_object_or_404(RegistryReport, pk=report_id)
+    if request.user.role not in {UserRole.ADMIN, UserRole.MUNICIPAL_OFFICIAL}:
+        return HttpResponseForbidden()
+    form = DuplicateConfirmationForm(request.POST)
+    if form.is_valid():
+        try:
+            workflow.merge(request.user.pk, report.pk, form.cleaned_data["parent"], form.cleaned_data["reason"])
+        except ValueError:
+            messages.error(request, _("This pair of reports can no longer be linked."))
+        else:
+            messages.success(request, _("Duplicate confirmed."))
+    else:
+        messages.error(request, _("Select a report and enter a reason of up to 2000 characters."))
+    return redirect("reports:registry_detail", report_id=report.pk)
+
+
+@login_required
+@never_cache
+def original_photo(request, report_id):
+    report = private_report(request, report_id)
+    return private_photo_response(request, report.original_image_url)
+
+
+def private_photo_response(request, url):
+    try:
+        obj = photos.open_original(url)
+    except ValueError:
+        raise Http404
+    except ClientError as error:
+        if error.response["ResponseMetadata"]["HTTPStatusCode"] == 404:
+            raise Http404 from error
+        logger.exception("Could not retrieve report photo")
+        return error_page(request, None, _("Photo unavailable"), _("Please try again."), status=503)
+    except BotoCoreError:
+        logger.exception("Could not reach photo storage")
+        return error_page(request, None, _("Photo unavailable"), _("Please try again."), status=503)
+    return FileResponse(obj["Body"], content_type=obj["ContentType"])
+
+
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+@require_POST
+def verify_registry_report(request, report_id):
+    return registry_detail(request, report_id, verify_only=True)
 
 
 def report_detail(request, report_id):
@@ -313,7 +429,7 @@ def admin_delete_report(request, report_id):
     return redirect("reports:moderation")
 
 
-@role_required(UserRole.INSPECTOR, UserRole.ADMIN)
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def moderation_queue(request):
     reports = RoadReport.objects.exclude(status=ReportStatus.REJECTED).select_related("user")
     repairs = (
@@ -322,6 +438,7 @@ def moderation_queue(request):
         .prefetch_related("damages__report")
         .order_by("updated_at")
     )
+    waiting = registry_reports().filter(status__in=("submitted", "processing", "pending_manual_review"))
     tab = request.GET.get("tab")
     if tab not in ("damages", "repairs"):
         tab = "damages"
@@ -332,12 +449,13 @@ def moderation_queue(request):
             "tab": tab,
             "reports": reports,
             "repairs": repairs,
-            "reports_waiting": reports.filter(status__in=AWAITING_REVIEW, is_spam=False).count(),
+            "registry_reports": waiting,
+            "reports_waiting": waiting.count() + reports.filter(status__in=AWAITING_REVIEW, is_spam=False).count(),
         },
     )
 
 
-@role_required(UserRole.INSPECTOR, UserRole.ADMIN)
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def moderate_report(request, report_id):
     report = get_object_or_404(RoadReport, pk=report_id)
     if request.method != "POST":
@@ -372,7 +490,7 @@ def moderate_report(request, report_id):
     return redirect("reports:detail", report_id=report.id)
 
 
-@role_required(UserRole.INSPECTOR, UserRole.ADMIN)
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def moderation_result(request, report_id):
     report = get_object_or_404(RoadReport.objects.prefetch_related("detections__catalog"), pk=report_id)
     if report.status not in (ReportStatus.VERIFIED, ReportStatus.REJECTED):

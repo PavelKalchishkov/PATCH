@@ -42,6 +42,9 @@ ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 ALLOWED_HOSTS += [h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if h.strip()]
 if os.environ.get("RAILWAY_PUBLIC_DOMAIN"):
     ALLOWED_HOSTS.append(os.environ["RAILWAY_PUBLIC_DOMAIN"])
+if ON_RAILWAY:
+    # Railway's deploy health check (healthcheckPath in railway.json) calls the site from this host.
+    ALLOWED_HOSTS.append("healthcheck.railway.app")
 # Forms posted from the public https address must be trusted for CSRF.
 CSRF_TRUSTED_ORIGINS = [f"https://{h}" for h in ALLOWED_HOSTS if h not in ("127.0.0.1", "localhost")]
 
@@ -53,6 +56,8 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "django.contrib.humanize",
+    "django.contrib.gis",
+    "registry",
     "accounts",
     "reports",
     "damages",
@@ -97,7 +102,7 @@ def _database_from_url(url):
     """Django settings for a postgres:// URL, such as the DATABASE_URL Railway provides."""
     parts = urlparse(url)
     return {
-        "ENGINE": "django.db.backends.postgresql",
+        "ENGINE": "django.contrib.gis.db.backends.postgis",
         "NAME": unquote(parts.path.lstrip("/")),
         "USER": unquote(parts.username or ""),
         "PASSWORD": unquote(parts.password or ""),
@@ -114,7 +119,7 @@ else:
     # Local PostgreSQL; the password lives in .env as DB_PASSWORD.
     DATABASES = {
         "default": {
-            "ENGINE": "django.db.backends.postgresql",
+            "ENGINE": "django.contrib.gis.db.backends.postgis",
             "NAME": os.environ.get("DB_NAME", "PATCH"),
             "USER": os.environ.get("DB_USER", "postgres"),
             "PASSWORD": os.environ.get("DB_PASSWORD", ""),
@@ -226,3 +231,12 @@ else:
             "OPTIONS": {"file_path": BASE_DIR / "sent_emails"},
         },
     }
+
+# Private originals in the registry. Compose supplies the local TLS trust anchor.
+PATCH_S3_ENDPOINT = os.getenv("PATCH_S3_ENDPOINT", "")
+PATCH_S3_BUCKET = os.getenv("PATCH_S3_BUCKET", "patch-originals")
+PATCH_S3_CA = os.getenv("PATCH_S3_CA") or True
+PATCH_S3_KEY = os.getenv("PATCH_S3_KEY")
+PATCH_S3_SECRET = os.getenv("PATCH_S3_SECRET")
+PATCH_S3_SECRET_FILE = os.getenv("PATCH_S3_SECRET_FILE")
+PATCH_S3_REGION = os.getenv("PATCH_S3_REGION", "us-east-1")

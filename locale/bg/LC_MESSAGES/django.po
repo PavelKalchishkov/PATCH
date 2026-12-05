@@ -2388,3 +2388,370 @@ msgstr "Неуспешна"
 #~ msgid "Point"
 #~ msgstr "Точка"
 
+
+msgid "Damage type"
+msgstr "Вид повреда"
+
+msgid "Description"
+msgstr "Описание"
+
+msgid "The location is outside the registered districts."
+msgstr "Местоположението е извън районите в регистъра."
+
+msgid "Choose a district covering this location."
+msgstr "Изберете един от районите, в които попада точката."
+
+msgid "District lookup failed. Please retry."
+msgstr "Районът не беше намерен. Опитайте отново."
+
+msgid "Choose a damage type."
+msgstr "Изберете вид повреда."
+
+msgid ""
+"Verified reports from the registry. Select a marker to see the damage and "
+"its location."
+msgstr ""
+"Картата показва потвърдените сигнали. Изберете маркер, за да видите "
+"повредата и местоположението ѝ."
+
+msgid "Original photo"
+msgstr "Оригинална снимка"
+
+msgid "Verify report"
+msgstr "Потвърди сигнала"
+
+msgid "Registry reports awaiting review"
+msgstr "Сигнали от регистъра за проверка"
+
+msgid "Photo unavailable"
+msgstr "Снимката е недостъпна"
+
+msgid "Please try again."
+msgstr "Опитайте отново."
+
+msgid "Confirmed after review."
+msgstr "Потвърден след преглед."
+
+msgid "Repaired by contractor"
+msgstr "Ремонтиран от изпълнителя"
+
+msgid "Awaiting inspection"
+msgstr "Очаква инспекция"
+
+msgid "Pending manual review"
+msgstr "За ръчна проверка"
+
+msgid "Select a status or priority."
+msgstr "Изберете статус или приоритет."
+
+msgid "This pair of reports can no longer be linked."
+msgstr "Тези два сигнала вече не могат да бъдат свързани."
+
+msgid "Duplicate confirmed."
+msgstr "Дубликатът е потвърден."
+
+msgid "Select a report and enter a reason of up to 2000 characters."
+msgstr "Изберете сигнал и въведете мотив до 2000 знака."
+
+msgid "Main report status"
+msgstr "Статус на основния сигнал"
+
+msgid "Possible duplicates within 10 m"
+msgstr "Възможни дубликати в радиус 10 м"
+
+msgid "Link this submission to the selected main report"
+msgstr "Свържи този сигнал с избрания основен сигнал"
+
+msgid "Prepared demo result"
+msgstr "Подготвен демо резултат"
+
+msgid "Prepared demo analysis"
+msgstr "Подготвен демо анализ"
+
+msgid "The demo requires a pothole report awaiting review."
+msgstr "За демото е нужен сигнал за дупка, който чака преглед."
+
+msgid "Load the demo damage catalog first."
+msgstr "Първо заредете демо каталога за повреди."
+
+msgid "Low confidence requires manual review."
+msgstr "Ниска увереност — необходима е ръчна проверка."
+
+msgid "Damage and estimate confirmed after review."
+msgstr "Повредата и КСС са потвърдени след преглед."
+
+msgid "This finding does not belong to this submission."
+msgstr "Резултатът не принадлежи към това подаване."
+
+msgid "An estimate is required for confirmation."
+msgstr "За потвърждение е нужна КСС."
+
+msgid "Confirm the damage estimate below."
+msgstr "Потвърдете повредата чрез нейната КСС."
+
+msgid "Original submission"
+msgstr "Първоначално подаване"
+
+msgid "Load demo analysis: pothole and broken curb"
+msgstr "Зареди демо анализ за дупка и счупен бордюр"
+
+msgid "Repair estimates (EUR excluding VAT)"
+msgstr "Количествено-стойностни сметки (EUR без ДДС)"
+
+msgid "Confidence"
+msgstr "Увереност"
+
+msgid "Quantity"
+msgstr "Количество"
+
+msgid "Unit rate"
+msgstr "Единична цена"
+
+msgid "Amount"
+msgstr "Стойност"
+
+msgid "Confirmed"
+msgstr "Потвърдено"
+
+msgid "Open report"
+msgstr "Отвори сигнала"
+
+msgid "Confirm damage and estimate"
+msgstr "Потвърди повредата и КСС"
+
+msgid "Confirmed total"
+msgstr "Общо по потвърдените сметки"
+
+msgid "Import a price book before calculating."
+msgstr "Заредете ценоразпис преди изчислението."
+
+msgid "Missing compatible net rate for %(item)s."
+msgstr "Липсва съвместима цена без ДДС за „%(item)s“."
+
+msgid "Asphalt quantity must fit the estimate precision (0.001–99999.999 t)."
+msgstr "Изчисленото количество асфалт трябва да бъде между 0,001 и 99 999,999 т."
+
+msgid "Asphalt placement labor (excluding rolling)"
+msgstr "Труд за полагане на асфалт без валиране"
+
+msgid "Total exceeds the supported estimate amount."
+msgstr "Сумата надвишава допустимата стойност на сметката."
+
+msgid "Measured asphalt repair estimate confirmed."
+msgstr "Потвърдена КСС за асфалтова кръпка по измервания."
+
+msgid "This report already has an analysis or is closed."
+msgstr "Сигналът не е подходящ за нова КСС за асфалтова кръпка."
+
+msgid "Repair area (m²)"
+msgstr "Площ за ремонт (м²)"
+
+msgid "Layer thickness (cm)"
+msgstr "Дебелина на ремонтния слой (см)"
+
+msgid "Asphalt density (t/m³)"
+msgstr "Плътност на асфалта (т/м³)"
+
+msgid "Placement labor (hours, excluding rolling)"
+msgstr "Труд за полагане без валиране (часове)"
+
+msgid "Placement labor rate (EUR/hour excl. VAT)"
+msgstr "Ставка за труд при полагане (EUR/час без ДДС)"
+
+msgid "The estimate changed. Review the new amounts before confirming."
+msgstr "Сметката е променена. Прегледайте новите стойности преди потвърждение."
+
+msgid "Measured asphalt repair"
+msgstr "КСС за асфалтова кръпка по измервания"
+
+msgid "Prepared base: dense asphalt, placement labor and roller compaction. Enter placement hours separately; the roller rate includes its operator."
+msgstr "Методът е за подготвена основа и включва плътен асфалт, полагане и уплътняване с валяк. Въведете само часовете за полагане. Ставката за уплътняване включва труда при валиране."
+
+msgid "excluding VAT"
+msgstr "без ДДС"
+
+msgid "Calculate estimate"
+msgstr "Изчисли КСС"
+
+msgid "Contract"
+msgstr "Договор"
+
+msgid "Verified reports"
+msgstr "Потвърдени сигнали"
+
+msgid "Deadline"
+msgstr "Краен срок"
+
+msgid "Instructions"
+msgstr "Указания"
+
+msgid "Choose a future deadline."
+msgstr "Изберете бъдещ краен срок."
+
+msgid "The contract must cover every selected report."
+msgstr "Договорът трябва да покрива категориите на всички избрани сигнали."
+
+msgid "Assignment changed. Check the contract and available reports."
+msgstr "Данните за възлагане са променени. Проверете договора и наличните сигнали."
+
+msgid "No verified reports available."
+msgstr "Няма потвърдени сигнали за възлагане."
+
+msgid "No assigned tasks."
+msgstr "Няма възложени задачи."
+
+msgid "Prototype repair tasks"
+msgstr "Задачи от прототипа"
+
+msgid "Postponement requested"
+msgstr "Поискано отлагане"
+
+msgid "Task declined"
+msgstr "Отказана задача"
+
+msgid "Task cancelled"
+msgstr "Прекратена задача"
+
+msgid "Inspection passed"
+msgstr "Приета при оглед"
+
+msgid "Inspection failed"
+msgstr "Отхвърлена при оглед"
+
+msgid "Rework required"
+msgstr "За доработка"
+
+msgid "Accept task"
+msgstr "Приеми задачата"
+
+msgid "Request postponement"
+msgstr "Поискай отлагане"
+
+msgid "Revise assignment"
+msgstr "Промени възлагането"
+
+msgid "Cancel assignment"
+msgstr "Прекрати възлагането"
+
+msgid "The assignment changed. Reopen it before submitting."
+msgstr "Задачата е променена. Отворете я отново преди запис."
+
+msgid "Contractor response"
+msgstr "Обяснение на изпълнителя"
+
+msgid "Latest revision"
+msgstr "Основание за последната промяна"
+
+msgid "Cancellation reason"
+msgstr "Основание за прекратяване"
+
+msgid "Open assignment"
+msgstr "Отвори задачата"
+
+msgid "Inspection visit"
+msgstr "Оглед"
+
+msgid "Accept visit"
+msgstr "Приеми огледа"
+
+msgid "Decline visit"
+msgstr "Откажи огледа"
+
+msgid "Enter a reason."
+msgstr "Въведете мотив."
+
+msgid "Inspection result"
+msgstr "Резултат от огледа"
+
+msgid "Control photo"
+msgstr "Контролна снимка"
+
+msgid "Visit declined"
+msgstr "Отказан оглед"
+
+msgid "Visit accepted"
+msgstr "Приет оглед"
+
+msgid "Notifications"
+msgstr "Известия"
+
+msgid "Mark as read"
+msgstr "Отбележи като прочетено"
+
+msgid "No notifications."
+msgstr "Няма известия."
+
+msgid "Road surface"
+msgstr "Пътна настилка"
+
+msgid "Sidewalks and curbs"
+msgstr "Тротоари и бордюри"
+
+msgid "Street lighting"
+msgstr "Улично осветление"
+
+msgid "Traffic signals"
+msgstr "Пътна сигнализация"
+
+msgid "Trees and green spaces"
+msgstr "Дървета и зелени площи"
+
+msgid "Public facilities"
+msgstr "Обществени съоръжения"
+
+msgid "District statistics"
+msgstr "Справки по райони"
+
+msgid "Public reports"
+msgstr "Публични сигнали"
+
+msgid "No districts."
+msgstr "Няма въведени райони."
+
+msgid "Damage by category"
+msgstr "Повреди по категория"
+
+msgid "Remaining repair estimates"
+msgstr "Прогнозна стойност на оставащите ремонти"
+
+msgid "The amount sums available estimates for unfinished repairs. Reports awaiting an estimate are counted separately."
+msgstr "Сумата включва наличните оценки за незавършените ремонти. В отделна колона е посочен броят на сигналите, които още нямат оценка."
+
+msgid "Without estimate"
+msgstr "Без оценка"
+
+msgid "Without assigned street"
+msgstr "Без определена улица"
+
+msgid "No streets."
+msgstr "Няма въведени улици."
+
+msgid "Heat map"
+msgstr "Топлинна карта"
+
+msgid "Each cell covers 100 × 100 m. Select a cell to inspect its public reports and estimates."
+msgstr "Всяка клетка покрива 100 × 100 м. Изберете клетка, за да видите броя публични сигнали и стойността на оценките."
+
+msgid "Report density"
+msgstr "Гъстота на повредите"
+
+msgid "Highest priority"
+msgstr "Най-висок приоритет"
+
+msgid "Time to first contractor response"
+msgstr "Време до първи отговор на изпълнителя"
+
+msgid "Choose the street where the damage is located."
+msgstr "Изберете улицата, на която е повредата."
+
+msgid "Choose a nearby street in the selected district."
+msgstr "Изберете близка улица в избрания квартал."
+
+msgid "Average for all districts"
+msgstr "Средно за всички райони"
+
+msgid "hours"
+msgstr "часа"
+
+msgid "%(responded)s of %(tasks)s assignments have a recorded response. Acceptance, a postponement request or a refusal counts once per assignment."
+msgstr "Възлагания с отговор: %(responded)s от %(tasks)s. За всяка задача се отчита първото приемане, искане за отлагане или отказ."

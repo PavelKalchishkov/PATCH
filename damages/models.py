@@ -35,7 +35,7 @@ class DamageCatalog(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        db_table = "damage_catalog"
+        db_table = "prototype_damage_catalog"
         ordering = ["damage_code"]
 
     def __str__(self):
@@ -79,7 +79,7 @@ class DamageDetection(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        db_table = "damage_detections"
+        db_table = "prototype_damage_detections"
         ordering = ["-created_at"]
 
     def __str__(self):
@@ -124,7 +124,7 @@ class BOQItem(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        db_table = "boq_items"
+        db_table = "prototype_boq_items"
         ordering = ["created_at"]
 
     def __str__(self):

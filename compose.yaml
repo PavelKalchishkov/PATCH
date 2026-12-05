@@ -1,0 +1,91 @@
+name: patch-stage-one
+services:
+  db:
+    image: postgis/postgis:18-3.6
+    environment:
+      POSTGRES_DB: patch
+      POSTGRES_PASSWORD: ${PATCH_OWNER_PASSWORD:?Set a local database owner password}
+      APP_PASSWORD: ${PATCH_APP_PASSWORD:?Set a local application password}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./db/20-access.sh:/docker-entrypoint-initdb.d/20-access.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d patch"]
+      interval: 3s
+      timeout: 5s
+      retries: 45
+  storage-config:
+    image: patch-stage-one-web
+    pull_policy: never
+    volumes:
+      - storage-certs:/certs
+      - storage-client:/client
+    command: sh /app/db/init-storage.sh
+  storage:
+    image: versity/versitygw@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
+    depends_on:
+      storage-config:
+        condition: service_completed_successfully
+    environment:
+      ROOT_ACCESS_KEY: patch-storage
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        read -r ROOT_SECRET_KEY < /client/password
+        export ROOT_SECRET_KEY
+        exec /usr/local/bin/versitygw --port :9000 --cert /certs/public.crt --key /certs/private.key posix /data
+    volumes:
+      - storage-certs:/certs:ro
+      - storage-client:/client:ro
+      - objects:/data
+  storage-bucket:
+    image: patch-stage-one-web
+    pull_policy: never
+    depends_on:
+      storage:
+        condition: service_started
+    environment: &storage
+      PATCH_S3_ENDPOINT: https://storage:9000
+      PATCH_S3_CA: /client/ca.pem
+      PATCH_S3_KEY: patch-storage
+      PATCH_S3_SECRET_FILE: /client/password
+    volumes:
+      - storage-client:/client:ro
+    restart: on-failure:3
+    command: python manage.py init_photo_bucket
+  migrate:
+    build: .
+    image: patch-stage-one-web
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: &db
+      DB_HOST: db
+      DB_NAME: patch
+      DB_USER: postgres
+      DB_PASSWORD: ${PATCH_OWNER_PASSWORD}
+    command: python manage.py migrate --noinput
+  web:
+    image: patch-stage-one-web
+    pull_policy: never
+    depends_on:
+      storage-bucket:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      <<: [*db, *storage]
+      DB_USER: patch_app
+      DB_PASSWORD: ${PATCH_APP_PASSWORD}
+    volumes:
+      - storage-client:/client:ro
+      - media:/app/media
+    ports:
+      - "127.0.0.1:${PATCH_WEB_PORT:-8000}:8000"
+    command: python manage.py runserver 0.0.0.0:8000 --noreload
+volumes:
+  pgdata:
+  media:
+  storage-certs:
+  storage-client:
+  objects:

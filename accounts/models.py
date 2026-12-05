@@ -2,12 +2,14 @@ import uuid
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
+from django.db.models.functions import Lower
+from registry.fields import EnumField
 from django.utils.translation import gettext_lazy as _
 
 
 class UserRole(models.TextChoices):
     CITIZEN = "citizen", _("Citizen")
-    INSPECTOR = "inspector", _("Inspector")
+    MUNICIPAL_OFFICIAL = "municipal_official", _("Inspector")
     ADMIN = "admin", _("Administrator")
     CONTRACTOR = "contractor", _("Contractor")
 
@@ -37,7 +39,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     email = models.EmailField(max_length=255, unique=True)
     full_name = models.CharField(max_length=150)
-    role = models.CharField(max_length=20, choices=UserRole.choices, default=UserRole.CITIZEN)
+    role = EnumField("user_role", max_length=20, choices=UserRole.choices, default=UserRole.CITIZEN)
+    contractor = models.ForeignKey("registry.Contractor", on_delete=models.PROTECT, null=True, blank=True)
     phone = models.CharField(max_length=30, blank=True)
     # A role the user asked for at sign-up that an admin still has to approve.
     requested_role = models.CharField(max_length=20, choices=UserRole.choices, blank=True)
@@ -58,6 +61,14 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     class Meta:
         db_table = "users"
+        constraints = [
+            models.UniqueConstraint(Lower("email"), name="users_email_casefold"),
+            models.CheckConstraint(
+                condition=(models.Q(role="contractor", contractor__isnull=False)
+                           | (~models.Q(role="contractor") & models.Q(contractor__isnull=True))),
+                name="contractor_profile_link",
+            ),
+        ]
         ordering = ["-created_at"]
 
     def __str__(self):
@@ -69,7 +80,7 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     @property
     def is_inspector(self):
-        return self.role == UserRole.INSPECTOR
+        return self.role == UserRole.MUNICIPAL_OFFICIAL
 
     @property
     def is_admin_role(self):
@@ -93,7 +104,7 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     @property
     def can_moderate(self):
-        return self.role in {UserRole.INSPECTOR, UserRole.ADMIN} or self.is_superuser
+        return self.role in {UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN} or self.is_superuser
 
 
 class ContractorProfile(models.Model):
@@ -104,7 +115,6 @@ class ContractorProfile(models.Model):
         related_name="contractor_profile",
         limit_choices_to={"role": UserRole.CONTRACTOR},
     )
-    company_name = models.CharField(max_length=200)
     license_number = models.CharField(max_length=80, blank=True)
     address = models.CharField(max_length=255, blank=True)
     notes = models.TextField(blank=True)
@@ -113,6 +123,10 @@ class ContractorProfile(models.Model):
 
     class Meta:
         db_table = "contractor_profiles"
+
+    @property
+    def company_name(self):
+        return self.user.contractor.company_name if self.user.contractor_id else self.user.full_name
 
     def __str__(self):
         return self.company_name

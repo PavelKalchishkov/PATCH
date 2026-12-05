@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Редактор на квартали{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
+{% block content %}
+<section class="card map-card">
+  <h1>Работни граници на кварталите</h1>
+  <p>Началните контури следват основните улици около именувани точки от OpenStreetMap. Проверете ги по познати адреси. Редакциите се пазят в този браузър.</p>
+  <label for="district-choice">Квартал</label> <select id="district-choice"></select>
+  <button type="button" class="btn" id="new-district">Начертай нов</button>
+  <button type="button" id="undo-district">Отмени последната промяна</button>
+  <div id="draft-map" class="map" aria-label="Карта за очертаване"></div>
+  <p id="draft-status" role="status"></p>
+  <label for="draft-name">Име</label> <input id="draft-name" maxlength="100">
+  <button type="button" id="finish-district">Завърши контура</button>
+  <button type="button" id="cancel-district">Откажи чертането</button>
+  <button type="button" class="btn" id="export-districts">Изтегли GeoJSON</button>
+</section>
+{{ drafts|json_script:"starting-districts" }}
+{% endblock %}
+{% block extra_js %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{% static 'js/district_editor.js' %}"></script>
+{% endblock %}

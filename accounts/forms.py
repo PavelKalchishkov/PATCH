@@ -1,8 +1,10 @@
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm, UserCreationForm
+from django.db import transaction
 from django.utils.translation import gettext_lazy as _
 
 from accounts.models import ContractorProfile, User, UserRole
+from registry.models import Contractor
 
 
 class StyledMixin:
@@ -29,7 +31,7 @@ class RegisterForm(StyledMixin, UserCreationForm):
         choices=[
             (UserRole.CITIZEN, _("Citizen")),
             (UserRole.CONTRACTOR, _("Contractor")),
-            (UserRole.INSPECTOR, _("Inspector (needs admin approval)")),
+            (UserRole.MUNICIPAL_OFFICIAL, _("Inspector (needs admin approval)")),
         ],
         label=_("Role"),
         help_text=_("Inspector accounts start as citizen accounts until an administrator approves them."),
@@ -46,28 +48,36 @@ class RegisterForm(StyledMixin, UserCreationForm):
         super().__init__(*args, **kwargs)
         self._style()
 
+    def clean_email(self):
+        email = User.objects.normalize_email(self.cleaned_data["email"])
+        if User.objects.filter(email__iexact=email).exists():
+            raise forms.ValidationError(_("Another account already uses this email address."))
+        return email
+
     def clean(self):
         cleaned = super().clean()
         if cleaned.get("role") == UserRole.CONTRACTOR and not cleaned.get("company_name"):
             self.add_error("company_name", _("Company name is required for contractor accounts."))
         return cleaned
 
+    @transaction.atomic
     def save(self, commit=True):
         user = super().save(commit=False)
         user.email = self.cleaned_data["email"]
         user.full_name = self.cleaned_data["full_name"]
         user.phone = self.cleaned_data.get("phone", "")
         user.role = self.cleaned_data["role"]
-        if user.role == UserRole.INSPECTOR:
+        if user.role == UserRole.MUNICIPAL_OFFICIAL:
             # Inspectors can verify reports, so nobody gets the role without an admin's approval.
             user.role = UserRole.CITIZEN
-            user.requested_role = UserRole.INSPECTOR
+            user.requested_role = UserRole.MUNICIPAL_OFFICIAL
         if commit:
+            if user.is_contractor:
+                user.contractor = Contractor.objects.create(company_name=self.cleaned_data["company_name"])
             user.save()
             if user.role == UserRole.CONTRACTOR:
                 ContractorProfile.objects.create(
                     user=user,
-                    company_name=self.cleaned_data["company_name"],
                     license_number=self.cleaned_data.get("license_number", ""),
                     address=self.cleaned_data.get("address", ""),
                 )
@@ -75,6 +85,8 @@ class RegisterForm(StyledMixin, UserCreationForm):
 
 
 class ContractorProfileForm(StyledMixin, forms.ModelForm):
+    company_name = forms.CharField(max_length=200, label=_("Company name"))
+
     class Meta:
         model = ContractorProfile
         fields = ("company_name", "license_number", "address", "notes")
@@ -88,6 +100,13 @@ class ContractorProfileForm(StyledMixin, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._style()
+
+    @transaction.atomic
+    def save(self, commit=True):
+        profile = super().save(commit=commit)
+        if commit and "company_name" in self.changed_data:
+            Contractor.objects.filter(pk=profile.user.contractor_id).update(company_name=self.cleaned_data["company_name"])
+        return profile
 
 
 class AccountDetailsForm(StyledMixin, forms.ModelForm):
