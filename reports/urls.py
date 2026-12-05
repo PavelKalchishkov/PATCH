@@ -1,12 +1,20 @@
 from django.urls import path
 
 from reports import views
+from reports.measured_estimate import measured_estimate
 
 app_name = "reports"
 
 urlpatterns = [
     path("submit/", views.submit_report, name="submit"),
     path("mine/", views.my_reports, name="mine"),
+    path("registry/<uuid:report_id>/", views.registry_detail, name="registry_detail"),
+    path("registry/<uuid:report_id>/original/", views.original_photo, name="original"),
+    path("registry/<uuid:report_id>/asphalt/", measured_estimate, name="measured_estimate"),
+    path("registry/<uuid:report_id>/demo-analysis/", views.review_estimate, name="demo_analysis"),
+    path("registry/<uuid:report_id>/estimates/<uuid:finding_id>/confirm/", views.review_estimate, name="confirm_estimate"),
+    path("registry/<uuid:report_id>/duplicate/", views.confirm_duplicate, name="registry_duplicate"),
+    path("registry/<uuid:report_id>/verify/", views.verify_registry_report, name="registry_verify"),
     path("geocode/", views.geocode, name="geocode"),
     path("nearby/", views.nearby_reports, name="nearby"),
     path("<uuid:report_id>/confirm/", views.confirm_report, name="confirm"),

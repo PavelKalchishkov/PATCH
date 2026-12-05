@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{% trans "District statistics" %}{% endblock %}
+{% block content %}
+<section class="card">
+  <h1>{% trans "District statistics" %}</h1>
+  <a href="{% url 'damages:heatmap' %}">{% trans "Heat map" %}</a>
+  <table class="table">
+    <thead><tr><th>{% trans "District" %}</th><th>{% trans "Public reports" %}</th></tr></thead>
+    <tbody>{% for id, name, count in districts %}
+      <tr><td><a href="{% url 'damages:stat_district' id %}">{{ name }}</a></td><td>{{ count }}</td></tr>
+    {% empty %}<tr><td colspan="2">{% trans "No districts." %}</td></tr>{% endfor %}</tbody>
+  </table>
+  <h2>{% trans "Time to first contractor response" %}</h2>
+  <p>{% trans "Average for all districts" %} · <strong>{% if mean_hours != None %}{{ mean_hours|floatformat:2 }} {% trans "hours" %}{% else %}—{% endif %}</strong></p>
+  <p>{% blocktrans %}{{ responded }} of {{ tasks }} assignments have a recorded response. Acceptance, a postponement request or a refusal counts once per assignment.{% endblocktrans %}</p>
+</section>
+{% endblock %}

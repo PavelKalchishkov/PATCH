@@ -4,6 +4,7 @@
 {% block content %}
 <section class="card">
   <h2>{% trans "Public damage register" %}</h2>
+  <a href="{% url 'damages:statistics' %}">{% trans "District statistics" %}</a>
   <p class="muted">{% trans "Every report on the live register, one repair each. Repaired ones are shown in green; click them to see the road before and after the repair." %}</p>
   <table class="table">
     <thead><tr><th>{% trans "Street" %}</th><th>{% trans "Damages" %}</th><th>{% trans "Severity" %}</th><th>{% trans "Priority" %}</th><th>{% trans "Cost" %}</th><th>{% trans "Status" %}</th></tr></thead>

@@ -11,8 +11,8 @@ def merge_tasks_per_report(apps, schema_editor):
     TaskHistory = apps.get_model("repairs", "TaskHistory")
     TaskPhoto = apps.get_model("repairs", "TaskPhoto")
 
-    for report in RoadReport.objects.all():
-        tasks = list(RepairTask.objects.filter(damages__report=report).distinct().order_by("created_at"))
+    for report in RoadReport.objects.using(schema_editor.connection.alias).all():
+        tasks = list(RepairTask.objects.using(schema_editor.connection.alias).filter(damages__report=report).distinct().order_by("created_at"))
         if not tasks:
             continue
         rank = {status: i for i, status in enumerate(STATUS_RANK)}
@@ -20,8 +20,8 @@ def merge_tasks_per_report(apps, schema_editor):
         for other in tasks:
             if other.pk == primary.pk:
                 continue
-            TaskHistory.objects.filter(task=other).update(task=primary)
-            TaskPhoto.objects.filter(task=other).update(task=primary)
+            TaskHistory.objects.using(schema_editor.connection.alias).filter(task=other).update(task=primary)
+            TaskPhoto.objects.using(schema_editor.connection.alias).filter(task=other).update(task=primary)
             other.delete()
 
         detections = list(report.detections.select_related("catalog"))

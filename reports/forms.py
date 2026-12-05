@@ -3,7 +3,9 @@ import time
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
-from reports.models import RoadReport
+from django.contrib.gis.geos import Point
+from registry.geography import nearby_streets
+from registry.models import CityDistrict, DamageCatalog, PRIORITY_LABELS, REPORT_STATUS_LABELS
 from reports.photo_quality import validate_photo
 
 
@@ -11,6 +13,39 @@ from reports.photo_quality import validate_photo
 # allowance covers phones whose time is slightly off.
 MAX_PHOTO_AGE_SECONDS = 15 * 60
 CLOCK_SKEW_SECONDS = 5 * 60
+
+
+class DuplicateConfirmationForm(forms.Form):
+    parent = forms.UUIDField()
+    reason = forms.CharField(max_length=2000)
+
+
+class RegistryReviewForm(forms.Form):
+    status = forms.ChoiceField(label=_("New status"), required=False)
+    priority = forms.ChoiceField(label=_("Priority"), required=False)
+    reason = forms.CharField(label=_("Reason"), max_length=2000, widget=forms.Textarea(attrs={"rows": 2}))
+
+    def __init__(self, *args, report, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        statuses = ("verified", "pending_manual_review", "rejected") if report.awaiting_review else ()
+        self.fields["status"].choices = [("", "—")] + [
+            (key, REPORT_STATUS_LABELS[key]) for key in statuses if key != report.status
+        ]
+        priorities = PRIORITY_LABELS if user.is_inspector and report.status not in {
+            "rejected", "merged_duplicate", "repaired"
+        } else {}
+        self.fields["priority"].choices = [("", "—")] + [
+            (key, label) for key, label in priorities.items() if key != report.official_priority
+        ]
+        for field in ("status", "priority"):
+            if len(self.fields[field].choices) == 1:
+                self.fields[field].widget = forms.HiddenInput()
+
+    def clean(self):
+        data = super().clean()
+        if not self.errors and not (data.get("status") or data.get("priority")):
+            raise forms.ValidationError(_("Select a status or priority."))
+        return data
 
 
 class CameraCaptureMixin:
@@ -42,35 +77,53 @@ class CameraCaptureMixin:
 
 def _location_fields():
     return {
-        "latitude": forms.DecimalField(max_digits=9, decimal_places=6, widget=forms.HiddenInput(), localize=False),
-        "longitude": forms.DecimalField(max_digits=9, decimal_places=6, widget=forms.HiddenInput(), localize=False),
+        "latitude": forms.DecimalField(max_digits=10, decimal_places=7, min_value=-90, max_value=90, widget=forms.HiddenInput(), localize=False),
+        "longitude": forms.DecimalField(max_digits=10, decimal_places=7, min_value=-180, max_value=180, widget=forms.HiddenInput(), localize=False),
         # Filled in by the camera page at the moment the photo is taken.
         "location_accuracy": forms.FloatField(widget=forms.HiddenInput(), min_value=0, localize=False),
         "captured_at": forms.IntegerField(widget=forms.HiddenInput(), localize=False),
     }
 
 
-class ReportSubmitForm(CameraCaptureMixin, forms.ModelForm):
+class ReportSubmitForm(CameraCaptureMixin, forms.Form):
+    catalog = forms.ModelChoiceField(queryset=DamageCatalog.objects.order_by("name_bg"))
+    district = forms.IntegerField(required=False, min_value=1)
+    street = forms.IntegerField(required=False, min_value=1)
+    description = forms.CharField(required=False, max_length=2000, widget=forms.Textarea(attrs={"rows": 2}))
+    original_image = forms.ImageField(validators=[validate_photo])
     latitude = _location_fields()["latitude"]
     longitude = _location_fields()["longitude"]
     location_accuracy = _location_fields()["location_accuracy"]
     captured_at = _location_fields()["captured_at"]
-    # Set when the citizen says a nearby existing report is a different problem.
-    confirm_new = forms.BooleanField(required=False, widget=forms.HiddenInput())
-
-    class Meta:
-        model = RoadReport
-        fields = ("street_name", "district", "original_image", "latitude", "longitude")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        for name, field in self.fields.items():
-            if not isinstance(field.widget, forms.HiddenInput):
-                field.widget.attrs["class"] = "input"
         self._setup_capture_messages("original_image")
-        self.fields["original_image"].validators.append(validate_photo)
-        self.fields["street_name"].widget.attrs["placeholder"] = _("Street or boulevard")
-        self.fields["district"].widget.attrs["placeholder"] = _("District / municipality")
+
+    def clean(self):
+        data = super().clean()
+        if "latitude" in data and "longitude" in data:
+            point = Point(float(data["longitude"]), float(data["latitude"]), srid=4326)
+            districts = list(CityDistrict.objects.filter(boundary_geom__covers=point).values_list("pk", flat=True))
+            if not districts:
+                self.add_error("district", _("The location is outside the registered districts."))
+            elif data.get("district") is not None and data["district"] not in districts:
+                self.add_error("district", _("Choose a district covering this location."))
+            elif len(districts) > 1 and not data.get("district"):
+                self.add_error("district", _("Choose a district covering this location."))
+            elif "street" not in self.errors and "district" not in self.errors:
+                district = data.get("district") or districts[0]
+                candidates = list(nearby_streets(point, [district]).values_list("pk", flat=True))
+                if data.get("street") is not None and data["street"] not in candidates:
+                    self.add_error("street", _("Choose a nearby street in the selected district."))
+                elif len(candidates) > 1 and not data.get("street"):
+                    self.add_error("street", _("Choose the street where the damage is located."))
+                else:
+                    data["district"] = district
+                    if len(candidates) == 1:
+                        data["street"] = candidates[0]
+            data["point"] = point
+        return data
 
 
 class ConfirmationForm(CameraCaptureMixin, forms.Form):

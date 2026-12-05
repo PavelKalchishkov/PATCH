@@ -14,7 +14,7 @@ ENGLISH_NAMES = {
 def fill_english_names(apps, schema_editor):
     DamageCatalog = apps.get_model("damages", "DamageCatalog")
     for code, name in ENGLISH_NAMES.items():
-        DamageCatalog.objects.filter(damage_code=code, name_en="").update(name_en=name)
+        DamageCatalog.objects.using(schema_editor.connection.alias).filter(damage_code=code, name_en="").update(name_en=name)
 
 
 class Migration(migrations.Migration):

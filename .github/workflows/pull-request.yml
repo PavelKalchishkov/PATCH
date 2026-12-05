@@ -1,0 +1,51 @@
+name: PATCH CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  django:
+    name: Django / PostGIS
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PATCH_OWNER_PASSWORD: ci-only-owner
+      PATCH_APP_PASSWORD: ci-only-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Detect migration changes in the PR
+        id: migrations
+        run: |
+          # The first parent of GitHub's PR merge commit is the target branch.
+          if git diff --quiet --no-renames HEAD^1 HEAD -- ':(glob)**/migrations/**'; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            if [ "$status" -ne 1 ]; then exit "$status"; fi
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Django and start PostGIS
+        run: |
+          docker compose build migrate
+          docker compose up -d --wait db
+
+      - name: Check for missing migrations
+        run: docker compose run --rm -T --no-deps migrate python manage.py makemigrations --check --dry-run
+
+      - name: Run Django tests
+        run: docker compose run --rm -T --no-deps migrate python manage.py test --noinput
+
+      - name: Verify upgrade and rollback with existing data
+        if: steps.migrations.outputs.changed == 'true'
+        run: |
+          docker compose run --rm -T --no-deps migrate python manage.py check_upgrade
+          docker compose run --rm -T --no-deps migrate python manage.py check_roundtrip

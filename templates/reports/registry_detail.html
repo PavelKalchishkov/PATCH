@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{{ report.catalog.name_bg }}{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{{ report.catalog.name_bg }}</h2>
+  <p>{{ report.district.name_bg }}{% if report.street %} · {{ report.street.street_type }} {{ report.street.name_bg }}{% endif %}</p>
+  <p><span class="badge {{ report.status }}">{{ report.status_label }}</span> · {{ report.created_at|date:"d.m.Y H:i" }}</p>
+  {% if report.citizen_description %}<p>{{ report.citizen_description }}</p>{% endif %}
+  <a href="{% url 'reports:original' report.pk %}">{% trans "Original photo" %}</a>
+  {% if can_estimate and not findings and report.catalog.damage_code == "POTHOLE" %}
+    <p><a class="btn" href="{% url 'reports:measured_estimate' report.pk %}">{% trans "Measured asphalt repair" %}</a></p>
+  {% endif %}
+  {% if report.source_report_id %}
+    <p><a href="{% url 'reports:registry_detail' report.source_report_id %}">{% trans "Original submission" %}</a></p>
+  {% endif %}
+  {% if can_estimate and report.awaiting_review and not findings and report.catalog.damage_code == "POTHOLE" %}
+    <form method="post" action="{% url 'reports:demo_analysis' report.pk %}">{% csrf_token %}
+      <button class="btn" type="submit">{% trans "Load demo analysis: pothole and broken curb" %}</button>
+    </form>
+  {% endif %}
+  {% if findings %}
+  <h3>{% trans "Repair estimates (EUR excluding VAT)" %}</h3>
+  {% for item in findings %}
+    <h4>{{ item.catalog.name_bg }} · {{ item.estimated_repair_cost|floatformat:2 }} €</h4>
+    {% if item.analysis_source == "ruse_demo_v1" %}<p>{% trans "Prepared demo result" %}</p>{% endif %}
+    <p>{% if item.analysis_source == "measured_patch_v1" %}
+      {% trans "Layer thickness (cm)" %} · {{ item.calculation_inputs.thickness }} · {% trans "Asphalt density (t/m³)" %} · {{ item.calculation_inputs.density }}
+      · {{ item.calculation_inputs.book }} ({{ item.calculation_inputs.version|slice:":12" }})
+      {% else %}{% trans "Confidence" %} · {{ item.confidence }}{% if item.confidence < manual_threshold and not item.is_confirmed_by_human %} · {% trans "Pending manual review" %}{% endif %}{% endif %}
+      {% if item.estimated_area_sqm %} · {{ item.estimated_area_sqm }} m²{% endif %}
+      {% if item.estimated_depth_cm %} · {{ item.estimated_depth_cm }} cm{% endif %}
+      {% if item.estimated_length_m %} · {{ item.estimated_length_m }} m{% endif %}
+    </p>
+    <table class="table">
+      <thead><tr><th>{% trans "Item" %}</th><th>{% trans "Quantity" %}</th><th>{% trans "Unit rate" %}</th><th>{% trans "Amount" %}</th></tr></thead>
+      <tbody>{% for line in item.boqitem_set.all %}
+        <tr><td>{{ line.material_or_service }}</td><td>{{ line.quantity }} {{ line.unit }}</td><td>{{ line.unit_rate }} €</td><td>{{ line.total_line_cost }} €</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% if item.is_selected and item.is_confirmed_by_human %}
+      <p>{% trans "Confirmed" %}{% if item.report_id != report.pk %} · <a href="{% url 'reports:registry_detail' item.report_id %}">{% trans "Open report" %}</a>{% endif %}</p>
+    {% elif can_estimate %}
+      <form method="post" action="{% url 'reports:confirm_estimate' report.pk item.pk %}">{% csrf_token %}
+        <button class="btn" type="submit">{% trans "Confirm damage and estimate" %}</button>
+      </form>
+    {% endif %}
+  {% endfor %}
+  <p><strong>{% trans "Confirmed total" %} · {{ confirmed_total|floatformat:2 }} €</strong></p>
+  {% endif %}
+  {% if report.parent_report_id %}
+    <p>{% trans "Main report status" %} · <strong>{{ report.parent_report.status_label }}</strong></p>
+  {% endif %}
+  {% if form %}
+    <h3>{% trans "Inspector review" %}</h3>
+    <form method="post">{% csrf_token %}
+      {{ form.as_p }}
+      <button class="btn" type="submit">{% trans "Save changes" %}</button>
+    </form>
+  {% endif %}
+  {% if candidates %}
+    <form method="post" action="{% url 'reports:registry_duplicate' report.pk %}">{% csrf_token %}
+      <fieldset>
+        <legend>{% trans "Possible duplicates within 10 m" %}</legend>
+        {% for candidate, distance in candidates %}
+          <div>
+            <label><input type="radio" name="parent" value="{{ candidate.pk }}" required>
+              {{ candidate.catalog.name_bg }} · {{ candidate.district.name_bg }} · {{ distance|floatformat:1 }} m
+              · {{ candidate.created_at|date:"d.m.Y H:i" }} · {{ candidate.status_label }}
+            </label>
+            <a href="{% url 'reports:registry_detail' candidate.pk %}">{% trans "Review this report" %}</a>
+          </div>
+        {% endfor %}
+        <label for="duplicate-reason">{% trans "Reason" %}</label>
+        <textarea id="duplicate-reason" name="reason" maxlength="2000" rows="2" required></textarea>
+        <button class="btn" type="submit">{% trans "Link this submission to the selected main report" %}</button>
+      </fieldset>
+    </form>
+  {% endif %}
+  <h3>{% trans "Status history" %}</h3>
+  <ol>
+    {% for entry in history %}
+      <li><time>{{ entry.created_at|date:"d.m.Y H:i" }}</time> · {{ entry.changed_by_user.full_name|default:"—" }}
+        {% if entry.old_status != entry.new_status %}
+          <div>{% trans "Status" %} · {% if entry.old_status %}{{ entry.status_change.0 }} → {% endif %}{{ entry.status_change.1 }}</div>
+        {% endif %}
+        {% if entry.old_priority != entry.new_priority %}
+          <div>{% trans "Priority" %} · {% if entry.old_priority %}{{ entry.priority_change.0 }} → {% endif %}{{ entry.priority_change.1 }}</div>
+        {% endif %}
+        {% if entry.change_reason %}<div>{{ entry.change_reason }}</div>{% endif %}
+      </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endblock %}

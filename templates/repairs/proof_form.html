@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block content %}
+<section class="card">
+  <a href="{% url 'repairs:assignment' task.pk %}">{{ task.task_number }}</a>
+  <h1>{% trans "Mark finished" %}</h1>
+  <p>{{ item.report.catalog.name_bg }} · {{ item.report.district.name_bg }}{% if item.report.street %} · {{ item.report.street.name_bg }}{% endif %} · {{ item.report.pk|stringformat:"s"|slice:":8" }}</p>
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button class="btn" type="submit">{% trans "Mark finished" %}</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block content %}
+<section class="card">
+  <h1>{% trans "Repair tasks" %}</h1>
+  {% if user.is_inspector %}<a class="btn" href="{% url 'repairs:assign' %}">{% trans "Assign repair" %}</a>{% endif %}
+  {% for task in tasks %}
+    <article>
+      <h2><a href="{% url 'repairs:assignment' task.pk %}">{{ task.task_number }}</a></h2>
+      <p>{{ task.status_label }}</p>
+      <p>{{ task.contract.contract_number }} · {{ task.contract.contractor.company_name }}</p>
+      <p>{% trans "Deadline" %} · {{ task.deadline }}</p>
+      {% if task.instructions %}<p>{{ task.instructions }}</p>{% endif %}
+      <ul>{% for item in task.repairtaskitem_set.all %}
+        <li>{{ item.report.catalog.name_bg }} · {{ item.report.district.name_bg }}{% if item.report.street %} · {{ item.report.street.name_bg }}{% endif %} · {{ item.report.pk|stringformat:"s"|slice:":8" }} · {{ item.report.status_label }}</li>
+      {% endfor %}</ul>
+    </article>
+  {% empty %}<p>{% trans "No assigned tasks." %}</p>{% endfor %}
+  <a href="{% url 'repairs:list' %}">{% trans "Prototype repair tasks" %}</a>
+</section>
+{% endblock %}
