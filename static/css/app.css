@@ -852,4 +852,81 @@ label.choice input { margin-top: 4px; accent-color: var(--accent); }
 /* Admin: an account's reports */
 .back-link { display: inline-block; margin-bottom: 8px; font-size: 14px; font-weight: 500; }
 .report-count-link { white-space: nowrap; font-weight: 600; }
-.district-vertex { background: white; border: 2px solid #944009; border-radius: 50%; }
+
+/* Registered zones on any map */
+.leaflet-tooltip.zone-label { background: rgba(255, 255, 255, 0.92); border: 0; border-radius: 6px; padding: 2px 8px; font-weight: 650; font-size: 12px; color: var(--ink); box-shadow: 0 1px 4px rgba(31, 41, 51, 0.25); width: max-content; white-space: normal; overflow-wrap: anywhere; text-align: center; line-height: 1.3; }
+.leaflet-tooltip.zone-label::before { display: none; }
+.zone-key { width: 13px; height: 13px; border-radius: 3px; border: 2px solid #1d4ed8; background: rgba(29, 78, 216, 0.18); }
+.zone-notice { margin: 0 0 12px; padding: 10px 14px; border-radius: var(--radius-sm); border: 1px solid; font-weight: 600; font-size: 14px; }
+.zone-notice[data-state="inside"] { background: var(--good-soft); border-color: var(--good); color: var(--good); }
+.zone-notice[data-state="outside"] { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+
+/* Admin: zone editor */
+.zone-editor { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; align-items: start; }
+.zone-panel { margin: 0; max-height: calc(100vh - 220px); min-height: 480px; overflow: auto; }
+.zone-panel h3 { margin: 18px 0 8px; font-size: 15px; }
+.zone-panel label { display: block; margin: 12px 0 4px; font-weight: 600; font-size: 14px; }
+.zone-panel .input { width: 100%; }
+.zone-panel .btn[disabled] { cursor: not-allowed; }
+.zone-wide { width: 100%; margin-top: 12px; justify-content: center; }
+#zone-new { margin-top: 0; }
+.zone-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.zone-list button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--white); color: var(--ink); font: inherit; font-weight: 500; text-align: left; cursor: pointer; }
+.zone-list button:hover, .zone-list button.is-active { border-color: var(--accent); background: var(--accent-soft); }
+.zone-list .dot { flex: none; }
+.zone-shapes { display: flex; gap: 6px; margin-bottom: 10px; }
+.zone-steps { margin: 0; padding: 10px 12px 10px 30px; background: var(--paper); border-radius: var(--radius-sm); font-size: 13px; }
+.zone-steps li + li { margin-top: 4px; }
+.zone-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.zone-delete { color: var(--bad); }
+.zone-saved { margin: 0; padding: 8px 14px; border-radius: var(--radius-sm); background: var(--good-soft); color: var(--good); font-weight: 600; font-size: 14px; }
+.zone-saved.is-problem { background: var(--warn-soft); color: var(--warn); }
+.zone-stage { display: flex; flex-direction: column; gap: 8px; height: calc(100vh - 220px); min-height: 480px; }
+.zone-stage .map { flex: 1; height: auto; min-height: 0; }
+.zone-banner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--white); color: var(--ink); font-size: 14px; box-shadow: var(--shadow); }
+.zone-status { font-weight: 600; color: var(--ink-soft); }
+.zone-status[data-state="saved"] { color: var(--good); }
+.zone-status[data-state="error"] { color: var(--bad); }
+#zone-map.is-drawing, #zone-map.is-drawing .leaflet-interactive { cursor: crosshair; }
+.leaflet-tooltip.zone-close-hint { background: var(--slate); border: 0; color: #fff; font-weight: 600; font-size: 12px; }
+.leaflet-tooltip-top.zone-close-hint::before { border-top-color: var(--slate); }
+.zone-vertex { background: #fff; border: 4px solid #c2410c; border-radius: 50%; box-shadow: 0 1px 4px rgba(31, 41, 51, 0.4); cursor: move; }
+.zone-midpoint { background: #c2410c; border: 2px solid #fff; border-radius: 50%; opacity: 0.75; cursor: copy; }
+@media (max-width: 860px) {
+  .zone-editor { grid-template-columns: minmax(0, 1fr); }
+  .zone-panel { max-height: none; min-height: 0; }
+  .zone-stage { order: -1; height: 66vh; min-height: 400px; }
+}
+
+/* Zone statistics */
+.table + h2 { margin-top: 28px; }
+.stat-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin: 8px 0 28px; }
+.stat-list div { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
+.stat-list dt { font-size: 13px; color: var(--ink-soft); }
+.stat-list dd { margin: 0; font-size: 22px; font-weight: 700; }
+@media (max-width: 640px) {
+  .table tbody td[data-label]::before { content: attr(data-label) ": "; }
+  .tabs { flex-wrap: wrap; overflow-x: visible; }
+}
+
+/* Catalog prices */
+.table td .price-input { width: 120px; margin: 0 0 0 4px; }
+.table td .price-input.is-unsaved { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+/* A fixed box, two lines tall, so a longer message never resizes the table. */
+.price-note { display: block; margin-top: 4px; width: 230px; max-width: 100%; min-height: 2.8em; line-height: 1.4; color: var(--ink-faint); }
+.price-note.is-unsaved { color: var(--accent); }
+.base-price.is-replaced { color: var(--ink-faint); text-decoration: line-through; }
+
+/* Closing and deleting zones */
+.zone-panel label.zone-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.zone-toggle input { width: auto; margin: 0; }
+.zone-danger { width: min(520px, calc(100vw - 32px)); padding: 22px; border: 2px solid var(--bad); border-radius: var(--radius-sm); color: var(--ink); }
+.zone-danger::backdrop { background: rgba(31, 41, 51, 0.55); }
+.zone-danger h2 { margin: 0 0 12px; font-size: 19px; }
+.zone-danger-warning { padding: 10px 14px; border-radius: var(--radius-sm); background: var(--bad-soft); color: var(--bad); font-weight: 700; }
+.zone-danger label { display: block; margin: 12px 0 4px; font-weight: 600; font-size: 14px; }
+.zone-danger .input { width: 100%; }
+.zone-danger-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.zone-danger-actions .btn { margin: 0; }
+.btn.zone-danger-button { background: var(--bad); border-color: var(--bad); color: #fff; }
+.btn.zone-danger-button[disabled] { opacity: 0.45; cursor: not-allowed; }

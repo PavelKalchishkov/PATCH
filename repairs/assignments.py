@@ -21,12 +21,12 @@ class ContractChoice(forms.ModelChoiceField):
 
 class ReportChoices(forms.ModelMultipleChoiceField):
     def label_from_instance(self, report):
-        place = report.street.name_bg if report.street else report.district.name_bg
-        return f"{report.catalog.name_bg} · {place} · {str(report.pk)[:8]}"
+        place = report.street.name_bg if report.street else report.zone.name_bg
+        return f"{report.catalog.name} · {place} · {str(report.pk)[:8]}"
 
 
 class AssignmentForm(forms.Form):
-    contract = ContractChoice(queryset=Contract.objects.none(), label=_("Contract"))
+    contract = ContractChoice(queryset=Contract.objects.none(), label=_("Contract"), empty_label="—")
     reports = ReportChoices(queryset=RoadReport.objects.none(), label=_("Verified reports"),
                             widget=forms.CheckboxSelectMultiple)
     deadline = forms.DateTimeField(label=_("Deadline"), widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
@@ -39,7 +39,7 @@ class AssignmentForm(forms.Form):
             is_active=True, contractor__is_active=True, valid_from__lte=today, valid_until__gte=today,
         ).select_related("contractor").order_by("contract_number")
         self.fields["reports"].queryset = RoadReport.objects.filter(status="verified").select_related(
-            "catalog", "district", "street"
+            "catalog", "zone", "street"
         ).order_by("created_at", "pk")
 
     def clean_deadline(self):
@@ -82,7 +82,7 @@ def create(request):
 def visible_tasks(user):
     tasks = RepairTask.objects.select_related("contract__contractor").prefetch_related(
         "repairtaskitem_set__report__catalog", "repairtaskitem_set__report__street",
-        "repairtaskitem_set__report__district",
+        "repairtaskitem_set__report__zone",
     ).order_by("-created_at")
     if user.is_contractor:
         tasks = tasks.filter(contract__contractor_id=user.contractor_id)
@@ -142,7 +142,7 @@ def detail(request, task_id):
     posting = request.method == "POST"
     if posting:
         tasks = tasks.select_for_update(of=("self",))
-    items = RepairTaskItem.objects.select_related("report__catalog", "report__street", "report__district").prefetch_related(
+    items = RepairTaskItem.objects.select_related("report__catalog", "report__street", "report__zone").prefetch_related(
         Prefetch("taskinspection_set", queryset=TaskInspection.objects.order_by("submitted_at", "pk"))
     ).order_by("added_at", "pk")
     task = get_object_or_404(tasks.prefetch_related(None).prefetch_related(Prefetch("repairtaskitem_set", queryset=items)),

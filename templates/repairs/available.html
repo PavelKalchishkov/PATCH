@@ -10,7 +10,7 @@
     <tbody>
       {% for report in reports %}
       <tr class="click-row">
-        <td><a class="row-cover" href="{% url 'reports:detail' report.id %}">{{ report.street_name|default:report.district|default:"—" }}</a></td>
+        <td><a class="row-cover" href="{% url 'reports:detail' report.id %}">{{ report.street_name|default:report.zone|default:"—" }}</a></td>
         <td>{{ report.damage_names }}</td>
         <td>{% with top=report.top_severity %}{% if top %}<span class="badge {{ top.severity }}">{{ top.get_severity_display }}</span>{% endif %}{% endwith %}</td>
         <td>{{ report.priority|default:"—" }}</td>

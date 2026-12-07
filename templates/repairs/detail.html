@@ -10,7 +10,7 @@
     <h3>{% trans "Linked damages" %}</h3>
     <ul>
       {% for det in task.damages.all %}
-        <li>{{ det.catalog.name }} — {{ det.report.street_name|default:det.report.district }}</li>
+        <li>{{ det.catalog.name }} — {{ det.report.street_name|default:det.report.zone }}</li>
       {% endfor %}
     </ul>
     <h3>{% trans "Photos" %}</h3>

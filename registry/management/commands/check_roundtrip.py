@@ -51,7 +51,7 @@ class Command(BaseCommand):
     def check_state(database, installed):
         with database.cursor() as cursor:
             cursor.execute("""SELECT to_regclass('public.prototype_road_reports') IS NOT NULL,
-                to_regclass('public.city_districts') IS NOT NULL,
+                to_regclass('public.zones') IS NOT NULL,
                 to_regclass('public.patch_public_map') IS NOT NULL,
                 to_regtype('public.report_status') IS NOT NULL,
                 EXISTS (SELECT FROM django_migrations WHERE app='registry')""")

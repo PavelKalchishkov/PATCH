@@ -12,8 +12,8 @@
   {% if task.revision_reason %}<p>{% trans "Latest revision" %} · {{ task.revision_reason }}</p>{% endif %}
   {% if task.cancellation_reason %}<p>{% trans "Cancellation reason" %} · {{ task.cancellation_reason }}</p>{% endif %}
   {% for item in task.repairtaskitem_set.all %}
-    <details id="report-{{ item.report_id }}"><summary>{{ item.report.catalog.name_bg }} · {{ item.report.pk|stringformat:"s"|slice:":8" }}</summary>
-      <p>{{ item.report.district.name_bg }}{% if item.report.street %} · {{ item.report.street.name_bg }}{% endif %} · {{ item.report.status_label }}</p>
+    <details id="report-{{ item.report_id }}"><summary>{{ item.report.catalog.name }} · {{ item.report.pk|stringformat:"s"|slice:":8" }}</summary>
+      <p>{{ item.report.zone.name_bg }}{% if item.report.street %} · {{ item.report.street.name_bg }}{% endif %} · {{ item.report.status_label }}</p>
       {% if user.is_inspector %}<a href="{% url 'reports:registry_detail' item.report_id %}">{% trans "Open report" %}</a>{% endif %}
       {% for attempt in item.taskinspection_set.all %}
         <p>{{ attempt.submitted_at }} · <a href="{% url 'repairs:proof_photo' attempt.pk %}">{% trans "Photo of the finished repair" %}</a>{% if attempt.contractor_notes %} · {{ attempt.contractor_notes }}{% endif %}</p>

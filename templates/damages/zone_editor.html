@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% load static i18n %}
+{% block title %}{% trans "Zone editor" %}{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
+{% block content %}
+<h1>{% trans "Zone editor" %}</h1>
+<p class="muted">{% trans "Citizens can only report damage inside these zones. Changes save automatically and apply to everyone." %}</p>
+<section class="zone-editor">
+  <aside class="card zone-panel" id="zone-panel">
+    <button type="button" class="btn zone-wide" id="zone-new">＋ {% trans "Draw a new zone" %}</button>
+    <div id="zone-form" hidden>
+      <h3 id="zone-form-title"></h3>
+      <div class="zone-shapes" id="zone-shapes" role="group" aria-label="{% trans 'How to draw' %}">
+        <button type="button" class="map-filter is-active" data-shape="free" aria-pressed="true">{% trans "Free shape" %}</button>
+        <button type="button" class="map-filter" data-shape="box" aria-pressed="false">{% trans "Rectangle" %}</button>
+      </div>
+      <ol class="zone-steps" id="zone-steps"></ol>
+      <label for="zone-name">{% trans "Zone name" %}</label>
+      <input id="zone-name" class="input" maxlength="100" autocomplete="off">
+      <label class="zone-toggle" id="zone-closed-row" hidden><input type="checkbox" id="zone-closed"> {% trans "Closed for new reports" %}</label>
+      <button type="button" class="btn zone-wide" id="zone-add" hidden>{% trans "Add this zone" %}</button>
+      <div class="zone-actions">
+        <button type="button" class="btn ghost btn-sm" id="zone-done"></button>
+        <button type="button" class="btn ghost btn-sm" id="zone-undo">{% trans "Undo" %}</button>
+        <button type="button" class="btn ghost btn-sm" id="zone-redraw">{% trans "Draw again" %}</button>
+        <button type="button" class="btn ghost btn-sm zone-delete" id="zone-delete">{% trans "Delete zone" %}</button>
+      </div>
+    </div>
+    <h3>{% trans "Registered zones" %} <span class="tab-count" id="zone-count">0</span></h3>
+    <p class="muted small" id="zone-empty" hidden>{% trans "No zones yet. Draw the first one." %}</p>
+    <ul class="zone-list" id="zone-list"></ul>
+    <div id="suggestion-box">
+      <h3>{% trans "Suggested outlines" %}</h3>
+      <p class="muted small">{% trans "Rough outlines from OpenStreetMap. Open one, check it and add it." %}</p>
+      <ul class="zone-list" id="suggestion-list"></ul>
+    </div>
+  </aside>
+
+  <div class="zone-stage">
+    <p class="zone-saved" id="zone-saved" role="status" hidden></p>
+    <div class="zone-banner" id="zone-banner" role="status" hidden>
+      <span id="zone-hint"></span>
+      <span class="zone-status" id="zone-status"></span>
+      <button type="button" class="btn ghost btn-sm" id="zone-retry" hidden>{% trans "Try again" %}</button>
+    </div>
+    <div id="zone-map" class="map" aria-label="{% trans 'Zone map' %}"></div>
+  </div>
+</section>
+<dialog class="zone-danger" id="zone-danger" aria-labelledby="danger-title">
+  <h2 id="danger-title"></h2>
+  <p class="zone-danger-warning">⚠ {% trans "This is permanent. It cannot be undone, not even by an administrator." %}</p>
+  <p>{% trans "The following will be erased:" %}</p>
+  <ul id="danger-list"></ul>
+  <p class="muted small">{% trans "If you only want to stop new reports, close the zone instead. Nothing is lost that way." %}</p>
+  <label for="danger-name" id="danger-prompt"></label>
+  <input class="input" id="danger-name" autocomplete="off">
+  <div class="zone-danger-actions">
+    <button type="button" class="btn ghost" id="danger-cancel">{% trans "Cancel" %}</button>
+    <button type="button" class="btn ghost" id="danger-close-zone">{% trans "Close the zone instead" %}</button>
+    <button type="button" class="btn zone-danger-button" id="danger-delete">{% trans "Delete everything" %}</button>
+  </div>
+</dialog>
+<form id="zone-csrf" hidden>{% csrf_token %}</form>
+{{ zones|json_script:"zone-data" }}
+{{ suggestions|json_script:"suggestion-data" }}
+{% endblock %}
+{% block extra_js %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{% static 'js/zones.js' %}"></script>
+<script>
+  window.ZONE_EDITOR = {
+    saveUrl: "{% url 'damages:save_zone' %}",
+    deleteUrl: "{% url 'damages:delete_zone' 0 %}",
+    contentsUrl: "{% url 'damages:zone_contents' 0 %}",
+    text: {
+      dangerTitle: "{% filter escapejs %}{% trans 'Delete “{name}” and everything in it?' %}{% endfilter %}",
+      dangerType: "{% filter escapejs %}{% trans 'To confirm, type the zone name: {name}' %}{% endfilter %}",
+      danger: {
+        reports: "{% filter escapejs %}{% trans 'Reports, with their history, estimates and repair proofs: {n}' %}{% endfilter %}",
+        elsewhere: "{% filter escapejs %}{% trans 'Of those, reports in other zones that are duplicates of reports here: {n}' %}{% endfilter %}",
+        streets: "{% filter escapejs %}{% trans 'Streets: {n}' %}{% endfilter %}",
+        tasks_deleted: "{% filter escapejs %}{% trans 'Repair tasks: {n}' %}{% endfilter %}",
+        tasks_changed: "{% filter escapejs %}{% trans 'Repair tasks that stay but lose reports: {n}' %}{% endfilter %}",
+      },
+      newTitle: "{% filter escapejs %}{% trans 'New zone' %}{% endfilter %}",
+      editTitle: "{% filter escapejs %}{% trans 'Edit zone' %}{% endfilter %}",
+      defaultName: "{% filter escapejs %}{% trans 'Zone {n}' %}{% endfilter %}",
+      drawingFree: "{% filter escapejs %}{% trans 'Click on the map to place the corners ({n} placed).' %}{% endfilter %}",
+      closeHint: "{% filter escapejs %}{% trans 'Click the large point to close the shape.' %}{% endfilter %}",
+      closeHere: "{% filter escapejs %}{% trans 'Click to close' %}{% endfilter %}",
+      rightClick: "{% filter escapejs %}{% trans 'Right-click removes the last point.' %}{% endfilter %}",
+      drawingBox: "{% filter escapejs %}{% trans 'Click one corner of the rectangle.' %}{% endfilter %}",
+      drawingBox2: "{% filter escapejs %}{% trans 'Now click the opposite corner.' %}{% endfilter %}",
+      editing: "{% filter escapejs %}{% trans 'Drag the points to adjust the outline.' %}{% endfilter %}",
+      suggestion: "{% filter escapejs %}{% trans 'This is a suggested outline.' %}{% endfilter %}",
+      freeSteps: ["{% filter escapejs %}{% trans 'Click the map at each corner of the zone.' %}{% endfilter %}",
+                  "{% filter escapejs %}{% trans 'Made a mistake? Right-click to remove the last point.' %}{% endfilter %}",
+                  "{% filter escapejs %}{% trans 'Click the first point again to close the shape.' %}{% endfilter %}",
+                  "{% filter escapejs %}{% trans 'It saves by itself. Rename it if you like.' %}{% endfilter %}"],
+      boxSteps: ["{% filter escapejs %}{% trans 'Click one corner on the map.' %}{% endfilter %}",
+                 "{% filter escapejs %}{% trans 'Click the opposite corner.' %}{% endfilter %}",
+                 "{% filter escapejs %}{% trans 'It saves by itself. Rename it if you like.' %}{% endfilter %}"],
+      editSteps: ["{% filter escapejs %}{% trans 'Drag a white point to move a corner.' %}{% endfilter %}",
+                  "{% filter escapejs %}{% trans 'Drag a small point between two corners to add one.' %}{% endfilter %}",
+                  "{% filter escapejs %}{% trans 'Click a corner to remove it.' %}{% endfilter %}"],
+      fixedShape: "{% filter escapejs %}{% trans 'This zone has several parts, so only its name can be changed here.' %}{% endfilter %}",
+      autosaveOn: "{% filter escapejs %}{% trans 'Changes save automatically.' %}{% endfilter %}",
+      saving: "{% filter escapejs %}{% trans 'Saving…' %}{% endfilter %}",
+      saved: "{% filter escapejs %}{% trans '✓ Saved automatically' %}{% endfilter %}",
+      notAdded: "{% filter escapejs %}{% trans 'Not added yet. Press “Add this zone” to save it.' %}{% endfilter %}",
+      notClosed: "{% filter escapejs %}{% trans 'Not saved: close the shape first.' %}{% endfilter %}",
+      needName: "{% filter escapejs %}{% trans 'Not saved: the zone needs a name.' %}{% endfilter %}",
+      leftUnsaved: "{% filter escapejs %}{% trans '“{name}” has unsaved changes.' %}{% endfilter %}",
+      failed: "{% filter escapejs %}{% trans 'Not saved. Check your connection and try again.' %}{% endfilter %}",
+      done: "{% filter escapejs %}{% trans 'Done' %}{% endfilter %}",
+      cancel: "{% filter escapejs %}{% trans 'Cancel' %}{% endfilter %}",
+      deleted: "{% filter escapejs %}{% trans 'Zone deleted.' %}{% endfilter %}",
+      confirmDelete: "{% filter escapejs %}{% trans 'Delete this zone?' %}{% endfilter %}",
+    },
+  };
+</script>
+<script src="{% static 'js/zone_editor.js' %}"></script>
+{% endblock %}

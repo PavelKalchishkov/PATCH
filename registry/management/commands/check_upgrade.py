@@ -29,6 +29,7 @@ def seed_baseline(db, apps):
                                    password="!", role="municipal_official")
     worker = rows("User").create(email="worker@example.invalid", full_name="Worker",
                                  password="!", role="contractor", contractor=firm)
+    # Names from the old schema: this fixture is written before the zone rename.
     district = rows("CityDistrict").create(code="TEST", name_bg="Тестов район",
         boundary_geom=MultiPolygon(Polygon.from_bbox((25.94,43.83,25.96,43.85)), srid=4326))
     catalog = rows("DamageCatalog").create(damage_code="HOLE", category="road_surface",
@@ -52,11 +53,15 @@ def seed_baseline(db, apps):
     return district.pk
 
 
-def snapshot(db, historical_apps):
+def snapshot(db, historical_apps, renamed=None):
     result = {}
     for name in TRACKED:
-        model = historical_apps.get_model("registry", name)
-        rows = list(model.objects.using(db.alias).order_by("pk").values_list())
+        meta = historical_apps.get_model("registry", name)._meta
+        # Compare the baseline columns; later migrations may add some or rename district_id.
+        columns = [(renamed or {}).get(field.column, field.column) for field in meta.concrete_fields]
+        with db.cursor() as cursor:
+            cursor.execute(f"SELECT {', '.join(columns)} FROM {meta.db_table} ORDER BY {meta.pk.column}")
+            rows = cursor.fetchall()
         if not rows:
             raise CommandError(f"Empty upgrade fixture for {name}")
         result[name] = rows
@@ -70,16 +75,16 @@ class Command(BaseCommand):
         with temporary_database() as db:
             call_command("migrate", *BASELINE, database=db.alias, interactive=False, verbosity=0)
             apps = MigrationExecutor(db).loader.project_state([BASELINE]).apps
-            district_id = seed_baseline(db, apps)
+            zone_id = seed_baseline(db, apps)
             before = snapshot(db, apps)
             call_command("migrate", database=db.alias, interactive=False, verbosity=0)
-            after = snapshot(db, apps)
+            after = snapshot(db, apps, {"district_id": "zone_id"})
             for name in TRACKED:
                 if after[name] != before[name]:
                     raise CommandError(f"Historical records changed during upgrade: {name}")
             with db.cursor() as cursor:
                 cursor.execute("""SELECT report_count, estimated_reports, estimated_eur
-                                  FROM patch_street_budget WHERE district_id=%s""", [district_id])
+                                  FROM patch_street_budget WHERE zone_id=%s""", [zone_id])
                 if cursor.fetchall() != [(1, 1, Decimal("50.00"))]:
                     raise CommandError("Unexpected street budget after upgrade")
         self.stdout.write("OK: populated 0004 -> latest; repair, inspection, history and budget verified.")

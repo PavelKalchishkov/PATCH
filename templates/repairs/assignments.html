@@ -12,7 +12,7 @@
       <p>{% trans "Deadline" %} · {{ task.deadline }}</p>
       {% if task.instructions %}<p>{{ task.instructions }}</p>{% endif %}
       <ul>{% for item in task.repairtaskitem_set.all %}
-        <li>{{ item.report.catalog.name_bg }} · {{ item.report.district.name_bg }}{% if item.report.street %} · {{ item.report.street.name_bg }}{% endif %} · {{ item.report.pk|stringformat:"s"|slice:":8" }} · {{ item.report.status_label }}</li>
+        <li>{{ item.report.catalog.name }} · {{ item.report.zone.name_bg }}{% if item.report.street %} · {{ item.report.street.name_bg }}{% endif %} · {{ item.report.pk|stringformat:"s"|slice:":8" }} · {{ item.report.status_label }}</li>
       {% endfor %}</ul>
     </article>
   {% empty %}<p>{% trans "No assigned tasks." %}</p>{% endfor %}

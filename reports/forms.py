@@ -5,7 +5,7 @@ from django.utils.translation import gettext_lazy as _
 
 from django.contrib.gis.geos import Point
 from registry.geography import nearby_streets
-from registry.models import CityDistrict, DamageCatalog, PRIORITY_LABELS, REPORT_STATUS_LABELS
+from registry.models import Zone, DamageCatalog, PRIORITY_LABELS, REPORT_STATUS_LABELS
 from reports.photo_quality import validate_photo
 
 
@@ -86,8 +86,8 @@ def _location_fields():
 
 
 class ReportSubmitForm(CameraCaptureMixin, forms.Form):
-    catalog = forms.ModelChoiceField(queryset=DamageCatalog.objects.order_by("name_bg"))
-    district = forms.IntegerField(required=False, min_value=1)
+    catalog = forms.ModelChoiceField(queryset=DamageCatalog.objects.order_by("name_bg"), empty_label="—")
+    zone = forms.IntegerField(required=False, min_value=1)
     street = forms.IntegerField(required=False, min_value=1)
     description = forms.CharField(required=False, max_length=2000, widget=forms.Textarea(attrs={"rows": 2}))
     original_image = forms.ImageField(validators=[validate_photo])
@@ -104,22 +104,25 @@ class ReportSubmitForm(CameraCaptureMixin, forms.Form):
         data = super().clean()
         if "latitude" in data and "longitude" in data:
             point = Point(float(data["longitude"]), float(data["latitude"]), srid=4326)
-            districts = list(CityDistrict.objects.filter(boundary_geom__covers=point).values_list("pk", flat=True))
-            if not districts:
-                self.add_error("district", _("The location is outside the registered districts."))
-            elif data.get("district") is not None and data["district"] not in districts:
-                self.add_error("district", _("Choose a district covering this location."))
-            elif len(districts) > 1 and not data.get("district"):
-                self.add_error("district", _("Choose a district covering this location."))
-            elif "street" not in self.errors and "district" not in self.errors:
-                district = data.get("district") or districts[0]
-                candidates = list(nearby_streets(point, [district]).values_list("pk", flat=True))
+            covering = dict(Zone.objects.filter(boundary_geom__covers=point).values_list("pk", "is_closed"))
+            zones = [pk for pk, closed in covering.items() if not closed]
+            if not covering:
+                self.add_error("zone", _("The location is outside the registered zones."))
+            elif not zones:
+                self.add_error("zone", _("This zone is closed for new reports."))
+            elif data.get("zone") is not None and data["zone"] not in zones:
+                self.add_error("zone", _("Choose a zone covering this location."))
+            elif len(zones) > 1 and not data.get("zone"):
+                self.add_error("zone", _("Choose a zone covering this location."))
+            elif "street" not in self.errors and "zone" not in self.errors:
+                zone = data.get("zone") or zones[0]
+                candidates = list(nearby_streets(point, [zone]).values_list("pk", flat=True))
                 if data.get("street") is not None and data["street"] not in candidates:
-                    self.add_error("street", _("Choose a nearby street in the selected district."))
+                    self.add_error("street", _("Choose a nearby street in the selected zone."))
                 elif len(candidates) > 1 and not data.get("street"):
                     self.add_error("street", _("Choose the street where the damage is located."))
                 else:
-                    data["district"] = district
+                    data["zone"] = zone
                     if len(candidates) == 1:
                         data["street"] = candidates[0]
             data["point"] = point

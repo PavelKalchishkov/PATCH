@@ -48,7 +48,7 @@ class AlreadyReserved(Exception):
 
 def _task_title(report):
     names = ", ".join(dict.fromkeys(d.catalog.name_bg for d in report.detections.all()))
-    place = report.street_name or report.district or "unnamed street"
+    place = report.street_name or report.zone or "unnamed street"
     return (f"{names} · {place}" if names else place)[:200]
 
 

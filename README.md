@@ -23,14 +23,14 @@ docker compose run --rm migrate python manage.py seed_geography
 docker compose run --rm migrate python manage.py import_prices
 ```
 
-Open <http://localhost:8000/>. To exercise stage 2, sign in as the demo citizen, select a damage type and take a photo. The demo covers two synthetic districts near Ruse. For a desktop walkthrough, set the browser's geolocation override before taking the photo.
+Open <http://localhost:8000/>. To exercise stage 2, sign in as the demo citizen, select a damage type and take a photo. The demo covers two synthetic zones near Ruse. For a desktop walkthrough, set the browser's geolocation override before taking the photo.
 
 | Latitude | Longitude | Expected location |
 | --- | --- | --- |
-| 43.840000 | 25.950000 | Western district, Демонстрационна street |
-| 43.840000 | 25.970000 | Eastern district, a different street also named Демонстрационна |
-| 43.840000 | 25.960000 | Shared boundary, select either district |
-| 43.845000 | 25.950000 | Western district only, no street within 30 m |
+| 43.840000 | 25.950000 | Western zone, Демонстрационна street |
+| 43.840000 | 25.970000 | Eastern zone, a different street also named Демонстрационна |
+| 43.840000 | 25.960000 | Shared boundary, select either zone |
+| 43.845000 | 25.950000 | Western zone only, no street within 30 m |
 
 Open **My reports**, then sign in as the inspector, open **Review** and verify the report. The public map now shows its location. Only the author and municipal reviewers can open the original photo. For an automated HTTP walkthrough against a disposable running demo on port 8000, run `python qa/automated/smoke_submit.py` with Pillow installed. Each run creates and verifies one signal.
 
