@@ -23,7 +23,7 @@ from reports.forms import ConfirmationForm, DuplicateConfirmationForm, RegistryR
 from registry import estimates, photos, workflow
 from registry.geography import nearby_streets
 from registry.models import DamageDetection as RegistryDetection
-from registry.models import CityDistrict, RoadReport as RegistryReport
+from registry.models import Zone, RoadReport as RegistryReport
 from reports.models import ReportConfirmation, ReportStatus, ReportVote, RoadReport, VoteKind
 from repairs.models import PhotoKind, RepairTask, TaskStatus
 from repairs.services import reservable_reports
@@ -96,7 +96,7 @@ def submit_report(request):
                 return render(request, "reports/submit.html", context, status=403 if block == "banned" else 429)
             url = photos.save(data["original_image"])
             report = workflow.submit(actor.pk, data["catalog"].pk, data["point"], url,
-                                     data["description"], district_id=data["district"], street_id=data["street"], device_metadata={
+                                     data["description"], zone_id=data["zone"], street_id=data["street"], device_metadata={
                                          "source": "camera", "captured_at_ms": data["captured_at"],
                                          "location_accuracy_m": round(data["location_accuracy"], 1),
                                      })
@@ -124,7 +124,7 @@ def nearby_reports(request):
     confirmed = set(ReportConfirmation.objects.filter(user=request.user).values_list("report_id", flat=True))
     results = [{
         "id": str(report.id),
-        "title": report.street_name or report.district or _("Road report"),
+        "title": report.street_name or report.zone or _("Road report"),
         "damages": report.damage_names,
         "status": report.status,
         "status_label": report.get_status_display(),
@@ -207,7 +207,7 @@ def vote(request, report_id, kind):
 @login_required
 @require_GET
 def geocode(request):
-    """Return covering districts and their streets within 30 metres of the photo."""
+    """Return covering zones and their streets within 30 metres of the photo."""
     try:
         lat, lng = float(request.GET["lat"]), float(request.GET["lng"])
     except (KeyError, ValueError):
@@ -215,11 +215,11 @@ def geocode(request):
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
         return JsonResponse({"error": "coordinates out of range"}, status=400)
     point = Point(lng, lat, srid=4326)
-    districts = list(CityDistrict.objects.filter(boundary_geom__covers=point)
-                     .order_by("name_bg").values("id", "name_bg"))
-    streets = nearby_streets(point, [d["id"] for d in districts])
-    return JsonResponse({"districts": districts, "streets": list(streets.values(
-        "id", "district_id", "street_type", "name_bg"
+    covering = Zone.objects.filter(boundary_geom__covers=point)
+    zones = list(covering.filter(is_closed=False).order_by("name_bg").values("id", "name_bg"))
+    streets = nearby_streets(point, [d["id"] for d in zones])
+    return JsonResponse({"zones": zones, "closed": not zones and covering.exists(), "streets": list(streets.values(
+        "id", "zone_id", "street_type", "name_bg"
     ))})
 
 
@@ -231,7 +231,7 @@ def my_reports(request):
 
 
 def registry_reports():
-    return RegistryReport.objects.select_related("catalog", "district", "street", "parent_report").order_by("-created_at")
+    return RegistryReport.objects.select_related("catalog", "zone", "street", "parent_report").order_by("-created_at")
 
 
 def private_report(request, report_id):
@@ -420,7 +420,7 @@ def admin_delete_report(request, report_id):
     report = get_object_or_404(RoadReport, pk=report_id)
     if request.method != "POST":
         return redirect("reports:detail", report_id=report.id)
-    title = report.street_name or report.district or _("Road report")
+    title = report.street_name or report.zone or _("Road report")
     delete_report_completely(report)
     messages.success(request, _("The report \"%(title)s\" and everything attached to it were deleted.") % {"title": title})
     next_url = request.POST.get("next", "")

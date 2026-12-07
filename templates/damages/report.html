@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{{ report.catalog.name }}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+{% endblock %}
+{% block content %}
+<p><a href="{% url 'damages:map' %}">‹ {% trans "Back to the map" %}</a></p>
+<section class="split">
+  <div class="card">
+    <a href="{% url 'damages:public_photo' report.pk %}" target="_blank" rel="noopener">
+      <img class="photo" src="{% url 'damages:public_photo' report.pk %}" alt="{% trans 'Photo of the damage' %}">
+    </a>
+  </div>
+  <div class="stack">
+    <div class="card">
+      <h2>{{ report.catalog.name }}</h2>
+      <p><span class="badge {{ report.status }}">{{ report.status_label }}</span></p>
+      {% if report.citizen_description %}<p>{{ report.citizen_description }}</p>{% endif %}
+      <dl class="result-summary">
+        <div><dt>{% trans "Zone" %}</dt><dd>{{ report.zone.name_bg }}</dd></div>
+        {% if report.street %}<div><dt>{% trans "Street" %}</dt><dd>{{ report.street.street_type }} {{ report.street.name_bg }}</dd></div>{% endif %}
+        <div><dt>{% trans "Priority" %}</dt><dd>{{ priority }}</dd></div>
+        <div><dt>{% trans "Estimated cost" %}</dt><dd>{% if cost is not None %}{{ cost|floatformat:2 }} €{% else %}—{% endif %}</dd></div>
+        <div><dt>{% trans "Submitted" %}</dt><dd>{{ report.created_at|date:"d.m.Y H:i" }}</dd></div>
+      </dl>
+      {% if can_manage %}
+        <a class="btn ghost" href="{% url 'reports:registry_detail' report.pk %}">{% trans "History and actions" %}</a>
+      {% endif %}
+    </div>
+    <div class="card">
+      <div id="mini-map" class="map" style="height:240px;"></div>
+    </div>
+  </div>
+</section>
+{% endblock %}
+{% block extra_js %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+  const point = [{{ report.geom.y|stringformat:"s" }}, {{ report.geom.x|stringformat:"s" }}];
+  const map = L.map('mini-map').setView(point, 16);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19}).addTo(map);
+  L.circleMarker(point, {radius: 10, color: '#8a4a2b', fillColor: '#c45c2a', fillOpacity: 0.9}).addTo(map);
+</script>
+{% endblock %}

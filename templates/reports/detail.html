@@ -27,7 +27,7 @@
         {% endif %}
       {% endif %}
     </p>
-    <p class="muted">{{ report.district }} · {{ report.latitude }}, {{ report.longitude }}{% if report.device_metadata.location_accuracy_m is not None %} (± {{ report.device_metadata.location_accuracy_m|floatformat:0 }} m){% endif %} · {{ report.created_at }}</p>
+    <p class="muted">{{ report.zone }} · {{ report.latitude }}, {{ report.longitude }}{% if report.device_metadata.location_accuracy_m is not None %} (± {{ report.device_metadata.location_accuracy_m|floatformat:0 }} m){% endif %} · {{ report.created_at }}</p>
     {% if report.annotated_image %}
       <img class="photo" src="{{ report.annotated_image.url }}" alt="{% trans 'Annotated damage' %}">
     {% elif report.original_image %}

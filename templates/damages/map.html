@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load static i18n %}
 {% block title %}{% trans "Public map" %}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -8,7 +8,7 @@
 <section class="map-layout">
   <div class="card map-card">
     <h2>{% trans "Public damage map" %}</h2>
-    <a href="{% url 'damages:statistics' %}">{% trans "District statistics" %}</a>
+    <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
     · <a href="{% url 'damages:heatmap' %}">{% trans "Heat map" %}</a>
     <p class="muted">{% trans "Verified reports from the registry. Select a marker to see the damage and its location." %}</p>
     <div class="map-filters" role="group" aria-label="{% trans 'Show on the map' %}">
@@ -21,6 +21,7 @@
     <div class="map-legend">
       <span><i class="dot dot-repaired"></i>{% trans "Fixed" %}</span>
       <span><i class="dot dot-open"></i>{% trans "Not fixed" %}</span>
+      <span><i class="zone-key"></i>{% trans "Coloured areas are the registered zones." %} {% trans "Grey zones with a lock are closed." %}</span>
     </div>
   </div>
   <aside class="card map-aside">
@@ -31,6 +32,7 @@
       <span>{% trans "Check your connection and try again." %}</span>
       <button type="button" class="btn btn-sm" id="map-retry">{% trans "Try again" %}</button>
     </div>
+    <div id="problem-detail" class="problem-detail" hidden></div>
     <p class="muted filter-empty" id="filter-empty" hidden></p>
     <div id="problem-list" class="problem-list"></div>
   </aside>
@@ -38,9 +40,12 @@
 {% endblock %}
 {% block extra_js %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{% static 'js/zones.js' %}"></script>
 <script>
   const T = {
     roadReport: "{% filter escapejs %}{% trans 'Road report' %}{% endfilter %}",
+    wholeReport: "{% filter escapejs %}{% trans 'See the whole report' %}{% endfilter %}",
+    photo: "{% filter escapejs %}{% trans 'Photo of the damage' %}{% endfilter %}",
     unnamed: "{% filter escapejs %}{% trans 'Unnamed location' %}{% endfilter %}",
     empty: "{% filter escapejs %}{% trans 'No registered problems on the map yet.' %}{% endfilter %}",
     emptyFilter: {
@@ -51,7 +56,10 @@
   const map = L.map('public-map').setView([43.84, 25.96], 12);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19}).addTo(map);
 
+  fetch("{% url 'damages:zones_geojson' %}").then((r) => r.json()).then((data) => PatchZones.draw(map, data)).catch(() => {});
+
   const listEl = document.getElementById('problem-list');
+  const detailEl = document.getElementById('problem-detail');
   const hintEl = document.getElementById('problem-hint');
   const emptyEl = document.getElementById('filter-empty');
   const errorEl = document.getElementById('map-error');
@@ -91,8 +99,31 @@
     };
   }
 
+  function placeFor(props) {
+    return [props.street_name, props.zone].filter(Boolean).join(' · ') || T.unnamed;
+  }
+
+  function showDetail(props) {
+    detailEl.hidden = !props;
+    if (!props) return;
+    detailEl.classList.toggle('is-repaired', props.repaired);
+    detailEl.innerHTML = `
+      <a href="${esc(props.url)}"><img class="problem-thumb" src="${esc(props.photo)}" alt="${esc(T.photo)}"></a>
+      <div class="problem-detail-head">
+        <strong>${esc(titleFor(props))}</strong>
+        <span class="badge ${esc(props.status)}">${esc(props.status_label)}</span>
+      </div>
+      <p class="muted">${esc(placeFor(props))}</p>
+      <a class="btn" href="${esc(props.url)}">${esc(T.wholeReport)}</a>
+    `;
+    // A photo that cannot be loaded should not leave a broken picture behind.
+    const img = detailEl.querySelector('img');
+    img.addEventListener('error', () => img.parentElement.remove());
+  }
+
   function setSelection(id) {
     selectedId = id;
+    showDetail(id && featuresById[id].properties);
     Object.entries(markers).forEach(([mid, marker]) => marker.setStyle(markerStyle(featuresById[mid].properties, mid === id)));
     Object.entries(listItems).forEach(([lid, item]) => {
       const selected = lid === id;
@@ -104,12 +135,10 @@
   function selectProblem(id, { pan = true } = {}) {
     const marker = markers[id];
     setSelection(id);
-    if (pan) {
-      map.setView(marker.getLatLng(), Math.max(map.getZoom(), 15), { animate: true });
-    } else {
-      listItems[id].scrollIntoView({ block: 'nearest' });
-    }
+    if (pan) map.setView(marker.getLatLng(), Math.max(map.getZoom(), 15), { animate: true });
     marker.bringToFront();
+    // The panel can sit below the map or above a scrolled list, so bring it into view.
+    detailEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   function applyFilter(name, { fit = true } = {}) {
@@ -186,7 +215,7 @@
           btn.setAttribute('aria-pressed', 'false');
           btn.innerHTML = `
             <span class="problem-item-title">${esc(titleFor(props))}</span>
-            <span class="muted">${esc([props.street_name, props.district].filter(Boolean).join(' · ') || T.unnamed)}</span>
+            <span class="muted">${esc(placeFor(props))}</span>
             <span class="badge ${esc(props.status)}">${esc(props.status_label || props.status)}</span>
           `;
           btn.addEventListener('click', () => selectProblem(props.id));

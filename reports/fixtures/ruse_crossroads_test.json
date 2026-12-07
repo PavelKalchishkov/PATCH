@@ -1,6 +1,6 @@
 [
   {
-    "model": "registry.citydistrict",
+    "model": "registry.zone",
     "pk": 9101,
     "fields": {
       "code": "PILOT_ZDRAVETS",
@@ -9,7 +9,7 @@
     }
   },
   {
-    "model": "registry.citydistrict",
+    "model": "registry.zone",
     "pk": 9102,
     "fields": {
       "code": "PILOT_RODINA_1",
@@ -21,7 +21,7 @@
     "model": "registry.street",
     "pk": 9201,
     "fields": {
-      "district": 9101,
+      "zone": 9101,
       "street_type": "ул.",
       "name_bg": "Тича",
       "line_geom": "SRID=4326;MULTILINESTRING((25.975465 43.8453946, 25.9754207 43.8454665))"
@@ -31,7 +31,7 @@
     "model": "registry.street",
     "pk": 9202,
     "fields": {
-      "district": 9101,
+      "zone": 9101,
       "street_type": "ул.",
       "name_bg": "Чипровци",
       "line_geom": "SRID=4326;MULTILINESTRING((25.9754207 43.8454665, 25.9754669 43.8455164, 25.975513 43.8455663, 25.97589230988351 43.846))"
@@ -41,7 +41,7 @@
     "model": "registry.street",
     "pk": 9203,
     "fields": {
-      "district": 9102,
+      "zone": 9102,
       "street_type": "ул.",
       "name_bg": "Тича",
       "line_geom": "SRID=4326;MULTILINESTRING((25.975078349454403 43.846, 25.9753159 43.8456299, 25.9754207 43.8454665))"
@@ -51,7 +51,7 @@
     "model": "registry.street",
     "pk": 9204,
     "fields": {
-      "district": 9102,
+      "zone": 9102,
       "street_type": "ул.",
       "name_bg": "Чипровци",
       "line_geom": "SRID=4326;MULTILINESTRING((25.9754207 43.8454665, 25.9753131 43.84543, 25.9750485 43.8453403, 25.9748 43.84526785845748))"

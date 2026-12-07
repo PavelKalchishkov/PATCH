@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% load i18n %}
-{% block title %}{{ report.catalog.name_bg }}{% endblock %}
+{% block title %}{{ report.catalog.name }}{% endblock %}
 {% block content %}
 <section class="card">
-  <h2>{{ report.catalog.name_bg }}</h2>
-  <p>{{ report.district.name_bg }}{% if report.street %} · {{ report.street.street_type }} {{ report.street.name_bg }}{% endif %}</p>
+  <h2>{{ report.catalog.name }}</h2>
+  <p>{{ report.zone.name_bg }}{% if report.street %} · {{ report.street.street_type }} {{ report.street.name_bg }}{% endif %}</p>
   <p><span class="badge {{ report.status }}">{{ report.status_label }}</span> · {{ report.created_at|date:"d.m.Y H:i" }}</p>
   {% if report.citizen_description %}<p>{{ report.citizen_description }}</p>{% endif %}
-  <a href="{% url 'reports:original' report.pk %}">{% trans "Original photo" %}</a>
+  <a href="{% url 'reports:original' report.pk %}" target="_blank" rel="noopener">{% trans "Original photo" %}</a>
   {% if can_estimate and not findings and report.catalog.damage_code == "POTHOLE" %}
     <p><a class="btn" href="{% url 'reports:measured_estimate' report.pk %}">{% trans "Measured asphalt repair" %}</a></p>
   {% endif %}
@@ -22,11 +22,12 @@
   {% if findings %}
   <h3>{% trans "Repair estimates (EUR excluding VAT)" %}</h3>
   {% for item in findings %}
-    <h4>{{ item.catalog.name_bg }} · {{ item.estimated_repair_cost|floatformat:2 }} €</h4>
+    <h4>{{ item.catalog.name }} · {{ item.estimated_repair_cost|floatformat:2 }} €</h4>
     {% if item.analysis_source == "ruse_demo_v1" %}<p>{% trans "Prepared demo result" %}</p>{% endif %}
     <p>{% if item.analysis_source == "measured_patch_v1" %}
       {% trans "Layer thickness (cm)" %} · {{ item.calculation_inputs.thickness }} · {% trans "Asphalt density (t/m³)" %} · {{ item.calculation_inputs.density }}
       · {{ item.calculation_inputs.book }} ({{ item.calculation_inputs.version|slice:":12" }})
+      {% elif item.analysis_source == "custom_price_v1" %}{% trans "Custom catalog price" %}
       {% else %}{% trans "Confidence" %} · {{ item.confidence }}{% if item.confidence < manual_threshold and not item.is_confirmed_by_human %} · {% trans "Pending manual review" %}{% endif %}{% endif %}
       {% if item.estimated_area_sqm %} · {{ item.estimated_area_sqm }} m²{% endif %}
       {% if item.estimated_depth_cm %} · {{ item.estimated_depth_cm }} cm{% endif %}
@@ -65,7 +66,7 @@
         {% for candidate, distance in candidates %}
           <div>
             <label><input type="radio" name="parent" value="{{ candidate.pk }}" required>
-              {{ candidate.catalog.name_bg }} · {{ candidate.district.name_bg }} · {{ distance|floatformat:1 }} m
+              {{ candidate.catalog.name }} · {{ candidate.zone.name_bg }} · {{ distance|floatformat:1 }} m
               · {{ candidate.created_at|date:"d.m.Y H:i" }} · {{ candidate.status_label }}
             </label>
             <a href="{% url 'reports:registry_detail' candidate.pk %}">{% trans "Review this report" %}</a>

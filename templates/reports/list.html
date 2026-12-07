@@ -15,7 +15,7 @@
     <tbody>
       {% for report in registry_reports %}
       <tr>
-        <td><a href="{% url 'reports:registry_detail' report.pk %}">{{ report.catalog.name_bg }}</a> · {{ report.district.name_bg }}{% if report.street %} · {{ report.street.name_bg }}{% endif %}</td>
+        <td><a href="{% url 'reports:registry_detail' report.pk %}">{{ report.catalog.name }}</a> · {{ report.zone.name_bg }}{% if report.street %} · {{ report.street.name_bg }}{% endif %}</td>
         <td>{{ report.status_label }}{% if report.parent_report_id %} · {% trans "Main report status" %} · {{ report.parent_report.status_label }}{% endif %}</td><td>{{ report.created_at|date:"d.m.Y H:i" }}</td><td></td>
       </tr>
       {% endfor %}
@@ -23,7 +23,7 @@
       <tr class="click-row{% if report.status == 'repaired' %} is-repaired{% endif %}">
         <td>
           <a class="row-cover" href="{% if report.status == 'repaired' and not admin_view %}{% url 'reports:before_after' report.id %}{% else %}{% url 'reports:detail' report.id %}{% endif %}">
-            {{ report.street_name|default:report.district|default:"—" }}
+            {{ report.street_name|default:report.zone|default:"—" }}
           </a>
         </td>
         <td>

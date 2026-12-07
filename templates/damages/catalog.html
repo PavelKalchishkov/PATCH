@@ -1,23 +1,125 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n l10n %}
 {% block title %}{% trans "Damage catalog" %}{% endblock %}
 {% block content %}
 <section class="card">
   <h2>{% trans "Damage catalog" %}</h2>
-  <a href="{% url 'damages:district_editor' %}">Редактор на квартали</a>
+  <p class="muted">
+    {% trans "Base prices are from" %}
+    <a href="{% url 'damages:price_source' %}">{% trans "the 2026 road repair price list (Excel)" %}</a>:
+    {% trans "public tenders and market offers, EUR excluding VAT." %}
+  </p>
+  <p class="muted">{% trans "A custom price replaces the base price in new estimates. Estimates already made do not change." %}
+    {% if user.is_admin_role %}{% trans "Changes save automatically." %}{% endif %}</p>
+  {% if user.is_admin_role %}<form id="price-form">{% csrf_token %}{% endif %}
+  {% trans "Base price" as base_label %}{% trans "Custom price" as custom_label %}
   <table class="table">
-    <thead><tr><th>{% trans "Code" %}</th><th>{% trans "Name" %}</th><th>{% trans "Unit" %}</th><th>{% trans "Base price" %}</th><th>{% trans "Technique" %}</th></tr></thead>
+    <thead><tr><th>{% trans "Name" %}</th><th>{% trans "Unit" %}</th><th>{{ base_label }}</th><th>{{ custom_label }}</th><th>{% trans "Technique" %}</th></tr></thead>
     <tbody>
       {% for item in items %}
       <tr>
-        <td>{{ item.damage_code }}</td>
-        <td>{{ item.name_bg }}</td>
-        <td>{{ item.unit_of_measure }}</td>
-        <td>€ {{ item.base_price_per_unit }}</td>
+        <td>{{ item.name }}</td>
+        <td>{{ item.unit }}</td>
+        <td data-label="{{ base_label }}"><span class="base-price{% if item.custom_price is not None %} is-replaced{% endif %}">{% if item.base_price_per_unit is not None %}€ {{ item.base_price_per_unit }}{% else %}—{% endif %}</span></td>
+        <td data-label="{{ custom_label }}">
+          {% if user.is_admin_role %}
+            € <input class="input price-input" type="number" name="custom-{{ item.pk }}" value="{{ item.custom_price|default_if_none:''|unlocalize }}" min="0" max="99999999.99" step="0.01" aria-label="{{ custom_label }} · {{ item.name }}" data-has-base="{{ item.base_price_per_unit|yesno:'1,1,' }}">
+            <small class="price-note" aria-live="polite"></small>
+          {% elif item.custom_price is not None %}€ {{ item.custom_price }}
+          {% else %}—{% endif %}
+        </td>
         <td>{{ item.default_repair_method|default:"—" }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+  {% if user.is_admin_role %}</form>{% endif %}
 </section>
+{% endblock %}
+{% block extra_js %}
+<script>
+  const NOTES = {
+    custom: "{% filter escapejs %}{% trans '✓ Custom price in use' %}{% endfilter %}",
+    base: "{% filter escapejs %}{% trans 'Base price in use' %}{% endfilter %}",
+    none: "{% filter escapejs %}{% trans 'No price yet' %}{% endfilter %}",
+    typing: "{% filter escapejs %}{% trans 'Not saved yet: will be used instead of the base price' %}{% endfilter %}",
+    removing: "{% filter escapejs %}{% trans 'Not saved yet: custom price will be removed' %}{% endfilter %}",
+    invalid: "{% filter escapejs %}{% trans 'Not saved: enter a price of 0 or more.' %}{% endfilter %}",
+    saving: "{% filter escapejs %}{% trans 'Saving…' %}{% endfilter %}",
+    saved: "{% filter escapejs %}{% trans '✓ Saved automatically' %}{% endfilter %}",
+    failed: "{% filter escapejs %}{% trans 'Not saved. Check your connection and try again.' %}{% endfilter %}",
+  };
+  const form = document.getElementById('price-form');
+  const inputs = [...document.querySelectorAll('.price-input')];
+  const pending = new Set();   // typed, save not started
+  const problems = new Set();  // invalid or failed to save
+  // Enter must not reload the page; it saves like leaving the box does.
+  form?.addEventListener('submit', (event) => event.preventDefault());
+
+  inputs.forEach((input) => {
+    const row = input.closest('tr');
+    const note = row.querySelector('.price-note');
+    let saved = input.value;
+    let timer = null;
+    let queue = Promise.resolve();
+
+    function say(key, warn = false, message = NOTES[key]) {
+      if (key === 'invalid' || key === 'failed') problems.add(input); else problems.delete(input);
+      note.textContent = message;
+      input.classList.toggle('is-unsaved', warn);
+      note.classList.toggle('is-unsaved', warn);
+      row.querySelector('.base-price').classList.toggle('is-replaced', input.value !== '');
+    }
+
+    // A half-typed number reads as empty, which must not remove the saved price.
+    const valid = () => input.validity.valid;
+
+    async function send() {
+      const value = input.value;
+      if (!valid()) return;
+      if (value === saved) {
+        // Typed back to what is already saved.
+        if (pending.delete(input)) say('saved');
+        return;
+      }
+      pending.delete(input);
+      say('saving');
+      const body = new FormData();
+      body.set('csrfmiddlewaretoken', form.elements.csrfmiddlewaretoken.value);
+      body.set(input.name, value);
+      try {
+        // keepalive lets the save finish even if the page is closed straight after typing.
+        const response = await fetch(location.pathname, {method: 'POST', body, keepalive: true});
+        const result = await response.json();
+        if (!response.ok) return say('failed', true, result.error);
+        saved = value;
+        if (input.value === value) say('saved');
+      } catch (error) {
+        say('failed', true);
+      }
+    }
+
+    // Saves run one after another, so an older value never overwrites a newer one.
+    function save() {
+      clearTimeout(timer);
+      queue = queue.then(send);
+    }
+
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      pending.add(input);
+      if (!valid()) return say('invalid', true);
+      say(input.value ? 'typing' : 'removing', true);
+      timer = setTimeout(save, 900);
+    });
+    input.addEventListener('change', save);
+    say(saved ? 'custom' : input.dataset.hasBase ? 'base' : 'none');
+  });
+
+  window.addEventListener('beforeunload', (event) => {
+    pending.forEach((input) => input.dispatchEvent(new Event('change')));
+    // Only a price that could not be saved is worth stopping the person for.
+    if (problems.size) event.preventDefault();
+  });
+</script>
 {% endblock %}

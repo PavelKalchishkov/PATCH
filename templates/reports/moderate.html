@@ -21,7 +21,7 @@
   {% if registry_reports %}
   <h3>{% trans "Registry reports awaiting review" %}</h3>
   <ul>{% for report in registry_reports %}
-    <li><a href="{% url 'reports:registry_detail' report.pk %}">{{ report.catalog.name_bg }} · {{ report.district.name_bg }}{% if report.street %} · {{ report.street.name_bg }}{% endif %}</a></li>
+    <li><a href="{% url 'reports:registry_detail' report.pk %}">{{ report.catalog.name }} · {{ report.zone.name_bg }}{% if report.street %} · {{ report.street.name_bg }}{% endif %}</a></li>
   {% endfor %}</ul>
   {% endif %}
   <p class="muted small tab-help">{% trans "Confirm the detected damage, flag spam and duplicates, then verify or reject. The count shows reports still waiting for a decision." %}</p>
@@ -61,7 +61,7 @@
       {% for task in repairs %}
       <tr class="click-row">
         <td><a class="row-cover" href="{% url 'repairs:detail' task.id %}">{{ task.title }}</a></td>
-        <td>{% with det=task.damages.all|first %}{{ det.report.street_name|default:det.report.district|default:"—" }}{% endwith %}</td>
+        <td>{% with det=task.damages.all|first %}{{ det.report.street_name|default:det.report.zone|default:"—" }}{% endwith %}</td>
         <td>{{ task.team|default:task.assigned_to.full_name|default:"—" }}</td>
         <td>{{ task.updated_at|date:"d.m.Y H:i" }}</td>
       </tr>

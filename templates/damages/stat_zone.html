@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{{ zone.name_bg }}{% endblock %}
+{% block content %}
+<section class="card">
+  <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
+  <h1>{{ zone.name_bg }}</h1>
+  <h2>{% trans "Damage by category" %}</h2>
+  <dl class="stat-list">{% for label, count in categories %}<div><dt>{{ label }}</dt><dd>{{ count }}</dd></div>{% endfor %}</dl>
+  <h2>{% trans "Remaining repair estimates" %}</h2>
+  <p>{% trans "The amount sums available estimates for unfinished repairs. Reports awaiting an estimate are counted separately." %}</p>
+  {% trans "Public reports" as reports_label %}{% trans "Not fixed" as pending_label %}
+  {% trans "Without estimate" as missing_label %}{% trans "Estimated cost" as cost_label %}
+  <table class="table">
+    <thead><tr><th>{% trans "Street" %}</th><th>{% trans "Public reports" %}</th><th>{% trans "Not fixed" %}</th><th>{% trans "Without estimate" %}</th><th>{% trans "Estimated cost" %} (EUR)</th></tr></thead>
+    <tbody>{% for id, name, count, pending, missing, cost in streets %}
+      <tr><td>{% if id %}<a href="{% url 'damages:stat_street' zone.pk id %}">{{ name }}</a>
+        {% else %}<a href="{% url 'damages:stat_without_street' zone.pk %}">{% trans "Without assigned street" %}</a>{% endif %}</td>
+        <td data-label="{{ reports_label }}">{{ count }}</td><td data-label="{{ pending_label }}">{{ pending }}</td><td data-label="{{ missing_label }}">{{ missing }}</td><td data-label="{{ cost_label }} (EUR)">{% if cost != None %}{{ cost|floatformat:2 }}{% else %}—{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="5">{% trans "No streets." %}</td></tr>{% endfor %}</tbody>
+  </table>
+</section>
+{% endblock %}

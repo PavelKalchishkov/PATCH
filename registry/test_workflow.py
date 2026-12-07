@@ -13,8 +13,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from . import workflow as flow
+from reports.forms import ReportSubmitForm
 from accounts.models import User
-from .models import (BOQItem, CityDistrict, Contract, ContractCategory, Contractor, DamageCatalog, DamageDetection, Notification,
+from .models import (BOQItem, Zone, Contract, ContractCategory, Contractor, DamageCatalog, DamageDetection, Notification,
                      RepairTask, RepairTaskItem, ReportHistory, RoadReport, TaskInspection)
 
 
@@ -70,9 +71,75 @@ class RepairWorkflowTests(TestCase):
         self.assertEqual((context["tasks"], context["responded"]), (4, 3))
         self.assertAlmostEqual(context["mean_hours"], (baseline + 6) / 3)
 
-    def test_public_district_and_street_statistics(self):
-        west = CityDistrict.objects.get(code="DEMO_RUSE")
-        east = CityDistrict.objects.get(code="DEMO_RUSE_EAST")
+    def test_closed_zone_takes_no_new_reports(self):
+        zone = Zone.objects.get(code="DEMO_RUSE_EAST")
+        Zone.objects.filter(pk=zone.pk).update(is_closed=True)
+        self.client.force_login(self.citizen)
+        found = self.client.get(reverse("reports:geocode"), {"lat": "43.84", "lng": "25.97"}).json()
+        self.assertEqual((found["zones"], found["closed"]), ([], True))
+        form = ReportSubmitForm(data={"catalog": self.pothole.pk, "latitude": "43.84", "longitude": "25.97"})
+        self.assertIn("zone", form.errors)
+
+    def test_deleting_a_zone_in_use_needs_its_name_and_removes_everything(self):
+        west, east = (Zone.objects.get(code=code) for code in ("DEMO_RUSE", "DEMO_RUSE_EAST"))
+        url = reverse("damages:delete_zone", args=[west.pk])
+        kept = RoadReport.objects.filter(zone=east).count()
+        self.client.force_login(self.official)
+        self.assertEqual(self.client.post(url).status_code, 403)
+        self.client.force_login(User.objects.create_user("zones@example.invalid", "Admin", role="admin"))
+        contents = self.client.get(reverse("damages:zone_contents", args=[west.pk])).json()
+        self.assertTrue(contents["reports"] and contents["streets"] and contents["tasks_deleted"])
+        self.assertEqual(self.client.post(url, {}, content_type="application/json").status_code, 409)
+        self.assertEqual(self.client.post(url, {"confirm_name": "wrong"}, content_type="application/json").status_code, 400)
+        response = self.client.post(url, {"confirm_name": west.name_bg}, content_type="application/json")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Zone.objects.filter(pk=west.pk).exists())
+        self.assertFalse(RepairTask.objects.filter(pk=self.task.pk).exists())
+        self.assertEqual(RoadReport.objects.count(), kept)
+        with connection.cursor() as cursor:
+            cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")  # no row is left pointing at a deleted one
+
+    def test_only_an_admin_changes_catalog_prices(self):
+        url, name = reverse("damages:catalog"), f"custom-{self.pothole.pk}"
+        self.client.force_login(self.official)
+        self.assertNotContains(self.client.get(url), name)
+        self.assertEqual(self.client.post(url, {name: "40"}).status_code, 403)
+        self.client.force_login(User.objects.create_user("prices@example.invalid", "Admin", role="admin"))
+        self.assertContains(self.client.get(url), name)
+        base = self.pothole.base_price_per_unit
+        for value, expected in (("31.50", "31.50"), ("-1", "31.50"), ("abc", "31.50"), ("12,25", "12.25"), ("", "None")):
+            self.client.post(url, {name: value})
+            self.pothole.refresh_from_db()
+            self.assertEqual(str(self.pothole.custom_price), expected)
+        self.assertEqual(self.pothole.base_price_per_unit, base)
+
+    def test_custom_price_replaces_the_price_list_in_new_estimates(self):
+        DamageCatalog.objects.filter(pk=self.pothole.pk).update(custom_price=Decimal("40.00"))
+        report = self.new_report()
+        url = reverse("reports:measured_estimate", args=[report.pk])
+        self.client.force_login(self.official)
+        preview = self.client.post(url, {"area": "2", "action": "preview"})
+        self.assertEqual(preview.context["total"], Decimal("80.00"))
+        self.client.post(url, {"area": "2", "action": "confirm", "preview": preview.context["preview"]})
+        detection = DamageDetection.objects.get(report=report)
+        self.assertEqual((detection.analysis_source, detection.estimated_repair_cost),
+                         ("custom_price_v1", Decimal("80.00")))
+        self.assertContains(self.client.get(reverse("reports:registry_detail", args=[report.pk])), "40,00")
+
+    def test_damage_names_follow_the_site_language(self):
+        self.client.force_login(self.official)
+        for language, name in (("en", "Pothole"), ("bg", "Дупка")):
+            self.client.cookies["django_language"] = language
+            self.assertContains(self.client.get(reverse("damages:catalog")), f"<td>{name}</td>", html=True)
+        self.client.cookies["django_language"] = "en"
+        response = self.client.get(reverse("damages:price_source"))
+        self.assertIn("attachment", response["Content-Disposition"])
+        # Reading to the end releases the file without closing the test's database connection.
+        b"".join(response.streaming_content)
+
+    def test_public_zone_and_street_statistics(self):
+        west = Zone.objects.get(code="DEMO_RUSE")
+        east = Zone.objects.get(code="DEMO_RUSE_EAST")
         west_street, east_street = west.street_set.get(), east.street_set.get()
         self.assertEqual(west_street.name_bg, east_street.name_bg)
         other = self.new_report(25.97)
@@ -82,12 +149,12 @@ class RepairWorkflowTests(TestCase):
             flow.moderate(self.official.pk, report.pk, "verified", "Проверено")
         private = self.new_report(25.97)
         index = self.client.get(reverse("damages:statistics"))
-        self.assertEqual({pk: count for pk, _, count in index.context["districts"]}, {west.pk: 5, east.pk: 2})
-        west_url = reverse("damages:stat_district", args=[west.pk])
+        self.assertEqual({pk: count for pk, _, count in index.context["zones"]}, {west.pk: 5, east.pk: 2})
+        west_url = reverse("damages:stat_zone", args=[west.pk])
         west_page = self.client.get(west_url)
         self.assertEqual(west_page.context["streets"][0][2:], (5, 1, 0, Decimal("50.00")))
         self.assertEqual(sum(count for _, count in west_page.context["categories"]), 5)
-        east_page = self.client.get(reverse("damages:stat_district", args=[east.pk]))
+        east_page = self.client.get(reverse("damages:stat_zone", args=[east.pk]))
         self.assertEqual([(row[0], row[2:]) for row in east_page.context["streets"]],
                          [(east_street.pk, (1, 1, 1, None)), (None, (1, 1, 1, None))])
         street_url = reverse("damages:stat_street", args=[east.pk, east_street.pk])
@@ -215,6 +282,29 @@ class RepairWorkflowTests(TestCase):
         self.client.force_login(other)
         self.assertEqual(self.client.get(photo).status_code, 404)
         self.assertEqual(send().status_code, 404)
+
+    def test_only_verified_reports_are_public(self):
+        report = self.new_report()
+        page, photo = (reverse(f"damages:public_{name}", args=[report.pk]) for name in ("report", "photo"))
+        self.assertEqual(self.client.get(page).status_code, 404)
+        self.assertEqual(self.client.get(photo).status_code, 404)
+        flow.moderate(self.official.pk, report.pk, "verified", "Преглед")
+        response = self.client.get(page)
+        self.assertContains(response, photo)
+        self.assertNotContains(response, reverse("reports:registry_detail", args=[report.pk]))
+        self.assertContains(self.client.get(reverse("damages:map_geojson")), page)
+        with patch("registry.photos.open_original",
+                   return_value={"Body": BytesIO(b"photo"), "ContentType": "image/jpeg"}):
+            self.assertEqual(b"".join(self.client.get(photo).streaming_content), b"photo")
+        self.client.force_login(self.official)
+        self.assertContains(self.client.get(page), reverse("reports:registry_detail", args=[report.pk]))
+
+    def test_damage_register_lists_the_verified_reports(self):
+        report = self.new_report()
+        url, link = reverse("damages:register"), reverse("damages:public_report", args=[report.pk])
+        self.assertNotContains(self.client.get(url), link)
+        flow.moderate(self.official.pk, report.pk, "verified", "Преглед")
+        self.assertContains(self.client.get(url), link)
 
     def new_report(self, x=25.953):
         return flow.submit(self.citizen.pk,self.pothole.pk,Point(x,43.84,srid=4326),

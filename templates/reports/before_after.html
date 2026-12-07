@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load i18n %}
-{% block title %}{% trans "Repaired" %} · {{ report.street_name|default:report.district }}{% endblock %}
+{% block title %}{% trans "Repaired" %} · {{ report.street_name|default:report.zone }}{% endblock %}
 {% block content %}
 <section class="card repaired-hero">
   <div class="repaired-head">
@@ -9,9 +9,9 @@
     </div>
     <div>
       <p class="eyebrow">{% trans "Repair confirmed by the municipality" %}</p>
-      <h1>{{ report.street_name|default:report.district|default:_("Road report") }}</h1>
+      <h1>{{ report.street_name|default:report.zone|default:_("Road report") }}</h1>
       <p class="muted">
-        {% if report.district and report.street_name %}{{ report.district }} · {% endif %}
+        {% if report.zone and report.street_name %}{{ report.zone }} · {% endif %}
         {% if repaired_on %}{% blocktrans with date=repaired_on.created_at|date:"d.m.Y" %}Repaired on {{ date }}{% endblocktrans %}{% endif %}
       </p>
     </div>

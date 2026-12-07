@@ -48,6 +48,7 @@
           <a href="{% url 'repairs:assignments' %}">{% trans "Repairs" %}</a>
         {% endif %}
         {% if user.is_admin_role %}
+          <a href="{% url 'damages:zone_editor' %}">{% trans "Zones" %}</a>
           <a href="{% url 'accounts:users' %}">{% trans "Users" %}{% if pending_role_requests %} <span class="nav-count" title="{% trans 'Inspector requests waiting' %}">{{ pending_role_requests }}</span>{% endif %}</a>
         {% endif %}
       {% endif %}

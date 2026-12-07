@@ -10,6 +10,7 @@ from .models import BOQItem, DamageCatalog, DamageDetection, RoadReport
 
 REVIEWERS = {"admin", "municipal_official"}
 MANUAL_THRESHOLD = Decimal("0.80")
+CUSTOM_LINE = "Ремонт по въведена цена"
 
 # Material rates: Ценоразпис!F14 and F27. Curb installation: rounded midpoint
 # of E29 and G29. Crew and machinery hours below are illustrative demo inputs.
@@ -39,6 +40,11 @@ def prepare_demo(actor_id, report_id):
         for code, confidence, bounds, measurements, items in DEMO_FINDINGS:
             finding = DamageDetection.objects.create(report=report, catalog=catalogs[code], analysis_source="ruse_demo_v1",
                                                      confidence=confidence, raw_bbox=bounds, **measurements)
+            custom = catalogs[code].custom_price
+            if custom is not None:
+                area = measurements.get("estimated_area_sqm")
+                items = (("material", CUSTOM_LINE, area or measurements["estimated_length_m"],
+                          "м²" if area else "л.м.", custom),)
             for kind, name, qty, unit, rate in items:
                 BOQItem.objects.create(detection=finding, item_type=kind, material_or_service=name,
                                        quantity=qty, unit=unit, unit_rate=rate)
@@ -67,7 +73,7 @@ def confirm_finding(actor_id, source_id, finding_id):
         if finding.catalog_id != source.catalog_id or source.damagedetection_set.filter(is_selected=True).exists():
             report = RoadReport.objects.create(
                 source_report=source, user_id=source.user_id, catalog_id=finding.catalog_id,
-                original_image_url=source.original_image_url, geom=source.geom, district_id=source.district_id,
+                original_image_url=source.original_image_url, geom=source.geom, zone_id=source.zone_id,
                 street_id=source.street_id, citizen_description=source.citizen_description,
                 street_number_landmark=source.street_number_landmark, device_metadata=source.device_metadata,
             )

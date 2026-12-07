@@ -40,7 +40,7 @@
 <section class="card section">
   <h2>{% trans "Latest reports" %}</h2>
   <table class="table">
-    <thead><tr><th>{% trans "Street" %}</th><th>{% trans "District" %}</th><th>{% trans "Status" %}</th><th>{% trans "When" %}</th></tr></thead>
+    <thead><tr><th>{% trans "Street" %}</th><th>{% trans "Zone" %}</th><th>{% trans "Status" %}</th><th>{% trans "When" %}</th></tr></thead>
     <tbody>
       {% for report in latest %}
       <tr class="click-row{% if report.status == 'repaired' %} is-repaired{% endif %}">
@@ -49,7 +49,7 @@
             {{ report.street_name|default:"—" }}
           </a>
         </td>
-        <td>{{ report.district|default:"—" }}</td>
+        <td>{{ report.zone|default:"—" }}</td>
         <td><span class="badge {{ report.status }}">{{ report.get_status_display }}</span></td>
         <td>{{ report.created_at|date:"d.m.Y H:i" }}</td>
       </tr>

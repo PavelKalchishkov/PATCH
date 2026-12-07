@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load static i18n %}
 {% block title %}{% trans "Submit report" %}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -28,6 +28,7 @@
     {% if quota and not user.can_moderate %}
       <p class="field-hint quota-hint">{% blocktrans with hour=quota.remaining_hour day=quota.remaining_day max_hour=limits.hour max_day=limits.day %}You can send {{ hour }} more of {{ max_hour }} reports this hour and {{ day }} more of {{ max_day }} today.{% endblocktrans %}</p>
     {% endif %}
+    <p class="zone-notice" id="zone-notice" role="status" hidden></p>
     <div class="camera" id="camera">
       <video id="camera-video" playsinline muted autoplay></video>
       <img id="camera-photo" alt="{% trans 'The photo you took' %}" hidden>
@@ -52,32 +53,34 @@
       {{ form.latitude }}{{ form.longitude }}{{ form.location_accuracy }}{{ form.captured_at }}
       <label for="id_catalog">{% trans "Damage type" %}</label>{{ form.catalog }}
       <label for="id_description">{% trans "Description" %}</label>{{ form.description }}
-      <div id="district-choice" hidden>
-        <label for="id_district">{% trans "District" %}</label>
-        <select id="id_district" name="district" class="input"></select>
+      <div id="zone-choice" hidden>
+        <label for="id_zone">{% trans "Zone" %}</label>
+        <select id="id_zone" name="zone" class="input"></select>
       </div>
       <div id="street-choice" hidden>
         <label for="id_street">{% trans "Street" %}</label>
         <select id="id_street" name="street" class="input"></select>
       </div>
       <p class="field-hint" id="address-status" aria-live="polite" hidden></p>
-      <button type="button" class="btn ghost btn-sm" id="retry-district" hidden>{% trans "Try again" %}</button>
+      <button type="button" class="btn ghost btn-sm" id="retry-zone" hidden>{% trans "Try again" %}</button>
       <button class="btn" type="submit" id="report-submit">{% trans "Submit report" %}</button>
     </form>
     {% endif %}
   </div>
   <div>
     <div id="picker" class="map"></div>
-    <p class="muted small map-note">{% trans "The pin shows where the photo was taken. It can't be moved by hand." %}</p>
+    <p class="muted small map-note">{% trans "The pin shows where the photo was taken. It can't be moved by hand." %} {% trans "Reports are accepted only inside the coloured zones." %} {% trans "Grey zones with a lock are closed." %}</p>
   </div>
 </section>
 {% endblock %}
 {% block extra_js %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{% static 'js/zones.js' %}"></script>
 {% if report_block %}
 <script>
   const map = L.map('picker').setView([43.84, 25.96], 12);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19}).addTo(map);
+  fetch("{% url 'damages:zones_geojson' %}").then((r) => r.json()).then((data) => PatchZones.draw(map, data)).catch(() => {});
 </script>
 {% else %}
 <script>
@@ -99,11 +102,15 @@
     noLocation: "{% filter escapejs %}{% trans "Your location wasn't captured. Allow location access and take the photo again." %}{% endfilter %}",
     tooOld: "{% filter escapejs %}{% trans 'The photo is too old. Take a new photo and send the report right away.' %}{% endfilter %}",
     sending: "{% filter escapejs %}{% trans 'Sending…' %}{% endfilter %}",
-    outside: "{% filter escapejs %}{% trans 'The location is outside the registered districts.' %}{% endfilter %}",
-    choose: "{% filter escapejs %}{% trans 'Choose a district covering this location.' %}{% endfilter %}",
+    outside: "{% filter escapejs %}{% trans 'The location is outside the registered zones.' %}{% endfilter %}",
+    choose: "{% filter escapejs %}{% trans 'Choose a zone covering this location.' %}{% endfilter %}",
     chooseStreet: "{% filter escapejs %}{% trans 'Choose the street where the damage is located.' %}{% endfilter %}",
-    lookupFailed: "{% filter escapejs %}{% trans 'District lookup failed. Please retry.' %}{% endfilter %}",
+    lookupFailed: "{% filter escapejs %}{% trans 'Zone lookup failed. Please retry.' %}{% endfilter %}",
     catalog: "{% filter escapejs %}{% trans 'Choose a damage type.' %}{% endfilter %}",
+    zoneClosed: "{% filter escapejs %}{% trans 'This zone is closed for new reports.' %}{% endfilter %}",
+    zoneInside: "{% filter escapejs %}{% trans 'You are in a registered zone: {zone}' %}{% endfilter %}",
+    zoneOutside: "{% filter escapejs %}{% trans "You are not in a registered zone, so a report from here can't be sent. Move inside a coloured zone on the map." %}{% endfilter %}",
+    photoOutside: "{% filter escapejs %}{% trans "This photo was taken outside the registered zones, so it can't be sent." %}{% endfilter %}",
   };
   // Same wording as reports/photo_quality.py, which checks again on the server.
   T.photoProblem = {
@@ -134,12 +141,44 @@
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19}).addTo(map);
   let hereMarker = null, accuracyCircle = null, photoMarker = null;
 
+  // ---- Registered zones: shown on the map, with a warning when you're outside them ----
+  const zoneNotice = $('zone-notice');
+  let zones = null, framedOutside = false;
+
+  function checkZone(fix) {
+    if (!zones || !fix) return;
+    const here = [fix.coords.latitude, fix.coords.longitude];
+    const open = {features: zones.features.filter((f) => !f.properties.reports_closed)};
+    const zone = PatchZones.find(open, ...here);
+    const state = zone ? 'inside' : 'outside';
+    const text = zone ? T.zoneInside.replace('{zone}', zone.properties.name)
+      : PatchZones.find(zones, ...here) ? T.zoneClosed : T.zoneOutside;
+    // Only rewrite when it changes, so screen readers aren't told again on every GPS update.
+    if (zoneNotice.textContent !== text) zoneNotice.textContent = text;
+    zoneNotice.dataset.state = state;
+    zoneNotice.hidden = false;
+    // The first time you're outside, zoom out far enough to show where the zones are.
+    if (!zone && !framedOutside && zones.features.length) {
+      framedOutside = true;
+      map.fitBounds(L.geoJSON(zones).getBounds().extend(here), { padding: [24, 24], animate: false });
+    }
+  }
+
+  fetch("{% url 'damages:zones_geojson' %}")
+    .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
+    .then((data) => {
+      zones = data;
+      PatchZones.draw(map, zones);
+      checkZone(lastFix);
+    })
+    .catch(() => {}); // The server still checks the zone when the report is sent.
+
   function showHere(fix) {
     const ll = [fix.coords.latitude, fix.coords.longitude];
     if (!hereMarker) {
       hereMarker = L.circleMarker(ll, { radius: 7, color: '#fff', weight: 2, fillColor: '#3a63a8', fillOpacity: 1 }).addTo(map);
       accuracyCircle = L.circle(ll, { radius: fix.coords.accuracy, color: '#3a63a8', weight: 1, fillOpacity: 0.08 }).addTo(map);
-      map.setView(ll, 17);
+      map.setView(ll, 17, { animate: false });
     } else {
       hereMarker.setLatLng(ll);
       accuracyCircle.setLatLng(ll).setRadius(fix.coords.accuracy);
@@ -182,6 +221,7 @@
       fixWaiters.splice(0).forEach((resolve) => resolve(fix));
       if (!photo.hidden) return;
       showHere(fix);
+      checkZone(fix);
       setLocation('ok', T.located.replace('{m}', metres(fix)));
     }, (err) => {
       if (err.code === err.PERMISSION_DENIED) {
@@ -329,6 +369,7 @@
     accuracy.value = fix.coords.accuracy.toFixed(1);
     setLocation('ok', T.photoLocated.replace('{m}', metres(fix)));
     showPhotoPin(fix, imageUrl);
+    checkZone(fix);
     errorBox.hidden = true;
     lookupAddress();
   }
@@ -344,7 +385,7 @@
     shutter.hidden = false;
     retake.hidden = true;
     clearPhotoPin();
-    clearDistricts();
+    clearZones();
     lastFix = null;
     startWatching();
     startCamera();
@@ -373,42 +414,42 @@
     startWatching();
   }
 
-  const district = $('id_district');
-  const districtChoice = $('district-choice');
+  const zoneSelect = $('id_zone');
+  const zoneChoice = $('zone-choice');
   const street = $('id_street');
   const streetChoice = $('street-choice');
   const statusText = $('address-status');
-  const retryDistrict = $('retry-district');
+  const retryZone = $('retry-zone');
   const submitButton = $('report-submit');
-  retryDistrict.addEventListener('click', lookupAddress);
+  retryZone.addEventListener('click', lookupAddress);
   let lookupController;
   let streets = [];
 
-  function showDistrictStreets() {
-    const candidates = streets.filter(item => String(item.district_id) === district.value);
+  function showZoneStreets() {
+    const candidates = streets.filter(item => String(item.zone_id) === zoneSelect.value);
     street.replaceChildren();
     streetChoice.hidden = candidates.length < 2;
     if (candidates.length > 1) street.add(new Option(T.chooseStreet, ''));
     for (const item of candidates) street.add(new Option(item.street_type + ' ' + item.name_bg, item.id));
-    const districtName = district.selectedOptions[0]?.textContent;
-    statusText.textContent = candidates.length === 1 ? districtName + ' · ' + street.options[0].textContent : districtName;
+    const zoneName = zoneSelect.selectedOptions[0]?.textContent;
+    statusText.textContent = candidates.length === 1 ? zoneName + ' · ' + street.options[0].textContent : zoneName;
   }
-  district.addEventListener('change', showDistrictStreets);
+  zoneSelect.addEventListener('change', showZoneStreets);
 
-  function clearDistricts() {
+  function clearZones() {
     lookupController?.abort();
-    district.replaceChildren();
+    zoneSelect.replaceChildren();
     streets = [];
     street.replaceChildren();
     streetChoice.hidden = true;
-    districtChoice.hidden = true;
+    zoneChoice.hidden = true;
     statusText.hidden = true;
-    retryDistrict.hidden = true;
+    retryZone.hidden = true;
     submitButton.disabled = false;
   }
 
   async function lookupAddress() {
-    clearDistricts();
+    clearZones();
     submitButton.disabled = true;
     lookupController = new AbortController();
     try {
@@ -416,18 +457,23 @@
       const response = await fetch(`${geocodeUrl}?${params}`, {signal: lookupController.signal});
       if (!response.ok) throw new Error();
       const location = await response.json();
-      const {districts} = location;
+      const {zones: covering} = location;
       streets = location.streets;
-      if (districts.length > 1) district.add(new Option(T.choose, ''));
-      for (const item of districts) district.add(new Option(item.name_bg, item.id));
-      districtChoice.hidden = districts.length < 2;
-      submitButton.disabled = districts.length === 0;
-      if (districts.length) showDistrictStreets();
-      else statusText.textContent = T.outside;
+      if (covering.length > 1) zoneSelect.add(new Option(T.choose, ''));
+      for (const item of covering) zoneSelect.add(new Option(item.name_bg, item.id));
+      zoneChoice.hidden = covering.length < 2;
+      submitButton.disabled = covering.length === 0;
+      if (covering.length) showZoneStreets();
+      else {
+        statusText.textContent = location.closed ? T.zoneClosed : T.outside;
+        // Say it on the photo itself, where the user is looking.
+        setCameraStatus(location.closed ? T.zoneClosed : T.photoOutside);
+        cameraStatus.classList.add('is-bad');
+      }
     } catch (error) {
       if (error.name === 'AbortError') return;
       statusText.textContent = T.lookupFailed;
-      retryDistrict.hidden = false;
+      retryZone.hidden = false;
     }
     statusText.hidden = false;
   }
@@ -436,7 +482,7 @@
   form.addEventListener('submit', (event) => {
     const problems = [];
     if (!$('id_catalog').value) problems.push(T.catalog);
-    if (!districtChoice.hidden && !district.value) problems.push(T.choose);
+    if (!zoneChoice.hidden && !zoneSelect.value) problems.push(T.choose);
     if (!streetChoice.hidden && !street.value) problems.push(T.chooseStreet);
     if (!fileInput.files.length) problems.push(T.noPhoto);
     else if (!lat.value || !lng.value || !accuracy.value) problems.push(T.noLocation);
