@@ -154,11 +154,15 @@ def catalog_list(request):
     for item in items:
         item.price_info = details.get(item.damage_code)
     entries = []
+    entry_categories = []
     if book is not None:
         entries = list(book.priceentry_set.order_by("number"))
+        entry_categories = list(dict.fromkeys(entry.category for entry in entries))
         for entry in entries:
             entry.rate_with_vat = (entry.rate * Decimal("1.20")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    return render(request, "damages/catalog.html", {"items": items, "book": book, "entries": entries})
+    return render(request, "damages/catalog.html", {
+        "items": items, "book": book, "entries": entries, "entry_categories": entry_categories,
+    })
 
 
 def _save_prices(request, items):

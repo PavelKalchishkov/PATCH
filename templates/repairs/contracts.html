@@ -10,7 +10,6 @@
     </div>
     <div class="estimate-actions">
       <a class="btn" href="{% url 'repairs:contract_create' %}">{% trans "New contract" %}</a>
-      <a class="btn ghost" href="{% url 'repairs:contractor_create' %}">{% trans "New contractor" %}</a>
     </div>
   </div>
 
@@ -34,7 +33,7 @@
           <tr>
             <td><strong>{{ contract.contract_number }}</strong></td>
             <td data-label="{{ firm_label }}">{{ contract.contractor.company_name }}</td>
-            <td data-label="{{ valid_label }}">{{ contract.valid_from|date:"d.m.Y" }} – {{ contract.valid_until|date:"d.m.Y" }}</td>
+            <td class="nowrap" data-label="{{ valid_label }}">{{ contract.valid_from|date:"d.m.Y" }} – {{ contract.valid_until|date:"d.m.Y" }}</td>
             <td data-label="{{ cat_label }}">
               <div class="contract-scopes">
                 {% for label in contract.category_labels %}
@@ -44,7 +43,7 @@
                 {% endfor %}
               </div>
             </td>
-            <td data-label="{{ status_label }}">
+            <td class="nowrap" data-label="{{ status_label }}">
               {% if not contract.is_active %}
                 <span class="badge rejected">{% trans "Inactive" %}</span>
               {% elif contract.is_expired %}

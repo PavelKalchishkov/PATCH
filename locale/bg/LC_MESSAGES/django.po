@@ -3895,8 +3895,17 @@ msgid "Max"
 msgstr "Макс."
 
 #: templates/damages/catalog.html
-msgid "Incl. 20% VAT"
-msgstr "С 20% ДДС"
+#, python-format
+msgid "Incl. 20%% VAT"
+msgstr "С 20%% ДДС"
+
+#: templates/damages/catalog.html
+msgid "All categories"
+msgstr "Всички категории"
+
+#: templates/damages/catalog.html
+msgid "Filter by category"
+msgstr "Филтър по категория"
 
 #: templates/damages/catalog.html
 msgid "Source"
@@ -4193,6 +4202,7 @@ msgstr "Запази фирмата"
 #: templates/repairs/assignment_form.html
 msgid "Manage contracts"
 msgstr "Управление на договорите"
+
 
 
 

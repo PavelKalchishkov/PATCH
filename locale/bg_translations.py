@@ -1080,8 +1080,10 @@ BG = {
     "Min": "Мин.",
     "Middle": "Средна",
     "Max": "Макс.",
-    "Incl. 20% VAT": "С 20% ДДС",
+    "Incl. 20%% VAT": "С 20%% ДДС",
     "Source": "Източник",
+    "All categories": "Всички категории",
+    "Filter by category": "Филтър по категория",
     # Universal cost estimates & BOQ builder
     "Enter a whole number of items between 1 and 99999.": "Въведете цяло число бройки между 1 и 99999.",
     "Quantity must be greater than 0 and fit the estimate precision.": "Количеството трябва да е по-голямо от 0 и да отговаря на точността на сметката.",
