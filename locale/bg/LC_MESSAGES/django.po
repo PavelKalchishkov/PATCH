@@ -4074,6 +4074,127 @@ msgstr "Ръчно въведена цена"
 msgid "Price list BOQ"
 msgstr "КСС по ценоразпис"
 
+#: repairs/contracts.py
+msgid "EIK / BULSTAT"
+msgstr "ЕИК / БУЛСТАТ"
+
+#: repairs/contracts.py
+msgid "Contact person"
+msgstr "Лице за контакт"
+
+#: repairs/contracts.py
+msgid "Contact phone"
+msgstr "Телефон за контакт"
+
+#: repairs/contracts.py
+msgid "Contact email"
+msgstr "Имейл за контакт"
+
+#: repairs/contracts.py
+msgid "Covered categories"
+msgstr "Покрити категории"
+
+#: repairs/contracts.py
+msgid "Select at least one category."
+msgstr "Изберете поне една категория."
+
+#: repairs/contracts.py
+msgid "Contract number"
+msgstr "Номер на договор"
+
+#: repairs/contracts.py
+msgid "Valid from"
+msgstr "Валиден от"
+
+#: repairs/contracts.py
+msgid "Valid until"
+msgstr "Валиден до"
+
+#: repairs/contracts.py
+msgid "Valid until must be on or after valid from."
+msgstr "Крайната дата трябва да е след или равна на началната дата."
+
+#: repairs/contracts.py
+msgid "Contract saved."
+msgstr "Договорът е запазен."
+
+#: repairs/contracts.py
+msgid "Contractor saved."
+msgstr "Фирмата изпълнител е запазена."
+
+#: templates/repairs/contracts.html
+msgid "Contracts"
+msgstr "Договори"
+
+#: templates/repairs/contracts.html
+msgid "Contracts define which contractor companies can repair each category of damage."
+msgstr "Договорите определят кои фирми изпълнители могат да ремонтират всяка категория повреди."
+
+#: templates/repairs/contracts.html
+msgid "New contract"
+msgstr "Нов договор"
+
+#: templates/repairs/contracts.html
+msgid "New contractor"
+msgstr "Нова фирма"
+
+#: templates/repairs/contracts.html
+msgid "Validity"
+msgstr "Валидност"
+
+#: templates/repairs/contracts.html
+msgid "Inactive"
+msgstr "Неактивен"
+
+#: templates/repairs/contracts.html
+msgid "Expired"
+msgstr "Изтекъл"
+
+#: templates/repairs/contracts.html
+msgid "Scheduled"
+msgstr "Предстоящ"
+
+#: templates/repairs/contracts.html
+msgid "Edit"
+msgstr "Редактирай"
+
+#: templates/repairs/contracts.html
+msgid "No contracts yet."
+msgstr "Все още няма договори."
+
+#: templates/repairs/contracts.html
+msgid "Contractors"
+msgstr "Фирми изпълнители"
+
+#: templates/repairs/contracts.html
+msgid "No contractors yet."
+msgstr "Все още няма фирми изпълнители."
+
+#: templates/repairs/contract_form.html
+msgid "Edit contract"
+msgstr "Редактиране на договор"
+
+#: templates/repairs/contract_form.html
+msgid "Back to contracts"
+msgstr "Назад към договорите"
+
+#: templates/repairs/contract_form.html
+msgid "Save contract"
+msgstr "Запази договора"
+
+#: templates/repairs/contractor_form.html
+msgid "Edit contractor"
+msgstr "Редактиране на фирма"
+
+#: templates/repairs/contractor_form.html
+msgid "Save contractor"
+msgstr "Запази фирмата"
+
+#: templates/repairs/assignment_form.html
+msgid "Manage contracts"
+msgstr "Управление на договорите"
+
+
 
 
 

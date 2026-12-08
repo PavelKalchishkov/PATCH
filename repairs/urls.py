@@ -1,9 +1,6 @@
 from django.urls import path
 
-from repairs import views
-from repairs import assignments
-from repairs import proofs
-from repairs import inspections, notifications
+from repairs import assignments, contracts, inspections, notifications, proofs, views
 
 app_name = "repairs"
 
@@ -25,6 +22,11 @@ urlpatterns = [
     path("assignments/<uuid:task_id>/release/", assignments.release, name="release"),
     path("assignments/<uuid:task_id>/dates/", assignments.change_dates, name="change_dates"),
     path("assignments/<uuid:task_id>/dates/decide/", assignments.decide_dates, name="decide_dates"),
+    path("contracts/", contracts.index, name="contracts"),
+    path("contracts/new/", contracts.edit_contract, name="contract_create"),
+    path("contracts/<uuid:contract_id>/edit/", contracts.edit_contract, name="contract_edit"),
+    path("contractors/new/", contracts.edit_contractor, name="contractor_create"),
+    path("contractors/<uuid:contractor_id>/edit/", contracts.edit_contractor, name="contractor_edit"),
     path("", views.task_list, name="list"),
     path("new/", views.create_task, name="create"),
     path("available/", views.available_work, name="available"),

@@ -3,6 +3,7 @@
 {% block content %}
 <section class="card">
   <h1>{% trans "Assign repair" %}</h1>
+  <p class="muted"><a href="{% url 'repairs:contracts' %}">{% trans "Manage contracts" %}</a></p>
   <form method="post">
     {% csrf_token %}
     {{ form.as_p }}

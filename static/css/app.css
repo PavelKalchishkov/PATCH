@@ -1074,3 +1074,12 @@ p.task-actions { align-items: center; margin-top: 14px; }
 @media (max-width: 720px) {
   .boq-row, .boq-custom-row { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Contracts & contractors */
+.section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+.section-head h2 { margin: 0; }
+.contract-scopes { display: flex; flex-wrap: wrap; gap: 4px; }
+.scope-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--paper-2); color: var(--ink-soft); font-size: 12px; font-weight: 500; }
+.contract-form input[type="checkbox"] { width: auto; margin-right: 6px; }
+.contract-form ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
+.contract-form ul label { display: flex; align-items: center; font-weight: 500; margin: 0; cursor: pointer; }

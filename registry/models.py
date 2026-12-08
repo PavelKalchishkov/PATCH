@@ -8,7 +8,7 @@ from django.db.models.functions import Now
 from django.contrib.postgres.functions import RandomUUID
 from django.db.models import F, Q
 
-from registry.catalog import BASE_PRICES, DAMAGE_NAMES, DEFAULT_METHOD_BG, REPAIR_METHODS
+from registry.catalog import BASE_PRICES, CATEGORY_NAMES, DAMAGE_NAMES, DEFAULT_METHOD_BG, REPAIR_METHODS
 from .fields import EnumField
 
 
@@ -62,6 +62,9 @@ class Contractor(UUIDRecord):
     is_active = models.BooleanField(db_default=True)
     created_at = models.DateTimeField(db_default=Now())
 
+    def __str__(self):
+        return self.company_name
+
     class Meta:
         db_table = "contractors"
 
@@ -72,6 +75,9 @@ class Contract(UUIDRecord):
     valid_from = models.DateField()
     valid_until = models.DateField()
     is_active = models.BooleanField(db_default=True)
+
+    def __str__(self):
+        return f"{self.contract_number} · {self.contractor.company_name}"
 
     class Meta:
         db_table = "contracts"

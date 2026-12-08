@@ -2,17 +2,10 @@ import json
 
 from django.db import connection
 from django.shortcuts import get_object_or_404, render
-from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_safe
 
+from registry.catalog import CATEGORY_NAMES
 from registry.models import Zone, PRIORITY_LABELS, Street, damage_name, public_status
-
-
-CATEGORY_NAMES = {
-    "road_surface": _("Road surface"), "sidewalk_curb": _("Sidewalks and curbs"),
-    "street_lighting": _("Street lighting"), "traffic_signaling": _("Traffic signals"),
-    "trees_greenery": _("Trees and green spaces"), "public_facilities": _("Public facilities"),
-}
 
 
 @require_safe

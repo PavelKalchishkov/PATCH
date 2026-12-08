@@ -3,6 +3,15 @@ from decimal import Decimal
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
+CATEGORY_NAMES = {
+    "road_surface": _("Road surface"),
+    "sidewalk_curb": _("Sidewalks and curbs"),
+    "street_lighting": _("Street lighting"),
+    "traffic_signaling": _("Traffic signals"),
+    "trees_greenery": _("Trees and green spaces"),
+    "public_facilities": _("Public facilities"),
+}
+
 # Full catalog definition: (damage_code, issue_category, name_bg, unit_of_measure, requires_area_calc, repair_method_bg).
 CATALOG_ITEMS = (
     ("POTHOLE", "road_surface", "Дупка", "м²", True,
