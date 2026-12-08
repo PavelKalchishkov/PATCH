@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{% if contractor %}{% trans "Edit contractor" %}{% else %}{% trans "New contractor" %}{% endif %}{% endblock %}
+{% block content %}
+<section class="card narrow-card">
+  <p><a class="back-link" href="{% url 'repairs:contracts' %}">‹ {% trans "Back to contracts" %}</a></p>
+  <h2>{% if contractor %}{% trans "Edit contractor" %}{% else %}{% trans "New contractor" %}{% endif %}</h2>
+  <form method="post" class="contract-form">{% csrf_token %}
+    {{ form.as_p }}
+    <div class="estimate-actions">
+      <button class="btn" type="submit">{% trans "Save contractor" %}</button>
+      <a class="btn ghost" href="{% url 'repairs:contracts' %}">{% trans "Cancel" %}</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

@@ -39,6 +39,7 @@
         {% if user.can_moderate %}
           <a href="{% url 'reports:moderation' %}">{% trans "Review" %}</a>
           <a href="{% url 'damages:catalog' %}">{% trans "Catalog" %}</a>
+          <a href="{% url 'repairs:contracts' %}">{% trans "Contracts" %}</a>
           {% if user.is_inspector %}<a href="{% url 'repairs:assign' %}">{% trans "Assign repair" %}</a>{% endif %}
           <a href="{% url 'vision:jobs' %}">{% trans "Vision jobs" %}</a>
         {% endif %}

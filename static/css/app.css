@@ -422,6 +422,11 @@ footer {
 }
 .tab:hover { color: var(--ink); }
 .tab.is-active { background: var(--white); color: var(--ink); box-shadow: var(--shadow-sm); }
+button.tab { border: 0; background: transparent; cursor: pointer; font: inherit; }
+button.tab.is-active { background: var(--white); color: var(--ink); box-shadow: var(--shadow-sm); }
+.tabs.card-tabs { margin: 0; }
+[data-tab-panel][hidden], [data-tab-action][hidden] { display: none; }
+.tab-panel { margin-top: 14px; }
 .tab-count { min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--line); color: var(--ink-soft); font-size: 12px; text-align: center; }
 .tab.is-active .tab-count { background: var(--accent-soft); color: var(--accent-dark); }
 .badge.reserved { background: var(--accent-soft); color: var(--accent-dark); }
@@ -960,13 +965,34 @@ label.choice input { margin-top: 4px; accent-color: var(--accent); }
 .btn.decide-approve { background: var(--good); border-color: var(--good); color: #fff; }
 .btn.decide-reject { background: var(--bad); border-color: var(--bad); color: #fff; }
 
-/* Catalog prices */
-.table td .price-input { width: 120px; margin: 0 0 0 4px; }
-.table td .price-input.is-unsaved { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
-/* A fixed box, two lines tall, so a longer message never resizes the table. */
-.price-note { display: block; margin-top: 4px; width: 230px; max-width: 100%; min-height: 2.8em; line-height: 1.4; color: var(--ink-faint); }
-.price-note.is-unsaved { color: var(--accent); }
+/* Catalog prices & reference price book */
+.card + .card { margin-top: 20px; }
+.card code { background: var(--paper-2); padding: 2px 6px; border-radius: 6px; font-size: 12px; color: var(--ink-soft); }
+.catalog-table tbody td { vertical-align: top; }
+.catalog-table tbody td:first-child { font-weight: 600; min-width: 170px; }
+.catalog-table tbody td:nth-child(2) { white-space: nowrap; color: var(--ink-soft); }
+.catalog-table tbody td:last-child { color: var(--ink-soft); line-height: 1.45; max-width: 360px; }
+.base-price { font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .base-price.is-replaced { color: var(--ink-faint); text-decoration: line-through; }
+.price-input-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.price-input-wrap .currency { color: var(--ink-soft); font-weight: 600; }
+.table td .price-input { width: 112px; margin: 0; padding: 7px 10px; }
+.table td .price-input.is-unsaved { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.price-note { display: block; margin-top: 4px; width: 190px; max-width: 100%; min-height: 1.4em; font-size: 12px; line-height: 1.35; color: var(--ink-faint); }
+.price-note.is-unsaved { color: var(--accent); }
+.price-meta { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-faint); white-space: nowrap; }
+.price-filter { width: auto; min-width: 210px; margin: 0; }
+.table-scroll { overflow-x: auto; }
+.table th.num, .table td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.table td.nowrap { white-space: nowrap; }
+.price-book-table th, .price-book-table td { padding: 10px 10px; font-size: 13px; }
+.price-book-table tbody tr:hover { background: var(--paper); }
+.price-book-table td:nth-child(2) { color: var(--ink-soft); font-size: 12px; min-width: 130px; }
+.price-book-table td:nth-child(3) { font-weight: 500; min-width: 200px; }
+.price-book-table td:last-child { color: var(--ink-soft); font-size: 12px; min-width: 160px; }
+@media (max-width: 640px) {
+  .table td.num { text-align: left; }
+}
 
 /* Closing and deleting zones */
 .zone-panel label.zone-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
@@ -1059,3 +1085,26 @@ p.task-actions { align-items: center; margin-top: 14px; }
 .proof-preview { display: block; max-width: 100%; max-height: 280px; margin: 0 auto 10px; border-radius: 12px; }
 #proof-camera .camera { margin: 0 0 10px; }
 .photo-choice + [hidden], #proof-camera[hidden], .proof-preview[hidden] { display: none; }
+
+/* Universal cost estimates & BOQ builder */
+.estimate-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 14px 0; }
+.estimate-actions form { margin: 0; }
+.estimate-actions .btn { margin-top: 0; }
+.boq-list { display: grid; gap: 8px; margin-bottom: 10px; }
+.boq-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px auto; gap: 8px; align-items: center; }
+.boq-custom-row { display: grid; grid-template-columns: 140px minmax(0, 1fr) 110px 90px 130px auto; gap: 8px; align-items: center; }
+.boq-row .input, .boq-custom-row .input { margin: 0; }
+@media (max-width: 720px) {
+  .boq-row, .boq-custom-row { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Contracts & contractors */
+.section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+.section-head h2 { margin: 0; }
+.section-head p.muted { margin: 4px 0 0; }
+.section-head .estimate-actions { margin: 0; }
+.contract-scopes { display: flex; flex-wrap: wrap; gap: 4px; }
+.scope-chip { display: inline-block; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink-soft); font-size: 12px; font-weight: 500; }
+.contract-form input[type="checkbox"] { width: auto; margin-right: 6px; }
+.contract-form ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
+.contract-form ul label { display: flex; align-items: center; font-weight: 500; margin: 0; cursor: pointer; }

@@ -8,6 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from openpyxl import load_workbook
 
+from registry.catalog import sync_base_prices
 from registry.models import PriceBook, PriceEntry
 
 
@@ -46,7 +47,8 @@ class Command(BaseCommand):
             book, created = PriceBook.objects.get_or_create(sha256=hashlib.sha256(data).hexdigest(),
                 defaults={"filename": path.name, "currency": "EUR", "vat_basis": vat_basis})
             if not created:
-                self.stdout.write(f"Price book {book.pk} already imported.")
+                synced = sync_base_prices(book)
+                self.stdout.write(f"Price book {book.pk} already imported (synced {synced} catalog items).")
                 return
             entries = []
             seen = set()
@@ -70,6 +72,7 @@ class Command(BaseCommand):
             if not entries:
                 raise CommandError("Ценоразписът е празен.")
             PriceEntry.objects.bulk_create(entries)
-            self.stdout.write(f"Imported {len(entries)} prices, book {book.pk}.")
+            synced = sync_base_prices(book)
+            self.stdout.write(f"Imported {len(entries)} prices, book {book.pk} (synced {synced} catalog items).")
         finally:
             workbook.close()

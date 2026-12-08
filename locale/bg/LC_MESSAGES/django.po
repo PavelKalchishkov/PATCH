@@ -3790,3 +3790,421 @@ msgstr "Неуспешна"
 #~ msgid "Point"
 #~ msgstr "Точка"
 
+#: registry/catalog.py
+msgid "Faded road marking"
+msgstr "Изтрита пътна маркировка"
+
+#: registry/catalog.py
+msgid "Damaged guardrail"
+msgstr "Повредена мантинела"
+
+#: registry/catalog.py
+msgid "Damaged road manhole cover"
+msgstr "Повреден капак на шахта (платно)"
+
+#: registry/catalog.py
+msgid "Damaged sidewalk tiles"
+msgstr "Повредени тротоарни плочки"
+
+#: registry/catalog.py
+msgid "Damaged paving blocks"
+msgstr "Повредени уни павета"
+
+#: registry/catalog.py
+msgid "Damaged sidewalk manhole cover"
+msgstr "Повреден капак на шахта (тротоар)"
+
+#: registry/catalog.py
+msgid "Damaged or missing road sign"
+msgstr "Повреден или липсващ пътен знак"
+
+#: registry/catalog.py
+msgid "Milling/cleaning, tack coat, hand-laid dense asphalt concrete and compaction"
+msgstr "Фрезоване/почистване, битумен разлив, ръчно полагане на плътен асфалтобетон и уплътняване"
+
+#: registry/catalog.py
+msgid "Cleaning and sealing with bitumen emulsion / small patches"
+msgstr "Почистване и саниране с битумна емулсия / малки кърпежи"
+
+#: registry/catalog.py
+msgid "Surface cleaning and horizontal road marking paint application"
+msgstr "Почистване на основата и полагане на хоризонтална пътна маркировка с боя"
+
+#: registry/catalog.py
+msgid "Removal of deformed section and installation of class H2 W4 steel guardrail"
+msgstr "Демонтаж на деформирания елемент и монтаж на стоманена мантинела клас H2 W4"
+
+#: registry/catalog.py
+msgid "Replacement with Ø600 class D400 cast-iron cover and leveling with pavement"
+msgstr "Подмяна с чугунен капак Ø600, клас D400 и нивелиране с настилката"
+
+#: registry/catalog.py
+msgid "Removal of damaged section, supply and laying of 15/25 concrete curb"
+msgstr "Демонтаж на разрушен участък, доставка и полагане на бетонов бордюр 15/25"
+
+#: registry/catalog.py
+msgid "Removal of damaged tiles, bedding leveling and relaying"
+msgstr "Демонтаж на компрометирани плочки, изравняване на подложката и пренареждане"
+
+#: registry/catalog.py
+msgid "Sand bed leveling, replacement/relaying of interlocking pavers and jointing"
+msgstr "Подравняване на пясъчна основа, подмяна/пренареждане на уни павета и фугиране"
+
+#: registry/catalog.py
+msgid "Replacement with Ø600 class B125 / C250 cast-iron cover"
+msgstr "Подмяна с чугунен капак Ø600, клас B125 / C250"
+
+#: registry/catalog.py
+msgid "Removal of damaged sign and installation of new reflective road sign"
+msgstr "Демонтаж на повредения знак и монтаж на нов светлоотразителен пътен знак"
+
+#: registry/catalog.py
+msgid "Controller/wiring diagnostics and replacement of signal head or module"
+msgstr "Диагностика на контролер/кабел и подмяна на светлинна секция или модул"
+
+#: registry/catalog.py
+msgid "Power check and replacement of LED luminaire / driver / fuse"
+msgstr "Проверка на захранване и подмяна на LED осветително тяло / дросел / предпазител"
+
+#: registry/catalog.py
+msgid "Site securing, limbing and trunk cutting, and timber/debris haulage"
+msgstr "Обезопасяване, рязане на клони и ствол, извозване на дървесната маса"
+
+#: registry/catalog.py
+msgid "Removal of broken parts and restoration of shelter roof/glazing and bench"
+msgstr "Демонтаж на счупени елементи, възстановяване на навес/стъкло и пейка"
+
+#: templates/damages/catalog.html
+msgid "Reference price list"
+msgstr "Детайлен ценоразпис"
+
+#: templates/damages/catalog.html
+msgid "Category"
+msgstr "Категория"
+
+#: templates/damages/catalog.html
+msgid "Min"
+msgstr "Мин."
+
+#: templates/damages/catalog.html
+msgid "Middle"
+msgstr "Средна"
+
+#: templates/damages/catalog.html
+msgid "Max"
+msgstr "Макс."
+
+#: templates/damages/catalog.html
+#, python-format
+msgid "Incl. 20%% VAT"
+msgstr "С 20%% ДДС"
+
+#: templates/damages/catalog.html
+msgid "All categories"
+msgstr "Всички категории"
+
+#: templates/damages/catalog.html
+msgid "Filter by category"
+msgstr "Филтър по категория"
+
+#: templates/damages/catalog.html
+msgid "Source"
+msgstr "Източник"
+
+#: registry/universal_cost.py
+msgid "Enter a whole number of items between 1 and 99999."
+msgstr "Въведете цяло число бройки между 1 и 99999."
+
+#: registry/universal_cost.py
+msgid "Quantity must be greater than 0 and fit the estimate precision."
+msgstr "Количеството трябва да е по-голямо от 0 и да отговаря на точността на сметката."
+
+#: registry/universal_cost.py
+msgid "Enter a valid unit rate of 0 or more."
+msgstr "Въведете валидна единична цена от 0 или повече."
+
+#: registry/universal_cost.py
+msgid "Select a valid price level."
+msgstr "Изберете валидно ценово ниво."
+
+#: registry/universal_cost.py
+msgid "Selected price list item was not found in the active price book."
+msgstr "Избраната позиция от ценоразписа не беше намерена в активния ценоразпис."
+
+#: registry/universal_cost.py
+msgid "Quantity must be between 0.001 and 99999.999."
+msgstr "Количеството трябва да е между 0,001 и 99 999,999."
+
+#: registry/universal_cost.py
+msgid "Select a valid line type."
+msgstr "Изберете валиден вид ред."
+
+#: registry/universal_cost.py
+msgid "Enter a description of up to 150 characters."
+msgstr "Въведете описание до 150 знака."
+
+#: registry/universal_cost.py
+msgid "Enter a unit of up to 20 characters."
+msgstr "Въведете мерна единица до 20 знака."
+
+#: registry/universal_cost.py
+msgid "Add at least one estimate line."
+msgstr "Добавете поне един ред към сметката."
+
+#: registry/universal_cost.py
+msgid "Repair estimate confirmed."
+msgstr "Потвърдена КСС за ремонт."
+
+#: reports/universal_estimate.py
+#, python-format
+msgid "Enter %(field)s."
+msgstr "Въведете %(field)s."
+
+#: reports/universal_estimate.py
+#, python-format
+msgid "Invalid number for %(field)s."
+msgstr "Невалидно число за %(field)s."
+
+#: reports/universal_estimate.py
+msgid "Complete both the price list item and quantity, or clear the row."
+msgstr "Попълнете и позицията от ценоразписа, и количеството, или изчистете реда."
+
+#: reports/universal_estimate.py
+msgid "Select a valid price list item."
+msgstr "Изберете валидна позиция от ценоразписа."
+
+#: reports/universal_estimate.py
+msgid "Complete all fields for each custom line, or clear the row."
+msgstr "Попълнете всички полета за всеки свободен ред или изчистете реда."
+
+#: reports/universal_estimate.py
+msgid "Unit rate (EUR excl. VAT)"
+msgstr "Единична цена (EUR без ДДС)"
+
+#: templates/reports/universal_estimate.html
+msgid "Create cost estimate"
+msgstr "Състави КСС"
+
+#: templates/reports/universal_estimate.html
+msgid "Quick catalog estimate"
+msgstr "Бърза оценка по каталог"
+
+#: templates/reports/universal_estimate.html
+msgid "BOQ builder (price list)"
+msgstr "КСС конструктор (ценоразпис)"
+
+#: templates/reports/universal_estimate.html
+#, python-format
+msgid "A custom catalog price is set: %(effective_rate)s € per %(unit)s."
+msgstr "Зададена е въведена каталожна цена: %(effective_rate)s € на %(unit)s."
+
+#: templates/reports/universal_estimate.html
+#, python-format
+msgid "Base catalog price: %(effective_rate)s € per %(unit)s (EUR excluding VAT)."
+msgstr "Базова каталожна цена: %(effective_rate)s € на %(unit)s (EUR без ДДС)."
+
+#: templates/reports/universal_estimate.html
+msgid "This damage type has no catalog price yet. Enter a unit rate for this estimate."
+msgstr "Този вид повреда все още няма каталожна цена. Въведете единична ставка за тази оценка."
+
+#: templates/reports/universal_estimate.html
+msgid "Set catalog price"
+msgstr "Задай цена в каталога"
+
+#: templates/reports/universal_estimate.html
+msgid "Estimate preview"
+msgstr "Преглед на КСС"
+
+#: templates/reports/universal_estimate.html
+msgid "No reference price book imported yet. You can still add custom BOQ lines below."
+msgstr "Все още няма зареден ценоразпис. Можете да добавите свободни редове по-долу."
+
+#: templates/reports/universal_estimate.html
+msgid "Price level"
+msgstr "Ценово ниво"
+
+#: templates/reports/universal_estimate.html
+msgid "Price list items"
+msgstr "Позиции от ценоразписа"
+
+#: templates/reports/universal_estimate.html
+msgid "Price list item"
+msgstr "Позиция от ценоразписа"
+
+#: templates/reports/universal_estimate.html
+msgid "Select price list item"
+msgstr "Изберете позиция от ценоразписа"
+
+#: templates/reports/universal_estimate.html
+msgid "Remove"
+msgstr "Премахни"
+
+#: templates/reports/universal_estimate.html
+msgid "Add price list item"
+msgstr "Добави позиция от ценоразписа"
+
+#: templates/reports/universal_estimate.html
+msgid "Custom BOQ lines"
+msgstr "Свободни редове (КСС)"
+
+#: templates/reports/universal_estimate.html
+msgid "Line type"
+msgstr "Вид ред"
+
+#: templates/reports/universal_estimate.html
+msgid "Material"
+msgstr "Материал"
+
+#: templates/reports/universal_estimate.html
+msgid "Labor"
+msgstr "Труд"
+
+#: templates/reports/universal_estimate.html
+msgid "Machinery"
+msgstr "Механизация"
+
+#: templates/reports/universal_estimate.html
+msgid "Item or service"
+msgstr "Материал или услуга"
+
+#: templates/reports/universal_estimate.html
+msgid "Add custom line"
+msgstr "Добави свободен ред"
+
+#: templates/reports/registry_detail.html
+msgid "Base catalog price"
+msgstr "Базова каталожна цена"
+
+#: templates/reports/registry_detail.html
+msgid "Manual unit rate"
+msgstr "Ръчно въведена цена"
+
+#: templates/reports/registry_detail.html
+msgid "Price list BOQ"
+msgstr "КСС по ценоразпис"
+
+#: repairs/contracts.py
+msgid "EIK / BULSTAT"
+msgstr "ЕИК / БУЛСТАТ"
+
+#: repairs/contracts.py
+msgid "Contact person"
+msgstr "Лице за контакт"
+
+#: repairs/contracts.py
+msgid "Contact phone"
+msgstr "Телефон за контакт"
+
+#: repairs/contracts.py
+msgid "Contact email"
+msgstr "Имейл за контакт"
+
+#: repairs/contracts.py
+msgid "Covered categories"
+msgstr "Покрити категории"
+
+#: repairs/contracts.py
+msgid "Select at least one category."
+msgstr "Изберете поне една категория."
+
+#: repairs/contracts.py
+msgid "Contract number"
+msgstr "Номер на договор"
+
+#: repairs/contracts.py
+msgid "Valid from"
+msgstr "Валиден от"
+
+#: repairs/contracts.py
+msgid "Valid until"
+msgstr "Валиден до"
+
+#: repairs/contracts.py
+msgid "Valid until must be on or after valid from."
+msgstr "Крайната дата трябва да е след или равна на началната дата."
+
+#: repairs/contracts.py
+msgid "Contract saved."
+msgstr "Договорът е запазен."
+
+#: repairs/contracts.py
+msgid "Contractor saved."
+msgstr "Фирмата изпълнител е запазена."
+
+#: templates/repairs/contracts.html
+msgid "Contracts"
+msgstr "Договори"
+
+#: templates/repairs/contracts.html
+msgid "Contracts define which contractor companies can repair each category of damage."
+msgstr "Договорите определят кои фирми изпълнители могат да ремонтират всяка категория повреди."
+
+#: templates/repairs/contracts.html
+msgid "New contract"
+msgstr "Нов договор"
+
+#: templates/repairs/contracts.html
+msgid "New contractor"
+msgstr "Нова фирма"
+
+#: templates/repairs/contracts.html
+msgid "Validity"
+msgstr "Валидност"
+
+#: templates/repairs/contracts.html
+msgid "Inactive"
+msgstr "Неактивен"
+
+#: templates/repairs/contracts.html
+msgid "Expired"
+msgstr "Изтекъл"
+
+#: templates/repairs/contracts.html
+msgid "Scheduled"
+msgstr "Предстоящ"
+
+#: templates/repairs/contracts.html
+msgid "Edit"
+msgstr "Редактирай"
+
+#: templates/repairs/contracts.html
+msgid "No contracts yet."
+msgstr "Все още няма договори."
+
+#: templates/repairs/contracts.html
+msgid "Contractors"
+msgstr "Фирми изпълнители"
+
+#: templates/repairs/contracts.html
+msgid "No contractors yet."
+msgstr "Все още няма фирми изпълнители."
+
+#: templates/repairs/contract_form.html
+msgid "Edit contract"
+msgstr "Редактиране на договор"
+
+#: templates/repairs/contract_form.html
+msgid "Back to contracts"
+msgstr "Назад към договорите"
+
+#: templates/repairs/contract_form.html
+msgid "Save contract"
+msgstr "Запази договора"
+
+#: templates/repairs/contractor_form.html
+msgid "Edit contractor"
+msgstr "Редактиране на фирма"
+
+#: templates/repairs/contractor_form.html
+msgid "Save contractor"
+msgstr "Запази фирмата"
+
+#: templates/repairs/assignment_form.html
+msgid "Manage contracts"
+msgstr "Управление на договорите"
+
+
+
+
+
+

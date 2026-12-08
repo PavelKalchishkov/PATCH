@@ -2,8 +2,6 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 
-from registry.models import Contractor
-
 from accounts.models import ContractorProfile, ContractorTeam, User
 
 
@@ -17,9 +15,6 @@ class PatchUserCreationForm(UserCreationForm):
     class Meta(UserCreationForm.Meta):
         model = User
         fields = ("email", "full_name", "role", "contractor")
-
-
-admin.site.register(Contractor)
 
 
 @admin.register(User)

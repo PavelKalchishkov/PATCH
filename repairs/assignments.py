@@ -13,18 +13,25 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from registry import workflow
+from registry.catalog import CATEGORY_NAMES
 from registry.models import Contract, RepairTask, RepairTaskItem, RoadReport, TaskInspection
 
 
 class ContractChoice(forms.ModelChoiceField):
     def label_from_instance(self, contract):
-        return f"{contract.contract_number} · {contract.contractor.company_name}"
+        scopes = ", ".join(
+            str(CATEGORY_NAMES.get(code, code))
+            for code in sorted(cc.category for cc in contract.contractcategory_set.all())
+        )
+        scope_part = f" · {scopes}" if scopes else ""
+        return f"{contract.contract_number} · {contract.contractor.company_name}{scope_part} ({contract.valid_until:%d.%m.%Y})"
 
 
 class ReportChoices(forms.ModelMultipleChoiceField):
     def label_from_instance(self, report):
         place = report.street.name_bg if report.street else report.zone_label
-        return f"{report.catalog.name} · {place} · {str(report.pk)[:8]}"
+        category = CATEGORY_NAMES.get(report.catalog.category, report.catalog.category)
+        return f"{report.catalog.name} ({category}) · {place} · {str(report.pk)[:8]}"
 
 
 class AssignmentForm(forms.Form):
@@ -39,7 +46,7 @@ class AssignmentForm(forms.Form):
         today = timezone.localdate()
         self.fields["contract"].queryset = Contract.objects.filter(
             is_active=True, contractor__is_active=True, valid_from__lte=today, valid_until__gte=today,
-        ).select_related("contractor").order_by("contract_number")
+        ).select_related("contractor").prefetch_related("contractcategory_set").order_by("contract_number")
         self.fields["reports"].queryset = RoadReport.objects.filter(status="verified").select_related(
             "catalog", "zone", "street"
         ).order_by("created_at", "pk")
