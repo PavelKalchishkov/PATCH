@@ -422,6 +422,11 @@ footer {
 }
 .tab:hover { color: var(--ink); }
 .tab.is-active { background: var(--white); color: var(--ink); box-shadow: var(--shadow-sm); }
+button.tab { border: 0; background: transparent; cursor: pointer; font: inherit; }
+button.tab.is-active { background: var(--white); color: var(--ink); box-shadow: var(--shadow-sm); }
+.tabs.card-tabs { margin: 0; }
+[data-tab-panel][hidden], [data-tab-action][hidden] { display: none; }
+.tab-panel { margin-top: 14px; }
 .tab-count { min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--line); color: var(--ink-soft); font-size: 12px; text-align: center; }
 .tab.is-active .tab-count { background: var(--accent-soft); color: var(--accent-dark); }
 .badge.reserved { background: var(--accent-soft); color: var(--accent-dark); }
