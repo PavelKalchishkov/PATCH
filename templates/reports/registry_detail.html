@@ -13,16 +13,21 @@
   <a class="detail-photo" href="{% url 'reports:original' report.pk %}" target="_blank" rel="noopener">
     <img src="{% url 'reports:original' report.pk %}" alt="{% trans 'Photo of the damage' %}">
   </a>
-  {% if can_estimate and not findings and report.catalog.damage_code == "POTHOLE" %}
-    <p><a class="btn" href="{% url 'reports:measured_estimate' report.pk %}">{% trans "Measured asphalt repair" %}</a></p>
+  {% if can_estimate and not findings %}
+    <div class="estimate-actions">
+      <a class="btn" href="{% url 'reports:universal_estimate' report.pk %}">{% trans "Create cost estimate" %}</a>
+      {% if report.catalog.damage_code == "POTHOLE" %}
+        <a class="btn ghost" href="{% url 'reports:measured_estimate' report.pk %}">{% trans "Measured asphalt repair" %}</a>
+      {% endif %}
+      {% if show_demo_analysis and report.awaiting_review and report.catalog.damage_code == "POTHOLE" %}
+        <form method="post" action="{% url 'reports:demo_analysis' report.pk %}">{% csrf_token %}
+          <button class="btn ghost" type="submit">{% trans "Load demo analysis: pothole and broken curb" %}</button>
+        </form>
+      {% endif %}
+    </div>
   {% endif %}
   {% if report.source_report_id %}
     <p><a href="{% url 'reports:registry_detail' report.source_report_id %}">{% trans "Original submission" %}</a></p>
-  {% endif %}
-  {% if can_estimate and report.awaiting_review and not findings and report.catalog.damage_code == "POTHOLE" %}
-    <form method="post" action="{% url 'reports:demo_analysis' report.pk %}">{% csrf_token %}
-      <button class="btn" type="submit">{% trans "Load demo analysis: pothole and broken curb" %}</button>
-    </form>
   {% endif %}
   {% if findings %}
   <h3>{% trans "Repair estimates (EUR excluding VAT)" %}</h3>
@@ -33,10 +38,14 @@
       {% trans "Layer thickness (cm)" %} · {{ item.calculation_inputs.thickness }} · {% trans "Asphalt density (t/m³)" %} · {{ item.calculation_inputs.density }}
       · {{ item.calculation_inputs.book }} ({{ item.calculation_inputs.version|slice:":12" }})
       {% elif item.analysis_source == "custom_price_v1" %}{% trans "Custom catalog price" %}
+      {% elif item.analysis_source == "catalog_rate_v1" %}{% trans "Base catalog price" %}{% if item.calculation_inputs.book %} · {{ item.calculation_inputs.book }} ({{ item.calculation_inputs.version|slice:":12" }}){% endif %}
+      {% elif item.analysis_source == "manual_rate_v1" %}{% trans "Manual unit rate" %}
+      {% elif item.analysis_source == "boq_builder_v1" %}{% trans "Price list BOQ" %}{% if item.calculation_inputs.book %} · {{ item.calculation_inputs.book }} ({{ item.calculation_inputs.version|slice:":12" }}){% endif %}
       {% else %}{% trans "Confidence" %} · {{ item.confidence }}{% if item.confidence < manual_threshold and not item.is_confirmed_by_human %} · {% trans "Pending manual review" %}{% endif %}{% endif %}
       {% if item.estimated_area_sqm %} · {{ item.estimated_area_sqm }} m²{% endif %}
       {% if item.estimated_depth_cm %} · {{ item.estimated_depth_cm }} cm{% endif %}
       {% if item.estimated_length_m %} · {{ item.estimated_length_m }} m{% endif %}
+      {% if item.catalog.unit_of_measure == "бр." and item.detected_items_count %} · {{ item.detected_items_count }} {{ item.catalog.unit }}{% endif %}
     </p>
     <table class="table">
       <thead><tr><th>{% trans "Item" %}</th><th>{% trans "Quantity" %}</th><th>{% trans "Unit rate" %}</th><th>{% trans "Amount" %}</th></tr></thead>

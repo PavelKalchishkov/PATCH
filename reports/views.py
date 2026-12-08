@@ -1,6 +1,7 @@
 import logging
 
 from botocore.exceptions import BotoCoreError, ClientError
+from django.conf import settings
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Q
@@ -289,6 +290,7 @@ def registry_detail(request, report_id, *, verify_only=False):
     return render(request, "reports/registry_detail.html",
                   {"report": report, "form": form, "history": history, "candidates": candidates,
                    "findings": findings, "confirmed_total": confirmed_total, "manual_threshold": estimates.MANUAL_THRESHOLD,
+                   "show_demo_analysis": settings.DEBUG,
                    "can_estimate": can_review and not report.source_report_id and (report.awaiting_review or report.status == "verified")},
                   status=400 if request.method == "POST" else 200)
 

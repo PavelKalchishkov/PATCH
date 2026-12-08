@@ -18,7 +18,7 @@ PHRASES = (
     _("Report submitted"), _("Repair assigned"), _("Task accepted"), _("Task changed"),
     _("Contractor report"), _("Municipal inspection"), _("Report update"),
     _("Approved after review"), _("Damage and estimate confirmed after review."),
-    _("Measured asphalt repair estimate confirmed."),
+    _("Measured asphalt repair estimate confirmed."), _("Repair estimate confirmed."),
     _("Reserved by contractor"), _("Contractor released the reservation"), _("Assigned to contractor team"),
     _("Repair approved"), _("Repair sent back"), _("Inspector verified"), _("Rejected after review"),
     _("Computer vision pipeline started"), _("Reservation cancelled"),

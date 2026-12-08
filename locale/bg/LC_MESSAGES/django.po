@@ -3902,5 +3902,178 @@ msgstr "С 20% ДДС"
 msgid "Source"
 msgstr "Източник"
 
+#: registry/universal_cost.py
+msgid "Enter a whole number of items between 1 and 99999."
+msgstr "Въведете цяло число бройки между 1 и 99999."
+
+#: registry/universal_cost.py
+msgid "Quantity must be greater than 0 and fit the estimate precision."
+msgstr "Количеството трябва да е по-голямо от 0 и да отговаря на точността на сметката."
+
+#: registry/universal_cost.py
+msgid "Enter a valid unit rate of 0 or more."
+msgstr "Въведете валидна единична цена от 0 или повече."
+
+#: registry/universal_cost.py
+msgid "Select a valid price level."
+msgstr "Изберете валидно ценово ниво."
+
+#: registry/universal_cost.py
+msgid "Selected price list item was not found in the active price book."
+msgstr "Избраната позиция от ценоразписа не беше намерена в активния ценоразпис."
+
+#: registry/universal_cost.py
+msgid "Quantity must be between 0.001 and 99999.999."
+msgstr "Количеството трябва да е между 0,001 и 99 999,999."
+
+#: registry/universal_cost.py
+msgid "Select a valid line type."
+msgstr "Изберете валиден вид ред."
+
+#: registry/universal_cost.py
+msgid "Enter a description of up to 150 characters."
+msgstr "Въведете описание до 150 знака."
+
+#: registry/universal_cost.py
+msgid "Enter a unit of up to 20 characters."
+msgstr "Въведете мерна единица до 20 знака."
+
+#: registry/universal_cost.py
+msgid "Add at least one estimate line."
+msgstr "Добавете поне един ред към сметката."
+
+#: registry/universal_cost.py
+msgid "Repair estimate confirmed."
+msgstr "Потвърдена КСС за ремонт."
+
+#: reports/universal_estimate.py
+#, python-format
+msgid "Enter %(field)s."
+msgstr "Въведете %(field)s."
+
+#: reports/universal_estimate.py
+#, python-format
+msgid "Invalid number for %(field)s."
+msgstr "Невалидно число за %(field)s."
+
+#: reports/universal_estimate.py
+msgid "Complete both the price list item and quantity, or clear the row."
+msgstr "Попълнете и позицията от ценоразписа, и количеството, или изчистете реда."
+
+#: reports/universal_estimate.py
+msgid "Select a valid price list item."
+msgstr "Изберете валидна позиция от ценоразписа."
+
+#: reports/universal_estimate.py
+msgid "Complete all fields for each custom line, or clear the row."
+msgstr "Попълнете всички полета за всеки свободен ред или изчистете реда."
+
+#: reports/universal_estimate.py
+msgid "Unit rate (EUR excl. VAT)"
+msgstr "Единична цена (EUR без ДДС)"
+
+#: templates/reports/universal_estimate.html
+msgid "Create cost estimate"
+msgstr "Състави КСС"
+
+#: templates/reports/universal_estimate.html
+msgid "Quick catalog estimate"
+msgstr "Бърза оценка по каталог"
+
+#: templates/reports/universal_estimate.html
+msgid "BOQ builder (price list)"
+msgstr "КСС конструктор (ценоразпис)"
+
+#: templates/reports/universal_estimate.html
+#, python-format
+msgid "A custom catalog price is set: %(effective_rate)s € per %(unit)s."
+msgstr "Зададена е въведена каталожна цена: %(effective_rate)s € на %(unit)s."
+
+#: templates/reports/universal_estimate.html
+#, python-format
+msgid "Base catalog price: %(effective_rate)s € per %(unit)s (EUR excluding VAT)."
+msgstr "Базова каталожна цена: %(effective_rate)s € на %(unit)s (EUR без ДДС)."
+
+#: templates/reports/universal_estimate.html
+msgid "This damage type has no catalog price yet. Enter a unit rate for this estimate."
+msgstr "Този вид повреда все още няма каталожна цена. Въведете единична ставка за тази оценка."
+
+#: templates/reports/universal_estimate.html
+msgid "Set catalog price"
+msgstr "Задай цена в каталога"
+
+#: templates/reports/universal_estimate.html
+msgid "Estimate preview"
+msgstr "Преглед на КСС"
+
+#: templates/reports/universal_estimate.html
+msgid "No reference price book imported yet. You can still add custom BOQ lines below."
+msgstr "Все още няма зареден ценоразпис. Можете да добавите свободни редове по-долу."
+
+#: templates/reports/universal_estimate.html
+msgid "Price level"
+msgstr "Ценово ниво"
+
+#: templates/reports/universal_estimate.html
+msgid "Price list items"
+msgstr "Позиции от ценоразписа"
+
+#: templates/reports/universal_estimate.html
+msgid "Price list item"
+msgstr "Позиция от ценоразписа"
+
+#: templates/reports/universal_estimate.html
+msgid "Select price list item"
+msgstr "Изберете позиция от ценоразписа"
+
+#: templates/reports/universal_estimate.html
+msgid "Remove"
+msgstr "Премахни"
+
+#: templates/reports/universal_estimate.html
+msgid "Add price list item"
+msgstr "Добави позиция от ценоразписа"
+
+#: templates/reports/universal_estimate.html
+msgid "Custom BOQ lines"
+msgstr "Свободни редове (КСС)"
+
+#: templates/reports/universal_estimate.html
+msgid "Line type"
+msgstr "Вид ред"
+
+#: templates/reports/universal_estimate.html
+msgid "Material"
+msgstr "Материал"
+
+#: templates/reports/universal_estimate.html
+msgid "Labor"
+msgstr "Труд"
+
+#: templates/reports/universal_estimate.html
+msgid "Machinery"
+msgstr "Механизация"
+
+#: templates/reports/universal_estimate.html
+msgid "Item or service"
+msgstr "Материал или услуга"
+
+#: templates/reports/universal_estimate.html
+msgid "Add custom line"
+msgstr "Добави свободен ред"
+
+#: templates/reports/registry_detail.html
+msgid "Base catalog price"
+msgstr "Базова каталожна цена"
+
+#: templates/reports/registry_detail.html
+msgid "Manual unit rate"
+msgstr "Ръчно въведена цена"
+
+#: templates/reports/registry_detail.html
+msgid "Price list BOQ"
+msgstr "КСС по ценоразпис"
+
+
 
 

@@ -12,8 +12,7 @@ from django.urls import reverse
 from accounts.models import User
 from registry import workflow
 from registry.demo_geography import seed_geography
-from registry.models import BOQItem, DamageCatalog, RoadReport
-from registry.models import PriceBook
+from registry.models import BOQItem, DamageCatalog, DamageDetection, PriceBook, RoadReport
 from registry.management.commands.import_prices import DEFAULT_FILE
 from openpyxl import load_workbook
 
@@ -138,3 +137,105 @@ class DemoEstimateTests(TestCase):
         self.assertFalse(self.source.damagedetection_set.exists())
         self.assertTrue(all(f["properties"]["review"]
                             for f in self.client.get(reverse("damages:map_geojson")).json()["features"]))
+
+    def test_universal_quick_estimate_uses_custom_base_and_manual_rates(self):
+        lamp = DamageCatalog.objects.get(damage_code="STREETLIGHT_OUT")
+        manhole = DamageCatalog.objects.get(damage_code="MANHOLE_ROAD")
+        first = workflow.submit(self.citizen.pk, lamp.pk, Point(25.95, 43.84, srid=4326), "https://private.example/lamp1")
+        url = reverse("reports:universal_estimate", args=[first.pk])
+        self.client.force_login(self.citizen)
+        self.assertEqual(self.client.post(url, {"mode": "quick", "quantity": "2"}).status_code, 403)
+        self.client.force_login(self.official)
+        self.assertContains(self.client.get(reverse("reports:registry_detail", args=[first.pk])), url)
+        self.assertEqual(self.client.post(url, {"mode": "quick", "quantity": "2"}).status_code, 400)
+        preview = self.client.post(url, {"mode": "quick", "quantity": "2", "unit_rate": "120.50", "action": "preview"})
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.context["total"], Decimal("241.00"))
+        changed = self.client.post(url, {
+            "mode": "quick", "quantity": "3", "unit_rate": "120.50",
+            "preview": preview.context["preview"], "action": "confirm",
+        })
+        self.assertEqual(changed.status_code, 200)
+        self.assertEqual(changed.context["total"], Decimal("361.50"))
+        self.assertFalse(first.damagedetection_set.exists())
+        self.assertRedirects(self.client.post(url, {
+            "mode": "quick", "quantity": "3", "unit_rate": "120.50",
+            "preview": changed.context["preview"], "action": "confirm",
+        }), reverse("reports:registry_detail", args=[first.pk]))
+        first.refresh_from_db()
+        finding = DamageDetection.objects.get(report=first)
+        self.assertEqual((first.status, finding.analysis_source, finding.detected_items_count, finding.estimated_repair_cost),
+                         ("verified", "manual_rate_v1", 3, Decimal("361.50")))
+
+        DamageCatalog.objects.filter(pk=lamp.pk).update(custom_price=Decimal("150.00"))
+        second = workflow.submit(self.citizen.pk, lamp.pk, Point(25.951, 43.84, srid=4326), "https://private.example/lamp2")
+        second_url = reverse("reports:universal_estimate", args=[second.pk])
+        p2 = self.client.post(second_url, {"mode": "quick", "quantity": "2", "action": "preview"})
+        self.assertEqual(p2.context["total"], Decimal("300.00"))
+        self.client.post(second_url, {"mode": "quick", "quantity": "2", "preview": p2.context["preview"], "action": "confirm"})
+        self.assertEqual((second.damagedetection_set.get().analysis_source, second.damagedetection_set.get().estimated_repair_cost),
+                         ("custom_price_v1", Decimal("300.00")))
+
+        third = workflow.submit(self.citizen.pk, manhole.pk, Point(25.952, 43.84, srid=4326), "https://private.example/manhole")
+        third_url = reverse("reports:universal_estimate", args=[third.pk])
+        p3 = self.client.post(third_url, {"mode": "quick", "quantity": "2", "action": "preview"})
+        self.assertEqual(p3.context["total"], Decimal("187.76"))
+        self.client.post(third_url, {"mode": "quick", "quantity": "2", "preview": p3.context["preview"], "action": "confirm"})
+        f3 = third.damagedetection_set.get()
+        self.assertEqual((f3.analysis_source, f3.detected_items_count, f3.estimated_repair_cost),
+                         ("catalog_rate_v1", 2, Decimal("187.76")))
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT report_count, estimated_eur FROM patch_street_budget")
+            self.assertEqual(cursor.fetchall(), [(3, Decimal("849.26"))])
+
+    def test_universal_boq_builder_with_price_entries_and_custom_lines(self):
+        call_command("import_prices")
+        book = PriceBook.objects.get()
+        curb = DamageCatalog.objects.get(damage_code="BROKEN_CURB")
+        report = workflow.submit(self.citizen.pk, curb.pk, Point(25.95, 43.84, srid=4326), "https://private.example/curb")
+        url = reverse("reports:universal_estimate", args=[report.pk])
+        self.assertEqual(self.client.post(url, {"mode": "boq", "price_level": "rate"}).status_code, 400)
+
+        items = {entry.number: entry for entry in book.priceentry_set.filter(number__in=[3, 23, 25])}
+        boq_data = {
+            "mode": "boq",
+            "price_level": "rate",
+            "entry_id[]": [str(items[3].pk), str(items[23].pk), str(items[25].pk)],
+            "entry_qty[]": ["4", "4", "4"],
+            "custom_type[]": ["labor"],
+            "custom_name[]": ["Транспорт и товарене"],
+            "custom_qty[]": ["1"],
+            "custom_unit[]": ["курс"],
+            "custom_rate[]": ["30.00"],
+            "action": "preview",
+        }
+        preview = self.client.post(url, boq_data)
+        self.assertEqual(preview.status_code, 200)
+        # 4 * 6.00 + 4 * 9.41 + 4 * 13.62 + 30.00 = 24.00 + 37.64 + 54.48 + 30.00 = 146.12
+        self.assertEqual(preview.context["total"], Decimal("146.12"))
+
+        self.assertRedirects(
+            self.client.post(url, {**boq_data, "preview": preview.context["preview"], "action": "confirm"}),
+            reverse("reports:registry_detail", args=[report.pk]),
+        )
+        report.refresh_from_db()
+        finding = DamageDetection.objects.get(report=report)
+        self.assertEqual((report.status, finding.analysis_source, finding.estimated_repair_cost),
+                         ("verified", "boq_builder_v1", Decimal("146.12")))
+        self.assertEqual(finding.boqitem_set.count(), 4)
+        self.assertEqual(finding.boqitem_set.filter(price_entry__book=book).count(), 3)
+        self.assertEqual(finding.boqitem_set.filter(price_entry__isnull=True).count(), 1)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT report_count, estimated_eur FROM patch_street_budget")
+            self.assertEqual(cursor.fetchall(), [(1, Decimal("146.12"))])
+
+        second = workflow.submit(self.citizen.pk, curb.pk, Point(25.951, 43.84, srid=4326), "https://private.example/curb2")
+        second_url = reverse("reports:universal_estimate", args=[second.pk])
+        low_preview = self.client.post(second_url, {
+            "mode": "boq", "price_level": "low", "entry_id[]": [str(items[3].pk)], "entry_qty[]": ["2"], "action": "preview",
+        })
+        high_preview = self.client.post(second_url, {
+            "mode": "boq", "price_level": "high", "entry_id[]": [str(items[3].pk)], "entry_qty[]": ["2"], "action": "preview",
+        })
+        self.assertEqual(low_preview.context["total"], Decimal("3.36"))
+        self.assertEqual(high_preview.context["total"], Decimal("19.32"))
