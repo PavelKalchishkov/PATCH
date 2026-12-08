@@ -43,8 +43,8 @@
           <a href="{% url 'vision:jobs' %}">{% trans "Vision jobs" %}</a>
         {% endif %}
         {% if user.is_contractor %}
-          <a href="{% url 'repairs:assignments' %}">{% trans "My repairs" %}</a>
-        {% elif user.can_moderate and not user.is_admin_role %}
+          <a href="{% url 'repairs:assignments' %}">{% trans "My work" %}</a>
+        {% elif user.can_moderate %}
           <a href="{% url 'repairs:assignments' %}">{% trans "Repairs" %}</a>
         {% endif %}
         {% if user.is_admin_role %}

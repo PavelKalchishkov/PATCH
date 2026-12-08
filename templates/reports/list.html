@@ -10,20 +10,36 @@
   {% else %}
     <h2>{{ title }}</h2>
   {% endif %}
+  <ul class="review-list">{% for report in registry_reports %}
+    <li>
+      <a class="review-card" href="{% url 'reports:registry_detail' report.pk %}">
+        <img class="review-thumb" src="{% url 'reports:original' report.pk %}" alt="" loading="lazy">
+        <span class="review-body">
+          <strong>{{ report.catalog.name }}</strong>
+          <span class="muted">{{ report.zone_label }}</span>
+          {% if report.citizen_description %}<span class="review-text">{{ report.citizen_description|truncatechars:90 }}</span>{% endif %}
+          <span class="muted small">{{ report.created_at|date:"d.m.Y H:i" }}</span>
+        </span>
+        <span class="review-side">
+          <span class="badge {{ report.status }}">{{ report.status_label }}</span>
+          {% if report.parent_report_id %}<span class="muted small">{% trans "Main report status" %} · {{ report.parent_report.status_label }}</span>{% endif %}
+        </span>
+      </a>
+    </li>
+  {% endfor %}</ul>
+  {% if not registry_reports and not reports %}
+    <p class="muted">{% if admin_view %}{% trans "This account hasn't sent any reports." %}{% else %}{% trans "No reports yet." %}{% endif %}</p>
+  {% endif %}
+  {% if reports %}
+  {% if registry_reports %}<h3>{% trans "Older reports" %}</h3>{% endif %}
   <table class="table">
-    <thead><tr><th>{% trans "Street" %}</th><th>{% trans "Status" %}</th><th>{% trans "Filed" %}</th><th></th></tr></thead>
+    <thead><tr><th>{% trans "Zone" %}</th><th>{% trans "Status" %}</th><th>{% trans "Filed" %}</th><th></th></tr></thead>
     <tbody>
-      {% for report in registry_reports %}
-      <tr>
-        <td><a href="{% url 'reports:registry_detail' report.pk %}">{{ report.catalog.name }}</a> · {{ report.zone.name_bg }}{% if report.street %} · {{ report.street.name_bg }}{% endif %}</td>
-        <td>{{ report.status_label }}{% if report.parent_report_id %} · {% trans "Main report status" %} · {{ report.parent_report.status_label }}{% endif %}</td><td>{{ report.created_at|date:"d.m.Y H:i" }}</td><td></td>
-      </tr>
-      {% endfor %}
       {% for report in reports %}
       <tr class="click-row{% if report.status == 'repaired' %} is-repaired{% endif %}">
         <td>
           <a class="row-cover" href="{% if report.status == 'repaired' and not admin_view %}{% url 'reports:before_after' report.id %}{% else %}{% url 'reports:detail' report.id %}{% endif %}">
-            {{ report.street_name|default:report.zone|default:"—" }}
+            {{ report.zone|default:"—" }}
           </a>
         </td>
         <td>
@@ -46,10 +62,9 @@
           {% endif %}
         </td>
       </tr>
-      {% empty %}{% if not registry_reports %}
-      <tr><td colspan="4" class="muted">{% if admin_view %}{% trans "This account hasn't sent any reports." %}{% else %}{% trans "No reports yet." %}{% endif %}</td></tr>
-      {% endif %}{% endfor %}
+      {% endfor %}
     </tbody>
   </table>
+  {% endif %}
 </section>
 {% endblock %}

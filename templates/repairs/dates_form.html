@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{% trans "Change dates" %}{% endblock %}
+{% block content %}
+<section class="card narrow-card">
+  <h1>{% trans "Change dates" %}</h1>
+  <p class="muted">{{ task.name }}</p>
+  <p>{% trans "The new dates apply once the admin approves them." %}</p>
+  <form method="post">{% csrf_token %}
+    {{ form.as_p }}
+    <p class="task-actions">
+      <button class="btn" type="submit">{% trans "Send to the admin" %}</button>
+      <a class="btn ghost" href="{% url 'repairs:assignments' %}">{% trans "Back" %}</a>
+    </p>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{% trans "Reserve" %}{% endblock %}
+{% block content %}
+<section class="card narrow-card">
+  <h1>{{ report.catalog.name }}</h1>
+  <p class="muted">{% if report.street %}{{ report.street.street_type }} {{ report.street.name_bg }}, {% endif %}{{ report.zone_label }}</p>
+  <a class="detail-photo" href="{% url 'damages:public_photo' report.pk %}" target="_blank" rel="noopener">
+    <img src="{% url 'damages:public_photo' report.pk %}" alt="{% trans 'Photo of the damage' %}">
+  </a>
+  {% if report.citizen_description %}<p>{{ report.citizen_description }}</p>{% endif %}
+  <h2>{% trans "When do you expect to finish?" %}</h2>
+  <form method="post">{% csrf_token %}
+    {{ form.as_p }}
+    <p class="task-actions">
+      <button class="btn" type="submit">{% trans "Reserve" %}</button>
+      <a class="btn ghost" href="{% url 'repairs:available' %}">{% trans "Back" %}</a>
+    </p>
+  </form>
+</section>
+{% endblock %}

@@ -36,12 +36,16 @@ window.PatchZones = (() => {
     if (layer._map) watch();
   }
 
-  function draw(map, data) {
+  // Zones only react to the mouse where a page passes onClick.
+  function draw(map, data, onClick) {
     return L.geoJSON(data, {
       pane: pane(map),
-      interactive: false,
+      interactive: Boolean(onClick),
       style: f => style(f.properties),
-      onEachFeature: (f, layer) => label(layer, title(f.properties)),
+      onEachFeature: (f, layer) => {
+        label(layer, title(f.properties));
+        if (onClick) layer.on('click', () => onClick(f.properties));
+      },
     }).addTo(map);
   }
 

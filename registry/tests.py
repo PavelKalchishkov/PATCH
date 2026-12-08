@@ -1,9 +1,11 @@
 from django.contrib.gis.geos import MultiPolygon, Point, Polygon
 from django.db import IntegrityError, transaction
 from django.db.models.deletion import ProtectedError
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
+from django.utils import translation
 
 from .models import Zone, Street
+from .templatetags.app_text import app_text
 
 
 class StreetRegistryTests(TestCase):
@@ -34,3 +36,12 @@ class StreetRegistryTests(TestCase):
         for zone in (self.zone, second):
             Street.objects.create(zone=zone, name_bg="Тестова")
         self.assertEqual(Street.objects.filter(name_bg="Тестова").count(), 2)
+
+
+class AppTextTests(SimpleTestCase):
+    def test_saved_app_phrases_follow_the_language_and_typed_text_stays(self):
+        with translation.override("en"):
+            self.assertEqual(app_text("Подаване на сигнал"), "Report submitted")
+            self.assertEqual(app_text("Дупка пред входа"), "Дупка пред входа")
+        with translation.override("bg"):
+            self.assertEqual(app_text("Approved after review"), "Одобрен след преглед")

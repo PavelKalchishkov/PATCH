@@ -1,18 +1,46 @@
 {% extends "base.html" %}
 {% load i18n %}
+{% block title %}{% trans "Notifications" %}{% endblock %}
 {% block content %}
-<section class="card">
-  <h1>{% trans "Notifications" %}</h1>
-  {% for notice in page %}
-    <article>
-      <p>{% if notice.related_task_id %}<a href="{% url 'repairs:assignment' notice.related_task_id %}{% if notice.related_report_id %}#report-{{ notice.related_report_id }}{% endif %}">{{ notice.title }}</a>
-        {% elif notice.related_report_id %}<a href="{% url 'reports:registry_detail' notice.related_report_id %}">{{ notice.title }}</a>
-        {% else %}{{ notice.title }}{% endif %}
-        · {{ notice.description }}{% if notice.related_task_id and notice.related_report_id %} · {{ notice.related_report_id|stringformat:"s"|slice:":8" }}{% endif %} · {{ notice.created_at }}</p>
-      {% if not notice.is_read %}<form method="post" action="{% url 'repairs:read_notification' notice.pk %}">{% csrf_token %}<button>{% trans "Mark as read" %}</button></form>{% endif %}
-    </article>
-  {% empty %}<p>{% trans "No notifications." %}</p>{% endfor %}
-  {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">← {{ page.previous_page_number }}</a>{% endif %}
-  {% if page.has_next %}<a href="?page={{ page.next_page_number }}">{{ page.next_page_number }} →</a>{% endif %}
+<section class="card inbox">
+  <div class="inbox-head">
+    <h1>{% trans "Notifications" %}</h1>
+    {% if unread %}
+      <form method="post" action="{% url 'repairs:read_all_notifications' %}">{% csrf_token %}
+        <button class="btn ghost btn-sm" type="submit">{% trans "Mark all as read" %}</button>
+      </form>
+    {% endif %}
+  </div>
+  <nav class="inbox-tabs">
+    <a href="?" {% if not unread_only %}class="is-active" aria-current="page"{% endif %}>{% trans "All" %} <span class="tab-count">{{ total }}</span></a>
+    <a href="?show=unread" {% if unread_only %}class="is-active" aria-current="page"{% endif %}>{% trans "Unread" %} <span class="tab-count">{{ unread }}</span></a>
+  </nav>
+  <ul class="inbox-list">
+    {% for notice in page %}
+      <li class="mail{% if not notice.is_read %} is-unread{% endif %}">
+        {% if not notice.is_read %}
+          <form class="mail-main" method="post" action="{% url 'repairs:read_notification' notice.pk %}">{% csrf_token %}
+            <input type="hidden" name="open" value="1">
+            <button class="mail-open" type="submit">{% include "repairs/_notification.html" %}</button>
+          </form>
+          <form method="post" action="{% url 'repairs:read_notification' notice.pk %}">{% csrf_token %}
+            <button class="mail-read" type="submit">{% trans "Mark as read" %}</button>
+          </form>
+        {% elif notice.target %}
+          <a class="mail-main mail-open" href="{{ notice.target }}">{% include "repairs/_notification.html" %}</a>
+        {% else %}
+          <div class="mail-main mail-open">{% include "repairs/_notification.html" %}</div>
+        {% endif %}
+      </li>
+    {% empty %}
+      <li class="inbox-empty">{% if unread_only %}{% trans "You've read everything." %}{% else %}{% trans "No notifications." %}{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% if page.has_other_pages %}
+    <p class="inbox-pages">
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}{% if unread_only %}&amp;show=unread{% endif %}">← {{ page.previous_page_number }}</a>{% endif %}
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}{% if unread_only %}&amp;show=unread{% endif %}">{{ page.next_page_number }} →</a>{% endif %}
+    </p>
+  {% endif %}
 </section>
 {% endblock %}

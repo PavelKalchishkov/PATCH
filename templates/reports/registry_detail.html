@@ -1,13 +1,18 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n app_text %}
 {% block title %}{{ report.catalog.name }}{% endblock %}
 {% block content %}
 <section class="card">
+  {% if request.GET.from == "notifications" %}
+    <p><a class="btn ghost btn-sm" href="{% url 'repairs:notifications' %}">‹ {% trans "Back to notifications" %}</a></p>
+  {% endif %}
   <h2>{{ report.catalog.name }}</h2>
-  <p>{{ report.zone.name_bg }}{% if report.street %} · {{ report.street.street_type }} {{ report.street.name_bg }}{% endif %}</p>
+  <p>{{ report.zone_label }}{% if report.street %} · {{ report.street.street_type }} {{ report.street.name_bg }}{% endif %}</p>
   <p><span class="badge {{ report.status }}">{{ report.status_label }}</span> · {{ report.created_at|date:"d.m.Y H:i" }}</p>
   {% if report.citizen_description %}<p>{{ report.citizen_description }}</p>{% endif %}
-  <a href="{% url 'reports:original' report.pk %}" target="_blank" rel="noopener">{% trans "Original photo" %}</a>
+  <a class="detail-photo" href="{% url 'reports:original' report.pk %}" target="_blank" rel="noopener">
+    <img src="{% url 'reports:original' report.pk %}" alt="{% trans 'Photo of the damage' %}">
+  </a>
   {% if can_estimate and not findings and report.catalog.damage_code == "POTHOLE" %}
     <p><a class="btn" href="{% url 'reports:measured_estimate' report.pk %}">{% trans "Measured asphalt repair" %}</a></p>
   {% endif %}
@@ -36,7 +41,7 @@
     <table class="table">
       <thead><tr><th>{% trans "Item" %}</th><th>{% trans "Quantity" %}</th><th>{% trans "Unit rate" %}</th><th>{% trans "Amount" %}</th></tr></thead>
       <tbody>{% for line in item.boqitem_set.all %}
-        <tr><td>{{ line.material_or_service }}</td><td>{{ line.quantity }} {{ line.unit }}</td><td>{{ line.unit_rate }} €</td><td>{{ line.total_line_cost }} €</td></tr>
+        <tr><td>{{ line.material_or_service|app_text }}</td><td>{{ line.quantity }} {{ line.unit|unit_text }}</td><td>{{ line.unit_rate }} €</td><td>{{ line.total_line_cost }} €</td></tr>
       {% endfor %}</tbody>
     </table>
     {% if item.is_selected and item.is_confirmed_by_human %}
@@ -66,7 +71,7 @@
         {% for candidate, distance in candidates %}
           <div>
             <label><input type="radio" name="parent" value="{{ candidate.pk }}" required>
-              {{ candidate.catalog.name }} · {{ candidate.zone.name_bg }} · {{ distance|floatformat:1 }} m
+              {{ candidate.catalog.name }} · {{ candidate.zone_label }} · {{ distance|floatformat:1 }} m
               · {{ candidate.created_at|date:"d.m.Y H:i" }} · {{ candidate.status_label }}
             </label>
             <a href="{% url 'reports:registry_detail' candidate.pk %}">{% trans "Review this report" %}</a>
@@ -79,16 +84,21 @@
     </form>
   {% endif %}
   <h3>{% trans "Status history" %}</h3>
-  <ol>
+  <ol class="timeline">
     {% for entry in history %}
-      <li><time>{{ entry.created_at|date:"d.m.Y H:i" }}</time> · {{ entry.changed_by_user.full_name|default:"—" }}
+      <li class="{{ entry.new_status }}">
+        <p class="timeline-meta"><time>{{ entry.created_at|date:"d.m.Y H:i" }}</time> · {{ entry.changed_by_user.full_name|default:"—" }}</p>
         {% if entry.old_status != entry.new_status %}
-          <div>{% trans "Status" %} · {% if entry.old_status %}{{ entry.status_change.0 }} → {% endif %}{{ entry.status_change.1 }}</div>
+          <p class="timeline-change"><span class="timeline-label">{% trans "Status" %}</span>
+            {% if entry.old_status %}<span class="badge {{ entry.old_status }}">{{ entry.status_change.0 }}</span><span aria-hidden="true">→</span>{% endif %}
+            <span class="badge {{ entry.new_status }}">{{ entry.status_change.1 }}</span></p>
         {% endif %}
         {% if entry.old_priority != entry.new_priority %}
-          <div>{% trans "Priority" %} · {% if entry.old_priority %}{{ entry.priority_change.0 }} → {% endif %}{{ entry.priority_change.1 }}</div>
+          <p class="timeline-change"><span class="timeline-label">{% trans "Priority" %}</span>
+            {% if entry.old_priority %}<span class="badge {{ entry.old_priority }}">{{ entry.priority_change.0 }}</span><span aria-hidden="true">→</span>{% endif %}
+            <span class="badge {{ entry.new_priority }}">{{ entry.priority_change.1 }}</span></p>
         {% endif %}
-        {% if entry.change_reason %}<div>{{ entry.change_reason }}</div>{% endif %}
+        {% if entry.change_reason %}<p class="timeline-reason">{{ entry.change_reason|app_text }}</p>{% endif %}
       </li>
     {% endfor %}
   </ol>

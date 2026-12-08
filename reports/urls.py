@@ -15,6 +15,7 @@ urlpatterns = [
     path("registry/<uuid:report_id>/estimates/<uuid:finding_id>/confirm/", views.review_estimate, name="confirm_estimate"),
     path("registry/<uuid:report_id>/duplicate/", views.confirm_duplicate, name="registry_duplicate"),
     path("registry/<uuid:report_id>/verify/", views.verify_registry_report, name="registry_verify"),
+    path("registry/<uuid:report_id>/decide/", views.decide_report, name="decide"),
     path("geocode/", views.geocode, name="geocode"),
     path("nearby/", views.nearby_reports, name="nearby"),
     path("<uuid:report_id>/confirm/", views.confirm_report, name="confirm"),

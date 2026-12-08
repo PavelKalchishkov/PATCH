@@ -41,7 +41,7 @@ def submit(request, task_id, item_id):
             item = get_object_or_404(task.repairtaskitem_set.select_related("report__catalog"), pk=item_id)
             if not item.can_submit_proof:
                 return error_page(request, None, _("The assignment changed. Reopen it before submitting."),
-                                  task.task_number, status=409)
+                                  task.name, status=409)
             version = item.report.updated_at.isoformat()
             form = ProofForm(request.POST if posting else None, request.FILES if posting else None,
                              initial={"version": version})
@@ -74,7 +74,7 @@ def photo(request, attempt_id, control=False):
     attempts = TaskInspection.objects.all()
     if request.user.is_contractor:
         attempts = attempts.filter(item__task__contract__contractor_id=request.user.contractor_id)
-    elif not request.user.is_inspector:
+    elif not (request.user.is_inspector or request.user.role == "admin"):
         raise PermissionDenied
     attempt = get_object_or_404(attempts, pk=attempt_id)
     url = attempt.inspection_image_url if control else attempt.contractor_proof_image_url

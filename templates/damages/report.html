@@ -5,25 +5,45 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 {% endblock %}
 {% block content %}
-<p><a href="{% url 'damages:map' %}">‹ {% trans "Back to the map" %}</a></p>
+<nav class="crumbs" aria-label="{% trans 'You are here' %}">
+  <a href="{% url 'damages:map' %}">{% trans "Public map" %}</a>
+  <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
+  {% if report.zone_id %}
+  <a href="{% url 'damages:stat_zone' report.zone_id %}">{{ report.zone.name_bg }}</a>
+  {% if report.street %}<a href="{% url 'damages:stat_street' report.zone_id report.street_id %}">{{ report.street.street_type }} {{ report.street.name_bg }}</a>{% else %}<a href="{% url 'damages:stat_without_street' report.zone_id %}">{% trans "Without assigned street" %}</a>{% endif %}
+  {% else %}
+  <span>{{ report.zone_label }}</span>
+  {% endif %}
+  <span aria-current="page">{{ report.catalog.name }}</span>
+</nav>
 <section class="split">
   <div class="card">
-    <a href="{% url 'damages:public_photo' report.pk %}" target="_blank" rel="noopener">
-      <img class="photo" src="{% url 'damages:public_photo' report.pk %}" alt="{% trans 'Photo of the damage' %}">
+    {% if report.awaiting_review %}{% url 'reports:original' report.pk as photo_url %}{% else %}{% url 'damages:public_photo' report.pk as photo_url %}{% endif %}
+    <a href="{{ photo_url }}" target="_blank" rel="noopener">
+      <img class="photo" src="{{ photo_url }}" alt="{% trans 'Photo of the damage' %}">
     </a>
   </div>
   <div class="stack">
     <div class="card">
       <h2>{{ report.catalog.name }}</h2>
-      <p><span class="badge {{ report.status }}">{{ report.status_label }}</span></p>
+      <p>{% if report.awaiting_review %}<span class="badge processing">{% trans "Awaiting review" %}</span>
+         {% else %}<span class="badge {{ report.public_status.0 }}">{{ report.public_status.1 }}</span>{% endif %}</p>
       {% if report.citizen_description %}<p>{{ report.citizen_description }}</p>{% endif %}
       <dl class="result-summary">
-        <div><dt>{% trans "Zone" %}</dt><dd>{{ report.zone.name_bg }}</dd></div>
+        <div><dt>{% trans "Zone" %}</dt><dd>{{ report.zone_label }}</dd></div>
         {% if report.street %}<div><dt>{% trans "Street" %}</dt><dd>{{ report.street.street_type }} {{ report.street.name_bg }}</dd></div>{% endif %}
         <div><dt>{% trans "Priority" %}</dt><dd>{{ priority }}</dd></div>
         <div><dt>{% trans "Estimated cost" %}</dt><dd>{% if cost is not None %}{{ cost|floatformat:2 }} €{% else %}—{% endif %}</dd></div>
         <div><dt>{% trans "Submitted" %}</dt><dd>{{ report.created_at|date:"d.m.Y H:i" }}</dd></div>
       </dl>
+      {% if duplicates %}
+        <p class="notice">{% blocktrans count counter=duplicates %}{{ counter }} possible duplicate within 10 m. Check it under History and actions.{% plural %}{{ counter }} possible duplicates within 10 m. Check them under History and actions.{% endblocktrans %}</p>
+      {% endif %}
+      {% if can_decide %}{% include "damages/_decide.html" %}{% endif %}
+      {% if taken_note %}<p class="notice">{{ taken_note }}</p>{% endif %}
+      {% if can_reserve %}
+        <p><a class="btn" href="{% url 'repairs:reserve_report' report.pk %}">{% trans "Reserve" %}</a></p>
+      {% endif %}
       {% if can_manage %}
         <a class="btn ghost" href="{% url 'reports:registry_detail' report.pk %}">{% trans "History and actions" %}</a>
       {% endif %}

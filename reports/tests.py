@@ -52,13 +52,16 @@ class RegistrySubmissionTests(TestCase):
         result = self.client.get(reverse("reports:geocode"), {"lat": 43.84, "lng": 25.96})
         self.assertEqual({d["id"] for d in result.json()["zones"]}, {self.west.pk, self.east.pk})
         for coords in [{"lon": "25.96"}, {"lon": "25.95", "zone": self.east.pk},
-                       {"lon": "23.32"}, {"lon": "181"}, {"catalog": ""}]:
+                       {"lon": "181"}, {"catalog": ""}]:
             self.assertEqual(self.submit(**coords).status_code, 400)
         self.save.assert_not_called()
         self.assertFalse(SubmissionLog.objects.exists())
         self.assertEqual(self.submit("25.96", zone=self.east.pk).status_code, 302)
         report = RoadReport.objects.get()
         self.assertEqual((report.zone_id, report.street.zone_id), (self.east.pk, self.east.pk))
+        # Outside every zone the report is taken, without a zone or street.
+        self.assertEqual(self.submit("23.32").status_code, 302)
+        self.assertEqual(RoadReport.objects.filter(zone=None, street=None).count(), 1)
 
     def test_no_street_within_thirty_metres(self):
         self.assertEqual(self.submit(lat="43.845").status_code, 302)
@@ -110,9 +113,12 @@ class RegistrySubmissionTests(TestCase):
         self.assertEqual(self.client.get(photo).status_code, 404)
         self.client.logout()
         self.assertEqual(self.client.get(photo).status_code, 302)
-        self.assertEqual(self.client.get(reverse("damages:map_geojson")).json()["features"], [])
+        # Waiting reports are on the map, without a way to their photo or page.
+        waiting = self.client.get(reverse("damages:map_geojson")).json()["features"]
+        self.assertEqual({(f["properties"]["review"], f["properties"]["url"], f["properties"]["photo"])
+                          for f in waiting}, {(True, "", "")})
         self.client.force_login(self.official)
-        self.assertContains(self.client.get(reverse("reports:moderation")), detail)
+        self.assertContains(self.client.get(reverse("reports:moderation")), f"?report={west.pk}")
         self.assertEqual(self.client.get(verify).status_code, 405)
         self.assertEqual(self.client.post(verify).status_code, 400)
         for report in [west, east]:
@@ -133,7 +139,7 @@ class RegistrySubmissionTests(TestCase):
         self.client.force_login(self.official)
         self.assertEqual(self.client.post(detail, {**manual, "reason": "  "}).status_code, 400)
         self.assertEqual(self.client.post(detail, manual).status_code, 302)
-        self.assertContains(self.client.get(reverse("reports:moderation")), detail)
+        self.assertContains(self.client.get(reverse("reports:moderation")), f"?report={report.pk}")
         self.assertEqual(self.client.post(detail, manual).status_code, 400)
         self.assertEqual(self.client.post(detail, {"priority": "high", "reason": "Traffic risk"}).status_code, 302)
         admin = User.objects.create_user(email="admin@example.test", full_name="Admin", role="admin")
@@ -142,7 +148,7 @@ class RegistrySubmissionTests(TestCase):
         rejection = {"status": "rejected", "reason": "Outside municipal scope"}
         self.assertEqual(self.client.post(detail, rejection).status_code, 302)
         self.assertEqual(self.client.post(detail, {"status": "verified", "reason": "Retry"}).status_code, 400)
-        self.assertNotContains(self.client.get(reverse("reports:moderation")), detail)
+        self.assertNotContains(self.client.get(reverse("reports:moderation")), f"?report={report.pk}")
         entry = report.reporthistory_set.get(new_status="rejected")
         self.assertEqual((entry.old_status, entry.changed_by_user, entry.change_reason),
                          ("pending_manual_review", admin, rejection["reason"]))

@@ -35,6 +35,13 @@ logger = logging.getLogger(__name__)
 AWAITING_REVIEW = (ReportStatus.SUBMITTED, ReportStatus.PROCESSING)
 
 
+def _unconfirmed_estimate(report):
+    """An analysis proposed a cost for this damage and nobody has chosen one yet."""
+    findings = report.damagedetection_set
+    return (findings.filter(catalog_id=report.catalog_id, is_selected=False, boqitem__isnull=False).exists()
+            and not findings.filter(is_selected=True).exists())
+
+
 def _reporting_block(user):
     """Why this user can't send a report right now ("banned", "limit" or None), plus their quota."""
     if user.reporting_banned:
@@ -256,10 +263,7 @@ def registry_detail(request, report_id, *, verify_only=False):
             if verify_only:
                 data = {"status": "verified", "reason": request.POST.get("reason", "")}
             form = RegistryReviewForm(data, report=report, user=request.user)
-            if (form.is_valid() and form.cleaned_data["status"] == "verified"
-                    and report.damagedetection_set.filter(catalog_id=report.catalog_id, is_selected=False,
-                                                          boqitem__isnull=False).exists()
-                    and not report.damagedetection_set.filter(is_selected=True).exists()):
+            if form.is_valid() and form.cleaned_data["status"] == "verified" and _unconfirmed_estimate(report):
                 form.add_error("status", _("Confirm the damage estimate below."))
             if form.is_valid():
                 data = form.cleaned_data
@@ -287,6 +291,35 @@ def registry_detail(request, report_id, *, verify_only=False):
                    "findings": findings, "confirmed_total": confirmed_total, "manual_threshold": estimates.MANUAL_THRESHOLD,
                    "can_estimate": can_review and not report.source_report_id and (report.awaiting_review or report.status == "verified")},
                   status=400 if request.method == "POST" else 200)
+
+
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+@require_POST
+def decide_report(request, report_id):
+    """The Approve and Reject buttons on the map and on the report page."""
+    if request.user.role not in estimates.REVIEWERS:
+        return HttpResponseForbidden()
+    action = request.POST.get("action")
+    reason = request.POST.get("reason", "").strip()[:2000]
+    page = redirect("damages:public_report", report_id=report_id)
+    with transaction.atomic():
+        report = get_object_or_404(RegistryReport.objects.select_for_update(), pk=report_id)
+        if action not in ("approve", "reject") or not report.awaiting_review:
+            messages.error(request, _("This report has already been reviewed."))
+            return redirect("reports:moderation")
+        if action == "reject" and not reason:
+            messages.error(request, _("Write why you are rejecting the report."))
+            return page
+        if action == "approve" and _unconfirmed_estimate(report):
+            messages.error(request, _("Confirm the damage estimate below."))
+            return redirect("reports:registry_detail", report_id=report_id)
+        if action == "approve":
+            workflow.moderate(request.user.pk, report.pk, "verified", reason or _("Approved after review"))
+            messages.success(request, _("Report approved. It is now public."))
+        else:
+            workflow.moderate(request.user.pk, report.pk, "rejected", reason)
+            messages.success(request, _("Report rejected."))
+    return redirect("reports:moderation")
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
@@ -438,7 +471,8 @@ def moderation_queue(request):
         .prefetch_related("damages__report")
         .order_by("updated_at")
     )
-    waiting = registry_reports().filter(status__in=("submitted", "processing", "pending_manual_review"))
+    waiting = (registry_reports().select_related("user")
+               .filter(status__in=("submitted", "processing", "pending_manual_review")))
     tab = request.GET.get("tab")
     if tab not in ("damages", "repairs"):
         tab = "damages"

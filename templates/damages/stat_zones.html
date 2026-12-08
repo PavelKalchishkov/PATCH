@@ -2,6 +2,10 @@
 {% load i18n %}
 {% block title %}{% trans "Zone statistics" %}{% endblock %}
 {% block content %}
+<nav class="crumbs" aria-label="{% trans 'You are here' %}">
+  <a href="{% url 'damages:map' %}">{% trans "Public map" %}</a>
+  <span aria-current="page">{% trans "Zone statistics" %}</span>
+</nav>
 <section class="card">
   <h1>{% trans "Zone statistics" %}</h1>
   <a href="{% url 'damages:heatmap' %}">{% trans "Heat map" %}</a>

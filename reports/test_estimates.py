@@ -79,7 +79,8 @@ class DemoEstimateTests(TestCase):
         self.assertEqual(self.source.status, "pending_manual_review")
         self.assertEqual(self.source.damagedetection_set.count(), 2)
         self.assertEqual(self.client.post(self.detail, {"status": "verified", "reason": "skip"}).status_code, 400)
-        self.assertFalse(self.client.get(reverse("damages:map_geojson")).json()["features"])
+        waiting = self.client.get(reverse("damages:map_geojson")).json()["features"]
+        self.assertTrue(all(f["properties"]["review"] for f in waiting))
         for code in ("BROKEN_CURB", "POTHOLE"):
             finding = self.source.damagedetection_set.get(catalog__damage_code=code)
             url = reverse("reports:confirm_estimate", args=[self.source.pk, finding.pk])
@@ -110,4 +111,5 @@ class DemoEstimateTests(TestCase):
         self.source.refresh_from_db()
         self.assertEqual(self.source.status, "submitted")
         self.assertFalse(self.source.damagedetection_set.exists())
-        self.assertFalse(self.client.get(reverse("damages:map_geojson")).json()["features"])
+        self.assertTrue(all(f["properties"]["review"]
+                            for f in self.client.get(reverse("damages:map_geojson")).json()["features"]))

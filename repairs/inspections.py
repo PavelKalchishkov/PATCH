@@ -51,7 +51,7 @@ def review(request, task_id, attempt_id, verdict=False):
             if (not attempt.item.active or attempt.is_positive_evaluation is not None
                     or attempt.inspection_accepted is not (True if verdict else None)):
                 return error_page(request, None, _("The assignment changed. Reopen it before submitting."),
-                                  task.task_number, status=409)
+                                  task.name, status=409)
             cls = VerdictForm if verdict else VisitForm
             form = cls(request.POST if posting else None, request.FILES if posting else None)
             if form.is_valid():

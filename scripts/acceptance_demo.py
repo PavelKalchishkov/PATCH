@@ -70,7 +70,8 @@ def demonstrate():
     post(inspector, "repairs:assign", data={"contract": Contract.objects.get(contract_number="PATCH-DEMO-ROAD").pk,
          "reports": [r.pk for r in reports], "deadline": (timezone.localtime()+timedelta(days=7)).strftime("%Y-%m-%dT%H:%M")})
     task = RepairTask.objects.get()
-    post(worker, "repairs:assignment", [task.pk], {"action": "accepted", "team": "A", "version": task.updated_at.isoformat()})
+    post(worker, "repairs:start", [task.pk], {"finish_from": timezone.localdate() + timedelta(days=1),
+                                             "finish_to": timezone.localdate() + timedelta(days=2)})
 
     def repair(item, approve):
         args = [task.pk, item.pk]

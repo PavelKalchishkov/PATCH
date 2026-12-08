@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n app_text %}
 {% block title %}{{ task.title }}{% endblock %}
 {% block content %}
 <section class="split">
@@ -59,7 +59,7 @@
         {% if task.status == "rejected" %}
           <div class="notice bad">
             <strong>{% trans "An inspector sent this repair back." %}</strong>
-            {% with reason=task.send_back_reason %}{% if reason %}<p class="send-back-reason">{% blocktrans %}Reason: {{ reason }}{% endblocktrans %}</p>{% endif %}{% endwith %}
+            {% with reason=task.send_back_reason|app_text %}{% if reason %}<p class="send-back-reason">{% blocktrans %}Reason: {{ reason }}{% endblocktrans %}</p>{% endif %}{% endwith %}
             <span>{% trans "Fix it, then add a new photo and mark it finished again." %}</span>
           </div>
         {% else %}
