@@ -2,9 +2,13 @@
 {% load i18n %}
 {% block title %}{% trans "Public reports" %}{% endblock %}
 {% block content %}
-<section class="card">
-  <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a> /
+<nav class="crumbs" aria-label="{% trans 'You are here' %}">
+  <a href="{% url 'damages:map' %}">{% trans "Public map" %}</a>
+  <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
   <a href="{% url 'damages:stat_zone' zone.pk %}">{{ zone.name_bg }}</a>
+  <span aria-current="page">{% if street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</span>
+</nav>
+<section class="card">
   <h1>{% if street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</h1>
   <table class="table">
     <thead><tr><th>{% trans "Damages" %}</th><th>{% trans "Status" %}</th><th>{% trans "Priority" %}</th><th>{% trans "Submitted" %}</th></tr></thead>

@@ -1,0 +1,17 @@
+{% load i18n %}
+<p class="task-meta">
+  {% if task.finish_to %}{% trans "Expected to finish" %} <strong>{{ task.finish_from|date:"d.m.Y" }} – {{ task.finish_to|date:"d.m.Y" }}</strong>
+  {% else %}{% trans "Deadline" %} <strong>{{ task.deadline|date:"d.m.Y" }}</strong>{% endif %}
+</p>
+{% if task.requested_to and task.stage != "closed" %}
+  <div class="date-request">
+    <p><strong>{% trans "New dates waiting for the admin" %}:</strong> {{ task.requested_from|date:"d.m.Y" }} – {{ task.requested_to|date:"d.m.Y" }}</p>
+    <p>{{ task.request_reason }}</p>
+    {% if user.role == "admin" %}
+      <form method="post" action="{% url 'repairs:decide_dates' task.pk %}" class="task-actions">{% csrf_token %}
+        <button class="btn decide-approve" type="submit" name="decision" value="approve">{% trans "Approve" %}</button>
+        <button class="btn decide-reject" type="submit" name="decision" value="reject">{% trans "Reject" %}</button>
+      </form>
+    {% endif %}
+  </div>
+{% endif %}

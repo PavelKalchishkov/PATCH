@@ -3,7 +3,7 @@
 {% block title %}{% trans "Measured asphalt repair" %}{% endblock %}
 {% block content %}
 <section class="card">
-  <a href="{% url 'reports:registry_detail' report.pk %}">{{ report.catalog.name }} · {{ report.zone.name_bg }}</a>
+  <a href="{% url 'reports:registry_detail' report.pk %}">{{ report.catalog.name }} · {{ report.zone_label }}</a>
   <h2>{% trans "Measured asphalt repair" %}</h2>
   {% if custom is not None %}
     <p class="notice">{% blocktrans %}A custom catalog price is set: {{ custom }} € per m². It replaces the price-list calculation.{% endblocktrans %}</p>

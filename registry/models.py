@@ -139,10 +139,15 @@ class DamageCatalog(models.Model):
 
 REPORT_STATUS_LABELS = {
     "submitted": _("Submitted"), "processing": _("Processing"), "pending_manual_review": _("Pending manual review"),
-    "verified": _("Verified"), "merged_duplicate": _("Duplicate"), "assigned_to_task": _("Assigned"),
+    "verified": _("Verified"), "merged_duplicate": _("Duplicate"), "assigned_to_task": _("Reserved"),
     "repaired_by_contractor": _("Repaired by contractor"), "awaiting_inspection": _("Awaiting inspection"),
     "repaired": _("Repaired"), "rejected": _("Rejected"),
 }
+
+
+def public_status(status):
+    """What visitors see for a verified report: (badge style, label). Staff pages show the exact step."""
+    return ("repaired", _("Repaired")) if status == "repaired" else ("unrepaired", _("Not repaired"))
 
 
 PRIORITY_LABELS = {"low": _("Low"), "medium": _("Medium"), "high": _("High"), "critical": _("Critical")}
@@ -151,7 +156,8 @@ PRIORITY_LABELS = {"low": _("Low"), "medium": _("Medium"), "high": _("High"), "c
 class RoadReport(UUIDRecord):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
     catalog = models.ForeignKey("DamageCatalog", on_delete=models.PROTECT)
-    zone = models.ForeignKey("Zone", on_delete=models.PROTECT)
+    # Empty when the photo was taken outside every registered zone.
+    zone = models.ForeignKey("Zone", on_delete=models.PROTECT, null=True, blank=True)
     street = models.ForeignKey("Street", on_delete=models.PROTECT, null=True, blank=True)
     geom = models.PointField(srid=4326)
     street_number_landmark = models.CharField(max_length=100, blank=True, null=True)
@@ -173,6 +179,14 @@ class RoadReport(UUIDRecord):
     @property
     def status_label(self):
         return REPORT_STATUS_LABELS[self.status]
+
+    @property
+    def zone_label(self):
+        return self.zone.name_bg if self.zone_id else _("Outside registered zones")
+
+    @property
+    def public_status(self):
+        return public_status(self.status)
 
     @property
     def awaiting_review(self):
@@ -297,6 +311,39 @@ class RepairTask(UUIDRecord):
     def status_label(self):
         return self.STATUS_LABELS[self.status]
 
+    STAGE_LABELS = {
+        "reserved": _("Reserved"), "progress": _("In progress"), "check": _("Waiting for check"),
+        "done": _("Finished"), "closed": _("Cancelled"),
+    }
+
+    @property
+    def stage(self):
+        """The few steps people care about, whatever the exact database status."""
+        if self.status in {"declined", "cancelled"}:
+            return "closed"
+        if self.status in {"approved", "inspection_accepted"}:
+            return "done"
+        if self.status == "completed_pending_inspection":
+            return "check"
+        if self.started_at or self.status in {"rework_required", "inspection_declined"}:
+            return "progress"
+        return "reserved"
+
+    @property
+    def stage_label(self):
+        return self.STATUS_LABELS[self.status] if self.status == "rework_required" else self.STAGE_LABELS[self.stage]
+
+    @property
+    def name(self):
+        """Place, problem and a running number, such as "Zone 4 · Pothole #12"."""
+        items = sorted(self.repairtaskitem_set.all(), key=lambda item: (item.added_at, str(item.pk)))
+        if not items:
+            return f"#{self.serial}"
+        report = items[0].report
+        street = f"{report.street.street_type} {report.street.name_bg}, " if report.street else ""
+        more = f" +{len(items) - 1}" if len(items) > 1 else ""
+        return f"{street}{report.zone_label} · {report.catalog.name}{more} #{self.serial}"
+
     task_number = models.CharField(max_length=50, unique=True)
     contract = models.ForeignKey("Contract", on_delete=models.PROTECT)
     assigned_by_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
@@ -312,6 +359,15 @@ class RepairTask(UUIDRecord):
     completed_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(db_default=Now())
     updated_at = models.DateTimeField(db_default=Now())
+    serial = models.IntegerField(db_default=0, editable=False)  # filled by the database
+    started_at = models.DateTimeField(null=True, blank=True)
+    # The contractor expects to finish between these two days.
+    finish_from = models.DateField(null=True, blank=True)
+    finish_to = models.DateField(null=True, blank=True)
+    # New days the contractor has asked for and the admin has not decided on yet.
+    requested_from = models.DateField(null=True, blank=True)
+    requested_to = models.DateField(null=True, blank=True)
+    request_reason = models.TextField(null=True, blank=True)
 
     class Meta:
         db_table = "repair_tasks"

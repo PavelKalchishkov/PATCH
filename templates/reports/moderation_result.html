@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n app_text %}
 {% block title %}{% if verified %}{% trans "Report verified" %}{% else %}{% trans "Report rejected" %}{% endif %}{% endblock %}
 {% block content %}
 <section class="card result-card {% if verified %}is-good{% else %}is-bad{% endif %}">
@@ -33,7 +33,7 @@
       <div><dt>{% trans "Damages" %}</dt><dd>{% for det in report.detections.all %}{{ det.catalog.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd></div>
     {% endif %}
     {% if last_change %}
-      <div><dt>{% if verified %}{% trans "Note" %}{% else %}{% trans "Reason" %}{% endif %}</dt><dd>{{ last_change.change_reason|default:"—" }}</dd></div>
+      <div><dt>{% if verified %}{% trans "Note" %}{% else %}{% trans "Reason" %}{% endif %}</dt><dd>{{ last_change.change_reason|app_text|default:"—" }}</dd></div>
       <div><dt>{% trans "By" %}</dt><dd>{{ last_change.changed_by.full_name|default:"—" }} · {{ last_change.created_at|date:"d.m.Y H:i" }}</dd></div>
     {% endif %}
   </dl>

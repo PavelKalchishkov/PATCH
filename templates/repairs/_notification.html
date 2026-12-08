@@ -1,0 +1,12 @@
+<span class="mail-from">{{ notice.sender_user.full_name|default:"PATCH" }}</span>
+<span class="mail-text">
+  <span class="mail-subject">{{ notice.subject }}</span>
+  <span class="mail-preview">
+    {{ notice.description }}
+    {% with report=notice.related_report %}
+      {% if report %}· {{ report.catalog.name }} · {% if report.street %}{{ report.street.street_type }} {{ report.street.name_bg }}, {% endif %}{{ report.zone_label }}{% endif %}
+    {% endwith %}
+    {% if notice.related_task %}· {{ notice.related_task.name }}{% endif %}
+  </span>
+</span>
+<time class="mail-time">{% if notice.created_at.date == today %}{{ notice.created_at|date:"H:i" }}{% else %}{{ notice.created_at|date:"d.m.Y" }}{% endif %}</time>

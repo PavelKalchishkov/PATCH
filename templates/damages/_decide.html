@@ -1,0 +1,9 @@
+{% load i18n %}
+<form method="post" action="{% url 'reports:decide' report.pk %}" class="decide">{% csrf_token %}
+  <label for="decide-reason">{% trans "Reason (required to reject)" %}</label>
+  <textarea class="input" id="decide-reason" name="reason" rows="2" maxlength="2000"></textarea>
+  <div class="decide-buttons">
+    <button class="btn decide-approve" type="submit" name="action" value="approve">✓ {% trans "Approve" %}</button>
+    <button class="btn decide-reject" type="submit" name="action" value="reject">✕ {% trans "Reject" %}</button>
+  </div>
+</form>

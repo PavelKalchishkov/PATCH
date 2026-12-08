@@ -107,7 +107,8 @@ class ReportSubmitForm(CameraCaptureMixin, forms.Form):
             covering = dict(Zone.objects.filter(boundary_geom__covers=point).values_list("pk", "is_closed"))
             zones = [pk for pk, closed in covering.items() if not closed]
             if not covering:
-                self.add_error("zone", _("The location is outside the registered zones."))
+                # Outside every zone: accepted, without a zone or street. The page warns first.
+                data["zone"] = data["street"] = None
             elif not zones:
                 self.add_error("zone", _("This zone is closed for new reports."))
             elif data.get("zone") is not None and data["zone"] not in zones:

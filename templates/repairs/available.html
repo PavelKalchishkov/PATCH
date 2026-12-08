@@ -4,27 +4,24 @@
 {% block content %}
 <section class="card">
   <h2>{% trans "Available work" %}</h2>
-  <p class="muted">{% trans "Reports that inspectors have verified and nobody has reserved yet, most urgent first. Each report is one repair, including every damage found in it. Click a row to see the report, or reserve it straight away." %}</p>
-  <table class="table">
-    <thead><tr><th>{% trans "Street" %}</th><th>{% trans "Damages" %}</th><th>{% trans "Severity" %}</th><th>{% trans "Priority" %}</th><th>{% trans "Est. cost" %}</th><th></th></tr></thead>
-    <tbody>
-      {% for report in reports %}
-      <tr class="click-row">
-        <td><a class="row-cover" href="{% url 'reports:detail' report.id %}">{{ report.street_name|default:report.zone|default:"—" }}</a></td>
-        <td>{{ report.damage_names }}</td>
-        <td>{% with top=report.top_severity %}{% if top %}<span class="badge {{ top.severity }}">{{ top.get_severity_display }}</span>{% endif %}{% endwith %}</td>
-        <td>{{ report.priority|default:"—" }}</td>
-        <td>{% if report.estimated_cost is not None %}€ {{ report.estimated_cost }}{% else %}—{% endif %}</td>
-        <td class="row-actions">
-          <form method="post" action="{% url 'repairs:reserve' report.id %}">{% csrf_token %}
-            <button class="btn btn-sm" type="submit">{% trans "Reserve" %}</button>
-          </form>
-        </td>
-      </tr>
-      {% empty %}
-      <tr><td colspan="6" class="muted">{% trans "Nothing to pick up right now. New damage shows up here once an inspector verifies it." %}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  <p class="muted">{% trans "Verified damage nobody is repairing yet, most urgent first." %}</p>
+  <ul class="review-list">{% for report in open_reports %}
+    <li class="review-card">
+      <a href="{% url 'damages:public_report' report.pk %}"><img class="review-thumb" src="{% url 'damages:public_photo' report.pk %}" alt="{% trans 'Photo of the damage' %}" loading="lazy"></a>
+      <span class="review-body">
+        <strong><a href="{% url 'damages:public_report' report.pk %}">{{ report.catalog.name }}</a></strong>
+        <span class="muted">{% if report.street %}{{ report.street.street_type }} {{ report.street.name_bg }}, {% endif %}{{ report.zone_label }}</span>
+        {% if report.citizen_description %}<span class="review-text">{{ report.citizen_description|truncatechars:90 }}</span>{% endif %}
+        <span class="muted small">{{ report.created_at|date:"d.m.Y H:i" }}</span>
+      </span>
+      <span class="review-side">
+        <span class="badge {{ report.official_priority }}">{% for code, label in priorities.items %}{% if code == report.official_priority %}{{ label }}{% endif %}{% endfor %}</span>
+        <a class="btn btn-sm" href="{% url 'repairs:reserve_report' report.pk %}">{% trans "Reserve" %}</a>
+      </span>
+    </li>
+  {% endfor %}</ul>
+  {% if not open_reports %}
+    <p class="muted">{% trans "Nothing to pick up right now. New damage shows up here once an inspector verifies it." %}</p>
+  {% endif %}
 </section>
 {% endblock %}

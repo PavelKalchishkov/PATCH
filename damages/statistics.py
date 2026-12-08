@@ -5,7 +5,7 @@ from django.shortcuts import get_object_or_404, render
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_safe
 
-from registry.models import Zone, PRIORITY_LABELS, REPORT_STATUS_LABELS, Street, damage_name
+from registry.models import Zone, PRIORITY_LABELS, Street, damage_name, public_status
 
 
 CATEGORY_NAMES = {
@@ -86,6 +86,6 @@ def street(request, zone_id, street_id=None):
             WHERE zone_id = %s AND street_id IS NOT DISTINCT FROM %s
             ORDER BY created_at DESC, id
         """, [area.pk, street_id])
-        reports = [(pk, damage_name(code, name), REPORT_STATUS_LABELS[status], PRIORITY_LABELS[priority], created)
+        reports = [(pk, damage_name(code, name), public_status(status)[1], PRIORITY_LABELS[priority], created)
                    for pk, code, name, status, priority, created in cursor]
     return render(request, "damages/stat_street.html", {"zone": area, "street": road, "reports": reports})
