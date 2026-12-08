@@ -8,6 +8,7 @@ from django.db.models.functions import Now
 from django.contrib.postgres.functions import RandomUUID
 from django.db.models import F, Q
 
+from registry.catalog import BASE_PRICES, DAMAGE_NAMES, DEFAULT_METHOD_BG, REPAIR_METHODS
 from .fields import EnumField
 
 
@@ -87,20 +88,7 @@ class ContractCategory(models.Model):
 
 
 # Shown instead of the stored Bulgarian name and unit, so they follow the site language.
-DAMAGE_NAMES = {
-    "POTHOLE": _("Pothole"), "CRACK": _("Crack"), "BROKEN_CURB": _("Broken curb"),
-    "STREETLIGHT_OUT": _("Streetlight out"), "TRAFFIC_LIGHT_FAULT": _("Faulty traffic light"),
-    "FALLEN_TREE": _("Fallen tree"), "BUS_STOP": _("Damaged bus stop"),
-}
 UNIT_LABELS = {"м²": _("m²"), "м": _("m"), "бр.": _("pcs")}
-
-# EUR per unit excluding VAT: middle prices from docs/reference/Ceni_Remont_Patishta_BG_2026.xlsx,
-# sheet "Ценоразпис". Damage types missing here have no matching item in that list.
-BASE_PRICES = {
-    "POTHOLE": Decimal("36.50"),      # item 16, hand-laid local patch, labour and material
-    "CRACK": Decimal("14.55"),        # item 15, crack repair, labour and material
-    "BROKEN_CURB": Decimal("23.03"),  # items 23 (curb, material) and 25 (laying)
-}
 
 
 def damage_name(code, fallback):
@@ -127,6 +115,14 @@ class DamageCatalog(models.Model):
     @property
     def unit(self):
         return UNIT_LABELS.get(self.unit_of_measure, self.unit_of_measure)
+
+    @property
+    def repair_method(self):
+        if not self.default_repair_method:
+            return ""
+        if self.default_repair_method == DEFAULT_METHOD_BG.get(self.damage_code) and self.damage_code in REPAIR_METHODS:
+            return str(REPAIR_METHODS[self.damage_code])
+        return self.default_repair_method
 
     def __str__(self):
         return self.name

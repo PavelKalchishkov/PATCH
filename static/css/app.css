@@ -966,7 +966,10 @@ label.choice input { margin-top: 4px; accent-color: var(--accent); }
 /* A fixed box, two lines tall, so a longer message never resizes the table. */
 .price-note { display: block; margin-top: 4px; width: 230px; max-width: 100%; min-height: 2.8em; line-height: 1.4; color: var(--ink-faint); }
 .price-note.is-unsaved { color: var(--accent); }
+.price-meta { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-faint); white-space: nowrap; }
 .base-price.is-replaced { color: var(--ink-faint); text-decoration: line-through; }
+.table-scroll { overflow-x: auto; }
+.price-book-table th, .price-book-table td { padding: 10px 10px; font-size: 13px; }
 
 /* Closing and deleting zones */
 .zone-panel label.zone-toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }

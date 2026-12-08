@@ -20,7 +20,10 @@
       <tr>
         <td>{{ item.name }}</td>
         <td>{{ item.unit }}</td>
-        <td data-label="{{ base_label }}"><span class="base-price{% if item.custom_price is not None %} is-replaced{% endif %}">{% if item.base_price_per_unit is not None %}€ {{ item.base_price_per_unit }}{% else %}—{% endif %}</span></td>
+        <td data-label="{{ base_label }}">
+          <span class="base-price{% if item.custom_price is not None %} is-replaced{% endif %}">{% if item.base_price_per_unit is not None %}€ {{ item.base_price_per_unit }}{% else %}—{% endif %}</span>
+          {% if item.price_info %}<small class="price-meta">{{ item.price_info.label }} · € {{ item.price_info.low }}–{{ item.price_info.high }}</small>{% endif %}
+        </td>
         <td data-label="{{ custom_label }}">
           {% if user.is_admin_role %}
             € <input class="input price-input" type="number" name="custom-{{ item.pk }}" value="{{ item.custom_price|default_if_none:''|unlocalize }}" min="0" max="99999999.99" step="0.01" aria-label="{{ custom_label }} · {{ item.name }}" data-has-base="{{ item.base_price_per_unit|yesno:'1,1,' }}">
@@ -28,12 +31,60 @@
           {% elif item.custom_price is not None %}€ {{ item.custom_price }}
           {% else %}—{% endif %}
         </td>
-        <td>{{ item.default_repair_method|default:"—" }}</td>
+        <td>{{ item.repair_method|default:"—" }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
   {% if user.is_admin_role %}</form>{% endif %}
+</section>
+
+<section class="card">
+  <h2>{% trans "Reference price list" %}</h2>
+  {% if book and entries %}
+    <p class="muted">
+      {{ book.filename }} · {{ book.imported_at|date:"d.m.Y H:i" }} · <code>{{ book.sha256|slice:":12" }}</code> · {{ book.currency }} ({% trans "excluding VAT" %})
+    </p>
+    {% trans "Category" as cat_label %}{% trans "Item" as item_label %}{% trans "Unit" as unit_label %}
+    {% trans "Min" as min_label %}{% trans "Middle" as mid_label %}{% trans "Max" as max_label %}
+    {% trans "Incl. 20% VAT" as vat_label %}{% trans "Source" as src_label %}{% trans "Note" as note_label %}
+    <div class="table-scroll">
+      <table class="table price-book-table">
+        <thead>
+          <tr>
+            <th>№</th>
+            <th>{{ cat_label }}</th>
+            <th>{{ item_label }}</th>
+            <th>{{ unit_label }}</th>
+            <th>{{ min_label }}</th>
+            <th>{{ mid_label }}</th>
+            <th>{{ max_label }}</th>
+            <th>{{ vat_label }}</th>
+            <th>{{ src_label }}</th>
+            <th>{{ note_label }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for entry in entries %}
+          <tr>
+            <td>{{ entry.number }}</td>
+            <td data-label="{{ cat_label }}">{{ entry.category }}</td>
+            <td data-label="{{ item_label }}">{{ entry.name }}</td>
+            <td data-label="{{ unit_label }}">{{ entry.unit }}</td>
+            <td data-label="{{ min_label }}">€ {{ entry.low }}</td>
+            <td data-label="{{ mid_label }}"><strong>€ {{ entry.rate }}</strong></td>
+            <td data-label="{{ max_label }}">€ {{ entry.high }}</td>
+            <td data-label="{{ vat_label }}">€ {{ entry.rate_with_vat }}</td>
+            <td data-label="{{ src_label }}">{{ entry.source }}</td>
+            <td data-label="{{ note_label }}">{{ entry.note|default:"—" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="muted">{% trans "Import a price book before calculating." %}</p>
+  {% endif %}
 </section>
 {% endblock %}
 {% block extra_js %}

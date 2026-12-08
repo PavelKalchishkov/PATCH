@@ -71,6 +71,31 @@ class DemoEstimateTests(TestCase):
                          (Decimal("0.600"), Decimal("88"), Decimal("52.80"), book.pk))
         self.assertEqual(finding.estimated_repair_cost, Decimal("127.30"))
 
+    def test_import_prices_syncs_catalog_base_prices_without_overwriting_custom(self):
+        pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
+        marking = DamageCatalog.objects.get(damage_code="ROAD_MARKING")
+        DamageCatalog.objects.filter(pk=pothole.pk).update(custom_price=Decimal("41.00"))
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "updated_catalog.xlsx"
+            workbook = load_workbook(DEFAULT_FILE)
+            # Item 16 (row 20): middle price F20 (currently 36.50); Item 28 (row 32): middle price F32 (currently 19.50).
+            workbook["Ценоразпис"]["F20"] = 42.25
+            workbook["Ценоразпис"]["F32"] = 24.80
+            workbook.save(path)
+            workbook.close()
+            call_command("import_prices", str(path))
+        pothole.refresh_from_db()
+        marking.refresh_from_db()
+        self.assertEqual(pothole.base_price_per_unit, Decimal("42.25"))
+        self.assertEqual(pothole.custom_price, Decimal("41.00"))
+        self.assertEqual(marking.base_price_per_unit, Decimal("24.80"))
+        self.client.force_login(self.official)
+        response = self.client.get(reverse("damages:catalog"))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.context["entries"]), 34)
+        self.assertContains(response, "№28")
+        self.assertContains(response, "24,80")
+
     def test_two_confirmations_share_photo_and_count_each_estimate_once(self):
         self.assertEqual(self.client.get(self.demo).status_code, 405)
         self.client.post(self.demo)

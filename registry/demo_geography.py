@@ -1,18 +1,11 @@
 """Synthetic adjacent zones near Ruse for the local demo."""
 from django.contrib.gis.geos import LineString, MultiLineString, MultiPolygon, Point, Polygon
 
-from registry.models import BASE_PRICES, Zone, DamageCatalog, Street
+from registry.catalog import CATALOG_ITEMS, sync_catalog
+from registry.models import Zone, Street
 
 
-CATALOG = [
-    ("POTHOLE", "road_surface", "Дупка", "м²", True),
-    ("CRACK", "road_surface", "Пукнатина", "м²", True),
-    ("BROKEN_CURB", "sidewalk_curb", "Счупен бордюр", "м", False),
-    ("STREETLIGHT_OUT", "street_lighting", "Неработеща лампа", "бр.", False),
-    ("TRAFFIC_LIGHT_FAULT", "traffic_signaling", "Повреден светофар", "бр.", False),
-    ("FALLEN_TREE", "trees_greenery", "Паднало дърво", "бр.", False),
-    ("BUS_STOP", "public_facilities", "Повредена спирка", "бр.", False),
-]
+CATALOG = [row[:5] for row in CATALOG_ITEMS]
 
 
 def seed_geography():
@@ -28,8 +21,4 @@ def seed_geography():
         Street.objects.get_or_create(zone=zone, name_bg="Демонстрационна", street_type="ул.", defaults={
             "line_geom": MultiLineString(LineString((west, 43.84), (east, 43.84)), srid=4326),
         })
-    for code, category, name, unit, area in CATALOG:
-        DamageCatalog.objects.get_or_create(damage_code=code, defaults={
-            "category": category, "name_bg": name, "unit_of_measure": unit,
-            "requires_area_calc": area, "base_price_per_unit": BASE_PRICES.get(code),
-        })
+    sync_catalog()

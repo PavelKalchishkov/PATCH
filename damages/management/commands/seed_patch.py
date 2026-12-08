@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
+from registry.catalog import sync_catalog
 from registry.models import Contract, ContractCategory, Contractor
 
 from accounts.models import ContractorProfile, ContractorTeam, User, UserRole
@@ -56,6 +57,7 @@ class Command(BaseCommand):
                     "description": name,
                 },
             )
+        sync_catalog()
         if options["catalog_only"]:
             self.stdout.write(self.style.SUCCESS(f"Damage catalog loaded ({len(CATALOG)} types)."))
             return

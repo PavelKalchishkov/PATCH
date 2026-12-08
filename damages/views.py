@@ -1,13 +1,16 @@
+from decimal import Decimal, ROUND_HALF_UP
+
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
 from django.db.models import Q, Sum
 from django.db.models.expressions import RawSQL
+from registry.catalog import price_list_details
 from registry.management.commands.import_prices import DEFAULT_FILE as PRICE_LIST
 from registry import workflow
 from registry.estimates import REVIEWERS
-from registry.models import DamageCatalog, PRIORITY_LABELS, damage_name, public_status
+from registry.models import DamageCatalog, PRIORITY_LABELS, PriceBook, damage_name, public_status
 from registry.models import DamageDetection as RegistryDetection
 from registry.models import RoadReport as RegistryReport
 from django.http import FileResponse, JsonResponse
@@ -141,12 +144,21 @@ def price_source(request):
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def catalog_list(request):
-    items = DamageCatalog.objects.order_by("category", "name_bg")
+    items = list(DamageCatalog.objects.order_by("category", "name_bg"))
     if request.method == "POST":
         if not request.user.is_admin_role:
             raise PermissionDenied
         return _save_prices(request, items)
-    return render(request, "damages/catalog.html", {"items": items})
+    book = PriceBook.objects.order_by("-pk").first()
+    details = price_list_details(book)
+    for item in items:
+        item.price_info = details.get(item.damage_code)
+    entries = []
+    if book is not None:
+        entries = list(book.priceentry_set.order_by("number"))
+        for entry in entries:
+            entry.rate_with_vat = (entry.rate * Decimal("1.20")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return render(request, "damages/catalog.html", {"items": items, "book": book, "entries": entries})
 
 
 def _save_prices(request, items):

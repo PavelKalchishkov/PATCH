@@ -127,10 +127,20 @@ class RepairWorkflowTests(TestCase):
         self.assertContains(self.client.get(reverse("reports:registry_detail", args=[report.pk])), "40,00")
 
     def test_damage_names_follow_the_site_language(self):
+        self.assertEqual(DamageCatalog.objects.count(), 14)
+        self.assertFalse(DamageCatalog.objects.filter(default_repair_method__isnull=True).exists())
+        self.assertFalse(DamageCatalog.objects.filter(default_repair_method="").exists())
         self.client.force_login(self.official)
-        for language, name in (("en", "Pothole"), ("bg", "Дупка")):
+        for language, name, method in (
+            ("en", "Pothole", "Milling/cleaning, tack coat, hand-laid dense asphalt concrete and compaction"),
+            ("bg", "Дупка", "Фрезоване/почистване, битумен разлив, ръчно полагане на плътен асфалтобетон и уплътняване"),
+            ("en", "Faded road marking", "Surface cleaning and horizontal road marking paint application"),
+            ("bg", "Изтрита пътна маркировка", "Почистване на основата и полагане на хоризонтална пътна маркировка с боя"),
+        ):
             self.client.cookies["django_language"] = language
-            self.assertContains(self.client.get(reverse("damages:catalog")), f"<td>{name}</td>", html=True)
+            page = self.client.get(reverse("damages:catalog"))
+            self.assertContains(page, f"<td>{name}</td>", html=True)
+            self.assertContains(page, method)
         self.client.cookies["django_language"] = "en"
         response = self.client.get(reverse("damages:price_source"))
         self.assertIn("attachment", response["Content-Disposition"])

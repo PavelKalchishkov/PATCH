@@ -3790,3 +3790,117 @@ msgstr "Неуспешна"
 #~ msgid "Point"
 #~ msgstr "Точка"
 
+#: registry/catalog.py
+msgid "Faded road marking"
+msgstr "Изтрита пътна маркировка"
+
+#: registry/catalog.py
+msgid "Damaged guardrail"
+msgstr "Повредена мантинела"
+
+#: registry/catalog.py
+msgid "Damaged road manhole cover"
+msgstr "Повреден капак на шахта (платно)"
+
+#: registry/catalog.py
+msgid "Damaged sidewalk tiles"
+msgstr "Повредени тротоарни плочки"
+
+#: registry/catalog.py
+msgid "Damaged paving blocks"
+msgstr "Повредени уни павета"
+
+#: registry/catalog.py
+msgid "Damaged sidewalk manhole cover"
+msgstr "Повреден капак на шахта (тротоар)"
+
+#: registry/catalog.py
+msgid "Damaged or missing road sign"
+msgstr "Повреден или липсващ пътен знак"
+
+#: registry/catalog.py
+msgid "Milling/cleaning, tack coat, hand-laid dense asphalt concrete and compaction"
+msgstr "Фрезоване/почистване, битумен разлив, ръчно полагане на плътен асфалтобетон и уплътняване"
+
+#: registry/catalog.py
+msgid "Cleaning and sealing with bitumen emulsion / small patches"
+msgstr "Почистване и саниране с битумна емулсия / малки кърпежи"
+
+#: registry/catalog.py
+msgid "Surface cleaning and horizontal road marking paint application"
+msgstr "Почистване на основата и полагане на хоризонтална пътна маркировка с боя"
+
+#: registry/catalog.py
+msgid "Removal of deformed section and installation of class H2 W4 steel guardrail"
+msgstr "Демонтаж на деформирания елемент и монтаж на стоманена мантинела клас H2 W4"
+
+#: registry/catalog.py
+msgid "Replacement with Ø600 class D400 cast-iron cover and leveling with pavement"
+msgstr "Подмяна с чугунен капак Ø600, клас D400 и нивелиране с настилката"
+
+#: registry/catalog.py
+msgid "Removal of damaged section, supply and laying of 15/25 concrete curb"
+msgstr "Демонтаж на разрушен участък, доставка и полагане на бетонов бордюр 15/25"
+
+#: registry/catalog.py
+msgid "Removal of damaged tiles, bedding leveling and relaying"
+msgstr "Демонтаж на компрометирани плочки, изравняване на подложката и пренареждане"
+
+#: registry/catalog.py
+msgid "Sand bed leveling, replacement/relaying of interlocking pavers and jointing"
+msgstr "Подравняване на пясъчна основа, подмяна/пренареждане на уни павета и фугиране"
+
+#: registry/catalog.py
+msgid "Replacement with Ø600 class B125 / C250 cast-iron cover"
+msgstr "Подмяна с чугунен капак Ø600, клас B125 / C250"
+
+#: registry/catalog.py
+msgid "Removal of damaged sign and installation of new reflective road sign"
+msgstr "Демонтаж на повредения знак и монтаж на нов светлоотразителен пътен знак"
+
+#: registry/catalog.py
+msgid "Controller/wiring diagnostics and replacement of signal head or module"
+msgstr "Диагностика на контролер/кабел и подмяна на светлинна секция или модул"
+
+#: registry/catalog.py
+msgid "Power check and replacement of LED luminaire / driver / fuse"
+msgstr "Проверка на захранване и подмяна на LED осветително тяло / дросел / предпазител"
+
+#: registry/catalog.py
+msgid "Site securing, limbing and trunk cutting, and timber/debris haulage"
+msgstr "Обезопасяване, рязане на клони и ствол, извозване на дървесната маса"
+
+#: registry/catalog.py
+msgid "Removal of broken parts and restoration of shelter roof/glazing and bench"
+msgstr "Демонтаж на счупени елементи, възстановяване на навес/стъкло и пейка"
+
+#: templates/damages/catalog.html
+msgid "Reference price list"
+msgstr "Детайлен ценоразпис"
+
+#: templates/damages/catalog.html
+msgid "Category"
+msgstr "Категория"
+
+#: templates/damages/catalog.html
+msgid "Min"
+msgstr "Мин."
+
+#: templates/damages/catalog.html
+msgid "Middle"
+msgstr "Средна"
+
+#: templates/damages/catalog.html
+msgid "Max"
+msgstr "Макс."
+
+#: templates/damages/catalog.html
+msgid "Incl. 20% VAT"
+msgstr "С 20% ДДС"
+
+#: templates/damages/catalog.html
+msgid "Source"
+msgstr "Източник"
+
+
+
