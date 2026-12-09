@@ -1,6 +1,7 @@
 import logging
 
 from botocore.exceptions import BotoCoreError, ClientError
+from django.conf import settings
 from django.contrib import messages
 from django.db import transaction
 from django.db.models import Q
@@ -23,7 +24,7 @@ from reports.forms import ConfirmationForm, DuplicateConfirmationForm, RegistryR
 from registry import estimates, photos, workflow
 from registry.geography import nearby_streets
 from registry.models import DamageDetection as RegistryDetection
-from registry.models import CityDistrict, RoadReport as RegistryReport
+from registry.models import Zone, RoadReport as RegistryReport
 from reports.models import ReportConfirmation, ReportStatus, ReportVote, RoadReport, VoteKind
 from repairs.models import PhotoKind, RepairTask, TaskStatus
 from repairs.services import reservable_reports
@@ -33,6 +34,13 @@ logger = logging.getLogger(__name__)
 
 # Reports an inspector still has to verify or reject.
 AWAITING_REVIEW = (ReportStatus.SUBMITTED, ReportStatus.PROCESSING)
+
+
+def _unconfirmed_estimate(report):
+    """An analysis proposed a cost for this damage and nobody has chosen one yet."""
+    findings = report.damagedetection_set
+    return (findings.filter(catalog_id=report.catalog_id, is_selected=False, boqitem__isnull=False).exists()
+            and not findings.filter(is_selected=True).exists())
 
 
 def _reporting_block(user):
@@ -96,7 +104,7 @@ def submit_report(request):
                 return render(request, "reports/submit.html", context, status=403 if block == "banned" else 429)
             url = photos.save(data["original_image"])
             report = workflow.submit(actor.pk, data["catalog"].pk, data["point"], url,
-                                     data["description"], district_id=data["district"], street_id=data["street"], device_metadata={
+                                     data["description"], zone_id=data["zone"], street_id=data["street"], device_metadata={
                                          "source": "camera", "captured_at_ms": data["captured_at"],
                                          "location_accuracy_m": round(data["location_accuracy"], 1),
                                      })
@@ -124,7 +132,7 @@ def nearby_reports(request):
     confirmed = set(ReportConfirmation.objects.filter(user=request.user).values_list("report_id", flat=True))
     results = [{
         "id": str(report.id),
-        "title": report.street_name or report.district or _("Road report"),
+        "title": report.street_name or report.zone or _("Road report"),
         "damages": report.damage_names,
         "status": report.status,
         "status_label": report.get_status_display(),
@@ -207,7 +215,7 @@ def vote(request, report_id, kind):
 @login_required
 @require_GET
 def geocode(request):
-    """Return covering districts and their streets within 30 metres of the photo."""
+    """Return covering zones and their streets within 30 metres of the photo."""
     try:
         lat, lng = float(request.GET["lat"]), float(request.GET["lng"])
     except (KeyError, ValueError):
@@ -215,11 +223,11 @@ def geocode(request):
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
         return JsonResponse({"error": "coordinates out of range"}, status=400)
     point = Point(lng, lat, srid=4326)
-    districts = list(CityDistrict.objects.filter(boundary_geom__covers=point)
-                     .order_by("name_bg").values("id", "name_bg"))
-    streets = nearby_streets(point, [d["id"] for d in districts])
-    return JsonResponse({"districts": districts, "streets": list(streets.values(
-        "id", "district_id", "street_type", "name_bg"
+    covering = Zone.objects.filter(boundary_geom__covers=point)
+    zones = list(covering.filter(is_closed=False).order_by("name_bg").values("id", "name_bg"))
+    streets = nearby_streets(point, [d["id"] for d in zones])
+    return JsonResponse({"zones": zones, "closed": not zones and covering.exists(), "streets": list(streets.values(
+        "id", "zone_id", "street_type", "name_bg"
     ))})
 
 
@@ -231,7 +239,7 @@ def my_reports(request):
 
 
 def registry_reports():
-    return RegistryReport.objects.select_related("catalog", "district", "street", "parent_report").order_by("-created_at")
+    return RegistryReport.objects.select_related("catalog", "zone", "street", "parent_report").order_by("-created_at")
 
 
 def private_report(request, report_id):
@@ -256,10 +264,7 @@ def registry_detail(request, report_id, *, verify_only=False):
             if verify_only:
                 data = {"status": "verified", "reason": request.POST.get("reason", "")}
             form = RegistryReviewForm(data, report=report, user=request.user)
-            if (form.is_valid() and form.cleaned_data["status"] == "verified"
-                    and report.damagedetection_set.filter(catalog_id=report.catalog_id, is_selected=False,
-                                                          boqitem__isnull=False).exists()
-                    and not report.damagedetection_set.filter(is_selected=True).exists()):
+            if form.is_valid() and form.cleaned_data["status"] == "verified" and _unconfirmed_estimate(report):
                 form.add_error("status", _("Confirm the damage estimate below."))
             if form.is_valid():
                 data = form.cleaned_data
@@ -285,8 +290,38 @@ def registry_detail(request, report_id, *, verify_only=False):
     return render(request, "reports/registry_detail.html",
                   {"report": report, "form": form, "history": history, "candidates": candidates,
                    "findings": findings, "confirmed_total": confirmed_total, "manual_threshold": estimates.MANUAL_THRESHOLD,
+                   "show_demo_analysis": settings.DEBUG,
                    "can_estimate": can_review and not report.source_report_id and (report.awaiting_review or report.status == "verified")},
                   status=400 if request.method == "POST" else 200)
+
+
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+@require_POST
+def decide_report(request, report_id):
+    """The Approve and Reject buttons on the map and on the report page."""
+    if request.user.role not in estimates.REVIEWERS:
+        return HttpResponseForbidden()
+    action = request.POST.get("action")
+    reason = request.POST.get("reason", "").strip()[:2000]
+    page = redirect("damages:public_report", report_id=report_id)
+    with transaction.atomic():
+        report = get_object_or_404(RegistryReport.objects.select_for_update(), pk=report_id)
+        if action not in ("approve", "reject") or not report.awaiting_review:
+            messages.error(request, _("This report has already been reviewed."))
+            return redirect("reports:moderation")
+        if action == "reject" and not reason:
+            messages.error(request, _("Write why you are rejecting the report."))
+            return page
+        if action == "approve" and _unconfirmed_estimate(report):
+            messages.error(request, _("Confirm the damage estimate below."))
+            return redirect("reports:registry_detail", report_id=report_id)
+        if action == "approve":
+            workflow.moderate(request.user.pk, report.pk, "verified", reason or _("Approved after review"))
+            messages.success(request, _("Report approved. It is now public."))
+        else:
+            workflow.moderate(request.user.pk, report.pk, "rejected", reason)
+            messages.success(request, _("Report rejected."))
+    return redirect("reports:moderation")
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
@@ -420,7 +455,7 @@ def admin_delete_report(request, report_id):
     report = get_object_or_404(RoadReport, pk=report_id)
     if request.method != "POST":
         return redirect("reports:detail", report_id=report.id)
-    title = report.street_name or report.district or _("Road report")
+    title = report.street_name or report.zone or _("Road report")
     delete_report_completely(report)
     messages.success(request, _("The report \"%(title)s\" and everything attached to it were deleted.") % {"title": title})
     next_url = request.POST.get("next", "")
@@ -438,7 +473,8 @@ def moderation_queue(request):
         .prefetch_related("damages__report")
         .order_by("updated_at")
     )
-    waiting = registry_reports().filter(status__in=("submitted", "processing", "pending_manual_review"))
+    waiting = (registry_reports().select_related("user")
+               .filter(status__in=("submitted", "processing", "pending_manual_review")))
     tab = request.GET.get("tab")
     if tab not in ("damages", "repairs"):
         tab = "damages"

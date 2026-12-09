@@ -1,21 +1,41 @@
 {% extends "base.html" %}
 {% load i18n %}
+{% block title %}{% if user.is_contractor %}{% trans "My work" %}{% else %}{% trans "Repair tasks" %}{% endif %}{% endblock %}
 {% block content %}
 <section class="card">
-  <h1>{% trans "Repair tasks" %}</h1>
-  {% if user.is_inspector %}<a class="btn" href="{% url 'repairs:assign' %}">{% trans "Assign repair" %}</a>{% endif %}
-  {% for task in tasks %}
-    <article>
-      <h2><a href="{% url 'repairs:assignment' task.pk %}">{{ task.task_number }}</a></h2>
-      <p>{{ task.status_label }}</p>
-      <p>{{ task.contract.contract_number }} · {{ task.contract.contractor.company_name }}</p>
-      <p>{% trans "Deadline" %} · {{ task.deadline }}</p>
-      {% if task.instructions %}<p>{{ task.instructions }}</p>{% endif %}
-      <ul>{% for item in task.repairtaskitem_set.all %}
-        <li>{{ item.report.catalog.name_bg }} · {{ item.report.district.name_bg }}{% if item.report.street %} · {{ item.report.street.name_bg }}{% endif %} · {{ item.report.pk|stringformat:"s"|slice:":8" }} · {{ item.report.status_label }}</li>
-      {% endfor %}</ul>
-    </article>
-  {% empty %}<p>{% trans "No assigned tasks." %}</p>{% endfor %}
-  <a href="{% url 'repairs:list' %}">{% trans "Prototype repair tasks" %}</a>
+  <div class="inbox-head">
+    <h1>{% if user.is_contractor %}{% trans "My work" %}{% else %}{% trans "Repair tasks" %}{% endif %}</h1>
+    {% if user.is_inspector %}<a class="btn" href="{% url 'repairs:assign' %}">{% trans "Assign repair" %}</a>{% endif %}
+    {% if user.is_contractor %}<a class="btn" href="{% url 'repairs:available' %}">{% trans "Find work" %}</a>{% endif %}
+  </div>
+  <nav class="inbox-tabs">
+    {% for key, label, count in tabs %}
+      <a href="?tab={{ key }}" {% if tab == key %}class="is-active" aria-current="page"{% endif %}>{{ label }} <span class="tab-count">{{ count }}</span></a>
+    {% endfor %}
+  </nav>
+  <ul class="task-list">
+    {% for task in tasks %}
+      <li class="task-card">
+        <div class="task-head">
+          <h2><a href="{% url 'repairs:assignment' task.pk %}">{{ task.name }}</a></h2>
+          <span class="badge stage-{{ task.stage }}">{{ task.stage_label }}</span>
+        </div>
+        {% if not user.is_contractor %}<p class="muted task-meta">{{ task.contract.contractor.company_name }}</p>{% endif %}
+        {% include "repairs/_task_dates.html" %}
+        {% if task.instructions %}<p class="task-note">{{ task.instructions }}</p>{% endif %}
+        <ul class="task-items">{% for item in task.repairtaskitem_set.all %}
+          <li>
+            <img src="{% url 'damages:public_photo' item.report_id %}" alt="" loading="lazy">
+            <span>
+              <strong>{{ item.report.catalog.name }}</strong>
+              <span class="muted small">{% if item.report.street %}{{ item.report.street.street_type }} {{ item.report.street.name_bg }}, {% endif %}{{ item.report.zone_label }}</span>
+            </span>
+          </li>
+        {% endfor %}</ul>
+        {% include "repairs/_task_actions.html" %}
+      </li>
+    {% empty %}<li class="inbox-empty">{% trans "Nothing here." %}</li>{% endfor %}
+  </ul>
+  {% if not user.is_contractor %}<a class="muted small" href="{% url 'repairs:list' %}">{% trans "Prototype repair tasks" %}</a>{% endif %}
 </section>
 {% endblock %}

@@ -1,3 +1,4 @@
+from decimal import Decimal
 import uuid
 
 from django.contrib.gis.db import models
@@ -7,25 +8,28 @@ from django.db.models.functions import Now
 from django.contrib.postgres.functions import RandomUUID
 from django.db.models import F, Q
 
+from registry.catalog import BASE_PRICES, CATEGORY_NAMES, DAMAGE_NAMES, DEFAULT_METHOD_BG, REPAIR_METHODS
 from .fields import EnumField
 
 
-class CityDistrict(models.Model):
+class Zone(models.Model):
     code = models.CharField(max_length=30, unique=True)
     name_bg = models.CharField(max_length=100, unique=True)
     boundary_geom = models.MultiPolygonField(srid=4326)
     center_geom = models.PointField(srid=4326, null=True, blank=True)
+    # A closed zone stays on the map with its reports, but accepts no new ones.
+    is_closed = models.BooleanField(db_default=False, default=False)
     created_at = models.DateTimeField(db_default=Now())
 
     def __str__(self):
         return self.name_bg
 
     class Meta:
-        db_table = "city_districts"
+        db_table = "zones"
 
 
 class Street(models.Model):
-    district = models.ForeignKey(CityDistrict, on_delete=models.PROTECT)
+    zone = models.ForeignKey(Zone, on_delete=models.PROTECT)
     street_type = models.CharField(max_length=20, db_default="ул.")
     name_bg = models.CharField(max_length=150)
     road_class = models.CharField(max_length=50, null=True, blank=True)
@@ -36,8 +40,8 @@ class Street(models.Model):
         db_table = "streets"
         constraints = [
             models.UniqueConstraint(
-                fields=["district", "street_type", "name_bg"],
-                name="street_unique_per_district",
+                fields=["zone", "street_type", "name_bg"],
+                name="street_unique_per_zone",
             )
         ]
 
@@ -58,6 +62,9 @@ class Contractor(UUIDRecord):
     is_active = models.BooleanField(db_default=True)
     created_at = models.DateTimeField(db_default=Now())
 
+    def __str__(self):
+        return self.company_name
+
     class Meta:
         db_table = "contractors"
 
@@ -68,6 +75,9 @@ class Contract(UUIDRecord):
     valid_from = models.DateField()
     valid_until = models.DateField()
     is_active = models.BooleanField(db_default=True)
+
+    def __str__(self):
+        return f"{self.contract_number} · {self.contractor.company_name}"
 
     class Meta:
         db_table = "contracts"
@@ -83,6 +93,14 @@ class ContractCategory(models.Model):
         constraints = [models.UniqueConstraint(fields=["contract", "category"], name="contract_scope_unique")]
 
 
+# Shown instead of the stored Bulgarian name and unit, so they follow the site language.
+UNIT_LABELS = {"м²": _("m²"), "м": _("m"), "бр.": _("pcs")}
+
+
+def damage_name(code, fallback):
+    return str(DAMAGE_NAMES.get(code, fallback))
+
+
 class DamageCatalog(models.Model):
     damage_code = models.CharField(max_length=50, unique=True)
     category = EnumField("issue_category", max_length=32)
@@ -90,24 +108,48 @@ class DamageCatalog(models.Model):
     description = models.TextField(blank=True, null=True)
     requires_area_calc = models.BooleanField(db_default=True)
     unit_of_measure = models.CharField(max_length=20)
-    base_price_per_unit = models.DecimalField(max_digits=10, decimal_places=2)
+    base_price_per_unit = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    # Set by an administrator. New estimates use it instead of any price-list rate.
+    custom_price = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
     default_repair_method = models.CharField(max_length=250, blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
 
+    @property
+    def name(self):
+        return damage_name(self.damage_code, self.name_bg)
+
+    @property
+    def unit(self):
+        return UNIT_LABELS.get(self.unit_of_measure, self.unit_of_measure)
+
+    @property
+    def repair_method(self):
+        if not self.default_repair_method:
+            return ""
+        if self.default_repair_method == DEFAULT_METHOD_BG.get(self.damage_code) and self.damage_code in REPAIR_METHODS:
+            return str(REPAIR_METHODS[self.damage_code])
+        return self.default_repair_method
+
     def __str__(self):
-        return self.name_bg
+        return self.name
 
     class Meta:
         db_table = "damage_catalog"
-        constraints = [models.CheckConstraint(condition=Q(base_price_per_unit__gte=0), name="catalog_rate_nonnegative")]
+        constraints = [models.CheckConstraint(condition=Q(base_price_per_unit__gte=0), name="catalog_rate_nonnegative"),
+                       models.CheckConstraint(condition=Q(custom_price__gte=0), name="catalog_custom_nonnegative")]
 
 
 REPORT_STATUS_LABELS = {
     "submitted": _("Submitted"), "processing": _("Processing"), "pending_manual_review": _("Pending manual review"),
-    "verified": _("Verified"), "merged_duplicate": _("Duplicate"), "assigned_to_task": _("Assigned"),
+    "verified": _("Verified"), "merged_duplicate": _("Duplicate"), "assigned_to_task": _("Reserved"),
     "repaired_by_contractor": _("Repaired by contractor"), "awaiting_inspection": _("Awaiting inspection"),
     "repaired": _("Repaired"), "rejected": _("Rejected"),
 }
+
+
+def public_status(status):
+    """What visitors see for a verified report: (badge style, label). Staff pages show the exact step."""
+    return ("repaired", _("Repaired")) if status == "repaired" else ("unrepaired", _("Not repaired"))
 
 
 PRIORITY_LABELS = {"low": _("Low"), "medium": _("Medium"), "high": _("High"), "critical": _("Critical")}
@@ -116,7 +158,8 @@ PRIORITY_LABELS = {"low": _("Low"), "medium": _("Medium"), "high": _("High"), "c
 class RoadReport(UUIDRecord):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
     catalog = models.ForeignKey("DamageCatalog", on_delete=models.PROTECT)
-    district = models.ForeignKey("CityDistrict", on_delete=models.PROTECT)
+    # Empty when the photo was taken outside every registered zone.
+    zone = models.ForeignKey("Zone", on_delete=models.PROTECT, null=True, blank=True)
     street = models.ForeignKey("Street", on_delete=models.PROTECT, null=True, blank=True)
     geom = models.PointField(srid=4326)
     street_number_landmark = models.CharField(max_length=100, blank=True, null=True)
@@ -140,13 +183,21 @@ class RoadReport(UUIDRecord):
         return REPORT_STATUS_LABELS[self.status]
 
     @property
+    def zone_label(self):
+        return self.zone.name_bg if self.zone_id else _("Outside registered zones")
+
+    @property
+    def public_status(self):
+        return public_status(self.status)
+
+    @property
     def awaiting_review(self):
         return self.status in {"submitted", "processing", "pending_manual_review"}
 
     class Meta:
         db_table = "road_reports"
         indexes = [
-            models.Index(fields=["district", "street", "status"], name="reports_district_street_status"),
+            models.Index(fields=["zone", "street", "status"], name="reports_zone_street_status"),
             models.Index(fields=["official_priority", "-created_at"], name="reports_priority_created"),
         ]
         constraints = [
@@ -262,6 +313,39 @@ class RepairTask(UUIDRecord):
     def status_label(self):
         return self.STATUS_LABELS[self.status]
 
+    STAGE_LABELS = {
+        "reserved": _("Reserved"), "progress": _("In progress"), "check": _("Waiting for check"),
+        "done": _("Finished"), "closed": _("Cancelled"),
+    }
+
+    @property
+    def stage(self):
+        """The few steps people care about, whatever the exact database status."""
+        if self.status in {"declined", "cancelled"}:
+            return "closed"
+        if self.status in {"approved", "inspection_accepted"}:
+            return "done"
+        if self.status == "completed_pending_inspection":
+            return "check"
+        if self.started_at or self.status in {"rework_required", "inspection_declined"}:
+            return "progress"
+        return "reserved"
+
+    @property
+    def stage_label(self):
+        return self.STATUS_LABELS[self.status] if self.status == "rework_required" else self.STAGE_LABELS[self.stage]
+
+    @property
+    def name(self):
+        """Place, problem and a running number, such as "Zone 4 · Pothole #12"."""
+        items = sorted(self.repairtaskitem_set.all(), key=lambda item: (item.added_at, str(item.pk)))
+        if not items:
+            return f"#{self.serial}"
+        report = items[0].report
+        street = f"{report.street.street_type} {report.street.name_bg}, " if report.street else ""
+        more = f" +{len(items) - 1}" if len(items) > 1 else ""
+        return f"{street}{report.zone_label} · {report.catalog.name}{more} #{self.serial}"
+
     task_number = models.CharField(max_length=50, unique=True)
     contract = models.ForeignKey("Contract", on_delete=models.PROTECT)
     assigned_by_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
@@ -277,6 +361,15 @@ class RepairTask(UUIDRecord):
     completed_at = models.DateTimeField(null=True)
     created_at = models.DateTimeField(db_default=Now())
     updated_at = models.DateTimeField(db_default=Now())
+    serial = models.IntegerField(db_default=0, editable=False)  # filled by the database
+    started_at = models.DateTimeField(null=True, blank=True)
+    # The contractor expects to finish between these two days.
+    finish_from = models.DateField(null=True, blank=True)
+    finish_to = models.DateField(null=True, blank=True)
+    # New days the contractor has asked for and the admin has not decided on yet.
+    requested_from = models.DateField(null=True, blank=True)
+    requested_to = models.DateField(null=True, blank=True)
+    request_reason = models.TextField(null=True, blank=True)
 
     class Meta:
         db_table = "repair_tasks"

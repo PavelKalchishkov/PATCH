@@ -1,37 +1,47 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n app_text %}
 {% block content %}
 <section class="card">
-  <a href="{% url 'repairs:assignments' %}">{% trans "Repair tasks" %}</a>
-  <h1>{{ task.task_number }}</h1>
-  <p>{{ task.status_label }} · {{ task.contract.contract_number }} · {{ task.contract.contractor.company_name }}</p>
-  <p>{% trans "Deadline" %} · {{ task.deadline }}</p>
+  {% if request.GET.from == "notifications" %}
+    <p><a class="btn ghost btn-sm" href="{% url 'repairs:notifications' %}">‹ {% trans "Back to notifications" %}</a></p>
+  {% endif %}
+  <a href="{% url 'repairs:assignments' %}">‹ {% if user.is_contractor %}{% trans "My work" %}{% else %}{% trans "Repair tasks" %}{% endif %}</a>
+  <div class="task-head">
+    <h1>{{ task.name }}</h1>
+    <span class="badge stage-{{ task.stage }}">{{ task.stage_label }}</span>
+  </div>
+  <p class="muted task-meta">{{ task.contract.contractor.company_name }} · {{ task.contract.contract_number }}</p>
+  {% include "repairs/_task_dates.html" %}
   {% if task.instructions %}<p>{% trans "Instructions" %} · {{ task.instructions }}</p>{% endif %}
-  {% if task.assigned_team_info %}<p>{% trans "Team" %} · {{ task.assigned_team_info }}</p>{% endif %}
-  {% if task.contractor_explanation %}<p>{% trans "Contractor response" %} · {{ task.contractor_explanation }}</p>{% endif %}
-  {% if task.revision_reason %}<p>{% trans "Latest revision" %} · {{ task.revision_reason }}</p>{% endif %}
-  {% if task.cancellation_reason %}<p>{% trans "Cancellation reason" %} · {{ task.cancellation_reason }}</p>{% endif %}
+  {% if task.contractor_explanation %}<p>{% trans "Contractor response" %} · {{ task.contractor_explanation|app_text }}</p>{% endif %}
+  {% if task.revision_reason %}<p>{% trans "Latest revision" %} · {{ task.revision_reason|app_text }}</p>{% endif %}
+  {% if task.cancellation_reason %}<p>{% trans "Cancellation reason" %} · {{ task.cancellation_reason|app_text }}</p>{% endif %}
+  {% include "repairs/_task_actions.html" %}
   {% for item in task.repairtaskitem_set.all %}
-    <details id="report-{{ item.report_id }}"><summary>{{ item.report.catalog.name_bg }} · {{ item.report.pk|stringformat:"s"|slice:":8" }}</summary>
-      <p>{{ item.report.district.name_bg }}{% if item.report.street %} · {{ item.report.street.name_bg }}{% endif %} · {{ item.report.status_label }}</p>
-      {% if user.is_inspector %}<a href="{% url 'reports:registry_detail' item.report_id %}">{% trans "Open report" %}</a>{% endif %}
+    <article class="task-card" id="report-{{ item.report_id }}">
+      <div class="task-head">
+        <h2>{{ item.report.catalog.name }}</h2>
+        <span class="badge {{ item.report.status }}">{{ item.report.status_label }}</span>
+      </div>
+      <p class="muted task-meta">{{ item.report.zone_label }}{% if item.report.street %} · {{ item.report.street.name_bg }}{% endif %}</p>
+      <a class="detail-photo" href="{% url 'damages:public_photo' item.report_id %}" target="_blank" rel="noopener">
+        <img src="{% url 'damages:public_photo' item.report_id %}" alt="{% trans 'Photo of the damage' %}" loading="lazy">
+      </a>
+      <p><a href="{% if user.is_inspector %}{% url 'reports:registry_detail' item.report_id %}{% else %}{% url 'damages:public_report' item.report_id %}{% endif %}">{% trans "Open report" %}</a></p>
       {% for attempt in item.taskinspection_set.all %}
-        <p>{{ attempt.submitted_at }} · <a href="{% url 'repairs:proof_photo' attempt.pk %}">{% trans "Photo of the finished repair" %}</a>{% if attempt.contractor_notes %} · {{ attempt.contractor_notes }}{% endif %}</p>
-        {% if attempt.is_positive_evaluation == True %}<p>{% trans "Inspection passed" %} · {{ attempt.inspected_at }}</p>
-        {% elif attempt.is_positive_evaluation == False %}<p>{% trans "Rework required" %} · {{ attempt.inspected_at }}</p>
-        {% elif attempt.inspection_accepted == False %}<p>{% trans "Visit declined" %} · {{ attempt.inspected_at }}</p>
+        <p>{{ attempt.submitted_at|date:"d.m.Y H:i" }} · <a href="{% url 'repairs:proof_photo' attempt.pk %}">{% trans "Photo of the finished repair" %}</a>{% if attempt.contractor_notes %} · {{ attempt.contractor_notes }}{% endif %}</p>
+        {% if attempt.is_positive_evaluation == True %}<p>{% trans "Inspection passed" %} · {{ attempt.inspected_at|date:"d.m.Y H:i" }}</p>
+        {% elif attempt.is_positive_evaluation == False %}<p>{% trans "Rework required" %} · {{ attempt.inspected_at|date:"d.m.Y H:i" }}</p>
+        {% elif attempt.inspection_accepted == False %}<p>{% trans "Visit declined" %} · {{ attempt.inspected_at|date:"d.m.Y H:i" }}</p>
         {% elif attempt.inspection_accepted == True %}<p>{% trans "Visit accepted" %}</p>{% endif %}
-        {% if attempt.inspection_data_notes %}<p>{{ attempt.inspection_data_notes }}</p>{% endif %}
+        {% if attempt.inspection_data_notes %}<p>{{ attempt.inspection_data_notes|app_text }}</p>{% endif %}
         {% if attempt.inspection_image_url %}<a href="{% url 'repairs:control_photo' attempt.pk %}">{% trans "Control photo" %}</a>{% endif %}
         {% if user.is_inspector and item.active and attempt.is_positive_evaluation == None %}
           {% if attempt.inspection_accepted == None %}<a class="btn" href="{% url 'repairs:visit' task.pk attempt.pk %}">{% trans "Inspection visit" %}</a>
           {% elif attempt.inspection_accepted %}<a class="btn" href="{% url 'repairs:verdict' task.pk attempt.pk %}">{% trans "Inspection result" %}</a>{% endif %}
         {% endif %}
       {% endfor %}
-      {% if user.is_contractor and item.can_submit_proof %}
-        <a class="btn" href="{% url 'repairs:submit_proof' task.pk item.pk %}">{% trans "Mark finished" %}</a>
-      {% endif %}
-    </details>
+    </article>
   {% endfor %}
   {% if form %}
     <h2>{{ action_label }}</h2>
@@ -42,7 +52,7 @@
       <a href="{% url 'repairs:assignment' task.pk %}">{% trans "Open assignment" %}</a>
     </form>
   {% else %}
-    {% for key, label in actions %}<a class="btn" href="?action={{ key }}">{{ label }}</a>{% endfor %}
+    <p class="task-actions">{% for key, label in actions %}<a class="btn{% if key == 'cancel' or key == 'declined' %} ghost{% endif %}" href="?action={{ key }}">{{ label }}</a>{% endfor %}</p>
   {% endif %}
 </section>
 {% endblock %}

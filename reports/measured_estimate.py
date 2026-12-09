@@ -26,6 +26,13 @@ class PatchForm(forms.Form):
     labor_rate = forms.DecimalField(label=_("Placement labor rate (EUR/hour excl. VAT)"), min_value=Decimal("0.01"),
                                    max_digits=8, decimal_places=2)
 
+    def __init__(self, *args, custom=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if custom is not None:
+            # A custom price covers materials and labour, so only the area matters.
+            for name in ("thickness", "density", "hours", "labor_rate"):
+                del self.fields[name]
+
 
 @role_required(*REVIEWERS)
 @never_cache
@@ -38,19 +45,20 @@ def measured_estimate(request, report_id):
             or not (report.awaiting_review or report.status == "verified")):
         messages.info(request, _("This report already has an analysis or is closed."))
         return redirect("reports:registry_detail", report_id=report_id)
-    form = PatchForm(request.POST if request.method == "POST" else None)
+    custom = report.catalog.custom_price
+    form = PatchForm(request.POST if request.method == "POST" else None, custom=custom)
     book = PriceBook.objects.order_by("-pk").first()
-    context = {"report": report, "form": form, "book": book}
+    context = {"report": report, "form": form, "book": book, "custom": custom}
     if request.method == "POST" and form.is_valid():
         inputs = form.cleaned_data
         try:
-            lines = patch_cost.calculate(book, inputs)
-            payload = [str(report_id), str(request.user.pk), book.sha256, [str(v) for v in inputs.values()],
+            lines = patch_cost.calculate(book, inputs, custom)
+            payload = [str(report_id), str(request.user.pk), book.sha256 if custom is None else "custom", [str(v) for v in inputs.values()],
                        [[line.name, str(line.quantity), str(line.rate)] for line in lines]]
             token = signing.Signer(salt="measured-asphalt-v1").sign_object(payload)
             if request.POST.get("action") == "confirm":
                 if constant_time_compare(token, request.POST.get("preview", "")):
-                    patch_cost.confirm(request.user.pk, report_id, book, inputs, lines)
+                    patch_cost.confirm(request.user.pk, report_id, book, inputs, lines, custom)
                     return redirect("reports:registry_detail", report_id=report_id)
                 messages.info(request, _("The estimate changed. Review the new amounts before confirming."))
             context.update(lines=lines, total=sum(line.amount for line in lines), preview=token)

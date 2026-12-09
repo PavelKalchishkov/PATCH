@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load static i18n %}
 {% block title %}{% trans "Public map" %}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -8,19 +8,25 @@
 <section class="map-layout">
   <div class="card map-card">
     <h2>{% trans "Public damage map" %}</h2>
-    <a href="{% url 'damages:statistics' %}">{% trans "District statistics" %}</a>
+    <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
     · <a href="{% url 'damages:heatmap' %}">{% trans "Heat map" %}</a>
-    <p class="muted">{% trans "Verified reports from the registry. Select a marker to see the damage and its location." %}</p>
+    <p class="muted">{% trans "Reports from the registry. Blue ones are still waiting for an inspector. Select a marker to see the damage and its location." %}</p>
     <div class="map-filters" role="group" aria-label="{% trans 'Show on the map' %}">
       <button type="button" class="map-filter is-active" data-filter="all" aria-pressed="true">{% trans "All" %} <span class="tab-count" data-count="all">0</span></button>
-      <button type="button" class="map-filter" data-filter="fixed" aria-pressed="false"><i class="dot dot-repaired"></i>{% trans "Fixed" %} <span class="tab-count" data-count="fixed">0</span></button>
+      <button type="button" class="map-filter" data-filter="fixed" aria-pressed="false"><i class="dot dot-repaired"></i>{% trans "Repaired" context "count" %} <span class="tab-count" data-count="fixed">0</span></button>
       <button type="button" class="map-filter" data-filter="open" aria-pressed="false"
-              title="{% trans 'Checked by an inspector, not repaired yet' %}"><i class="dot dot-open"></i>{% trans "Not fixed" %} <span class="tab-count" data-count="open">0</span></button>
+              title="{% trans 'Checked by an inspector, not repaired yet' %}"><i class="dot dot-open"></i>{% trans "Not repaired" context "count" %} <span class="tab-count" data-count="open">0</span></button>
+      <button type="button" class="map-filter map-filter-review" data-filter="review" aria-pressed="false"
+              title="{% trans 'Reports no inspector has verified or rejected yet' %}"><i class="dot dot-review"></i>{% trans "Awaiting review" %} <span class="tab-count" data-count="review">0</span></button>
+      <button type="button" class="map-filter zone-chip" id="zone-chip" hidden
+              title="{% trans 'Show all zones again' %}"><span></span> ✕</button>
     </div>
     <div id="public-map" class="map"></div>
     <div class="map-legend">
-      <span><i class="dot dot-repaired"></i>{% trans "Fixed" %}</span>
-      <span><i class="dot dot-open"></i>{% trans "Not fixed" %}</span>
+      <span><i class="dot dot-repaired"></i>{% trans "Repaired" context "count" %}</span>
+      <span><i class="dot dot-open"></i>{% trans "Not repaired" context "count" %}</span>
+      <span><i class="dot dot-review"></i>{% trans "Awaiting review" %}</span>
+      <span class="legend-note"><i class="zone-key"></i>{% trans "Coloured areas are the registered zones." %} {% trans "Grey zones with a lock are closed." %} {% trans "Click a zone to see only its reports." %}</span>
     </div>
   </div>
   <aside class="card map-aside">
@@ -31,6 +37,8 @@
       <span>{% trans "Check your connection and try again." %}</span>
       <button type="button" class="btn btn-sm" id="map-retry">{% trans "Try again" %}</button>
     </div>
+    <div id="problem-detail" class="problem-detail" hidden></div>
+    {% if user.can_moderate %}<form id="decide-token" hidden>{% csrf_token %}</form>{% endif %}
     <p class="muted filter-empty" id="filter-empty" hidden></p>
     <div id="problem-list" class="problem-list"></div>
   </aside>
@@ -38,20 +46,64 @@
 {% endblock %}
 {% block extra_js %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="{% static 'js/zones.js' %}"></script>
 <script>
   const T = {
     roadReport: "{% filter escapejs %}{% trans 'Road report' %}{% endfilter %}",
+    wholeReport: "{% filter escapejs %}{% trans 'See the whole report' %}{% endfilter %}",
+    photo: "{% filter escapejs %}{% trans 'Photo of the damage' %}{% endfilter %}",
+    reason: "{% filter escapejs %}{% trans 'Reason (required to reject)' %}{% endfilter %}",
+    approve: "{% filter escapejs %}{% trans 'Approve' %}{% endfilter %}",
+    reserve: "{% filter escapejs %}{% trans 'Reserve' %}{% endfilter %}",
+    reject: "{% filter escapejs %}{% trans 'Reject' %}{% endfilter %}",
+    notReviewed: "{% filter escapejs %}{% trans "An inspector hasn't checked this report yet. The photo appears after approval." %}{% endfilter %}",
     unnamed: "{% filter escapejs %}{% trans 'Unnamed location' %}{% endfilter %}",
     empty: "{% filter escapejs %}{% trans 'No registered problems on the map yet.' %}{% endfilter %}",
+    emptyZone: "{% filter escapejs %}{% trans 'No reports like this in the selected zone.' %}{% endfilter %}",
     emptyFilter: {
-      open: "{% filter escapejs %}{% trans 'No unfixed road problems right now.' %}{% endfilter %}",
+      open: "{% filter escapejs %}{% trans 'No unrepaired road problems right now.' %}{% endfilter %}",
       fixed: "{% filter escapejs %}{% trans 'No repaired road problems yet.' %}{% endfilter %}",
+      review: "{% filter escapejs %}{% trans 'Nothing is waiting for review. Every report has been verified or rejected.' %}{% endfilter %}",
     },
   };
   const map = L.map('public-map').setView([43.84, 25.96], 12);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19}).addTo(map);
 
+  // Clicking a zone narrows the pins, the list and the counts to that zone.
+  const zoneChip = document.getElementById('zone-chip');
+  let zoneLayer = null;
+  let activeZone = Number(new URLSearchParams(window.location.search).get('zone')) || null;
+
+  function zoneShape(id) {
+    return zoneLayer?.getLayers().find((layer) => layer.feature.properties.id === id);
+  }
+
+  function showZoneChoice() {
+    const chosen = zoneShape(activeZone);
+    zoneChip.hidden = !chosen;
+    if (chosen) zoneChip.querySelector('span').textContent = chosen.feature.properties.name;
+    zoneLayer?.eachLayer((layer) => {
+      const base = PatchZones.style(layer.feature.properties);
+      if (chosen) Object.assign(base, layer === chosen ? { weight: 5, fillOpacity: 0.28 } : { opacity: 0.35, fillOpacity: 0.05 });
+      layer.setStyle(base);
+    });
+  }
+
+  function chooseZone(id) {
+    activeZone = id;
+    showZoneChoice();
+    applyFilter(activeFilter, { fit: false }); // the map stays where it is
+  }
+  zoneChip.addEventListener('click', () => chooseZone(null));
+
+  fetch("{% url 'damages:zones_geojson' %}").then((r) => r.json()).then((data) => {
+    zoneLayer = PatchZones.draw(map, data, (zone) => chooseZone(zone.id));
+    showZoneChoice();
+    if (zoneShape(activeZone)) applyFilter(activeFilter);
+  }).catch(() => {});
+
   const listEl = document.getElementById('problem-list');
+  const detailEl = document.getElementById('problem-detail');
   const hintEl = document.getElementById('problem-hint');
   const emptyEl = document.getElementById('filter-empty');
   const errorEl = document.getElementById('map-error');
@@ -63,7 +115,8 @@
 
   const FILTERS = {
     all: () => true,
-    open: (p) => !p.repaired,
+    open: (p) => !p.repaired && !p.review,
+    review: (p) => !!p.review,
     fixed: (p) => p.repaired,
   };
   let activeFilter = 'all';
@@ -81,6 +134,7 @@
   function markerStyle(props, active) {
     let palette = { stroke: '#8a4a2b', fill: '#d0895a', fillActive: '#c45c2a' };
     if (props.repaired) palette = { stroke: '#1f5e41', fill: '#3f9b6e', fillActive: '#2f7a57' };
+    if (props.review) palette = { stroke: '#244a86', fill: '#5b86c9', fillActive: '#3a63a8' };
     return {
       radius: active ? 11 : 8,
       color: palette.stroke,
@@ -91,8 +145,59 @@
     };
   }
 
+  function placeFor(props) {
+    return [props.street_name, props.zone].filter(Boolean).join(' · ') || T.unnamed;
+  }
+
+  function badgeFor(props) {
+    return `<span class="badge ${props.review ? 'processing' : esc(props.status)}">${esc(props.status_label)}</span>`;
+  }
+
+  function showDetail(props) {
+    detailEl.hidden = !props;
+    if (!props) return;
+    detailEl.classList.toggle('is-repaired', props.repaired);
+    const photo = props.photo
+      ? `<a href="${esc(props.url)}"><img class="problem-thumb" src="${esc(props.photo)}" alt="${esc(T.photo)}"></a>` : '';
+    let action = props.url
+      ? `<a class="btn ${props.decide ? 'ghost' : ''}" href="${esc(props.url)}">${esc(T.wholeReport)}</a>`
+      : `<p class="notice">${esc(T.notReviewed)}</p>`;
+    if (props.decide) {
+      const token = document.querySelector('#decide-token [name=csrfmiddlewaretoken]').value;
+      action = `
+        <form method="post" action="${esc(props.decide)}" class="decide">
+          <input type="hidden" name="csrfmiddlewaretoken" value="${esc(token)}">
+          <label for="decide-reason">${esc(T.reason)}</label>
+          <textarea class="input" id="decide-reason" name="reason" rows="2" maxlength="2000"></textarea>
+          <div class="decide-buttons">
+            <button class="btn decide-approve" type="submit" name="action" value="approve">✓ ${esc(T.approve)}</button>
+            <button class="btn decide-reject" type="submit" name="action" value="reject">✕ ${esc(T.reject)}</button>
+          </div>
+        </form>` + action;
+    }
+    if (props.reserve) {
+      action = `<a class="btn" href="${esc(props.reserve)}">${esc(T.reserve)}</a>`
+        + action.replace('class="btn ', 'class="btn ghost ');
+    }
+    if (props.note) action = `<p class="notice">${esc(props.note)}</p>` + action;
+    detailEl.innerHTML = `
+      ${photo}
+      <div class="problem-detail-head">
+        <strong>${esc(titleFor(props))}</strong>
+        ${badgeFor(props)}
+      </div>
+      <p class="muted">${esc(placeFor(props))}</p>
+      ${props.description ? `<p>${esc(props.description)}</p>` : ''}
+      ${action}
+    `;
+    // A photo that cannot be loaded should not leave a broken picture behind.
+    const img = detailEl.querySelector('img');
+    img?.addEventListener('error', () => img.parentElement.remove());
+  }
+
   function setSelection(id) {
     selectedId = id;
+    showDetail(id && featuresById[id].properties);
     Object.entries(markers).forEach(([mid, marker]) => marker.setStyle(markerStyle(featuresById[mid].properties, mid === id)));
     Object.entries(listItems).forEach(([lid, item]) => {
       const selected = lid === id;
@@ -104,19 +209,17 @@
   function selectProblem(id, { pan = true } = {}) {
     const marker = markers[id];
     setSelection(id);
-    if (pan) {
-      map.setView(marker.getLatLng(), Math.max(map.getZoom(), 15), { animate: true });
-    } else {
-      listItems[id].scrollIntoView({ block: 'nearest' });
-    }
+    if (pan) map.setView(marker.getLatLng(), Math.max(map.getZoom(), 15), { animate: true });
     marker.bringToFront();
+    // The panel can sit below the map or above a scrolled list, so bring it into view.
+    detailEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   function applyFilter(name, { fit = true } = {}) {
     if (!FILTERS[name]) name = 'all';
     activeFilter = name;
-    const keep = FILTERS[name];
-    document.querySelectorAll('.map-filter').forEach((btn) => {
+    const keep = (p) => FILTERS[name](p) && (!activeZone || p.zone_id === activeZone);
+    document.querySelectorAll('.map-filter[data-filter]').forEach((btn) => {
       const on = btn.dataset.filter === name;
       btn.classList.toggle('is-active', on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -135,22 +238,27 @@
     });
     if (selectedId && !keep(featuresById[selectedId].properties)) setSelection(null);
 
-    emptyEl.hidden = visible.length > 0 || name === 'all';
-    emptyEl.textContent = T.emptyFilter[name] || '';
-    if (fit && visible.length) map.fitBounds(L.latLngBounds(visible), { padding: [32, 32], maxZoom: 16 });
+    updateCounts();
+    emptyEl.hidden = visible.length > 0 || (name === 'all' && !activeZone);
+    emptyEl.textContent = activeZone ? T.emptyZone : T.emptyFilter[name] || '';
+    const zone = zoneShape(activeZone);
+    if (fit && zone) map.fitBounds(zone.getBounds(), { padding: [24, 24] });
+    else if (fit && visible.length) map.fitBounds(L.latLngBounds(visible), { padding: [32, 32], maxZoom: 16 });
 
     // Remember the choice in the address, so the filtered map can be shared or reloaded.
     const url = new URL(window.location);
     if (name === 'all') url.searchParams.delete('show'); else url.searchParams.set('show', name);
+    if (activeZone) url.searchParams.set('zone', activeZone); else url.searchParams.delete('zone');
     history.replaceState(null, '', url);
   }
 
-  document.querySelectorAll('.map-filter').forEach((btn) => {
+  document.querySelectorAll('.map-filter[data-filter]').forEach((btn) => {
     btn.addEventListener('click', () => applyFilter(btn.dataset.filter));
   });
 
   function updateCounts() {
-    const props = Object.values(featuresById).map((f) => f.properties);
+    const props = Object.values(featuresById).map((f) => f.properties)
+      .filter((p) => !activeZone || p.zone_id === activeZone);
     Object.entries(FILTERS).forEach(([name, test]) => {
       const el = document.querySelector(`[data-count="${name}"]`);
       if (el) el.textContent = props.filter(test).length;
@@ -181,20 +289,26 @@
 
           const btn = document.createElement('button');
           btn.type = 'button';
-          btn.className = 'problem-item' + (props.repaired ? ' is-repaired' : '');
+          btn.className = 'problem-item' + (props.repaired ? ' is-repaired' : '') + (props.review ? ' is-review' : '');
           btn.dataset.id = props.id;
           btn.setAttribute('aria-pressed', 'false');
           btn.innerHTML = `
             <span class="problem-item-title">${esc(titleFor(props))}</span>
-            <span class="muted">${esc([props.street_name, props.district].filter(Boolean).join(' · ') || T.unnamed)}</span>
-            <span class="badge ${esc(props.status)}">${esc(props.status_label || props.status)}</span>
+            <span class="muted">${esc(placeFor(props))}</span>
+            ${badgeFor(props)}
           `;
           btn.addEventListener('click', () => selectProblem(props.id));
           listEl.appendChild(btn);
           listItems[props.id] = btn;
         });
-        updateCounts();
-        applyFilter(new URLSearchParams(window.location.search).get('show') || 'all');
+        const params = new URLSearchParams(window.location.search);
+        const wanted = params.get('report');
+        applyFilter(params.get('show') || 'all', { fit: !featuresById[wanted] });
+        // Arriving from the review list: open that report straight away.
+        if (featuresById[wanted]) {
+          map.setView(markers[wanted].getLatLng(), 16, { animate: false });
+          selectProblem(wanted, { pan: false });
+        }
       })
       .catch(() => {
         hintEl.textContent = '';

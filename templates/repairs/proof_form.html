@@ -1,14 +1,107 @@
 {% extends "base.html" %}
 {% load i18n %}
+{% block title %}{% trans "Mark finished" %}{% endblock %}
 {% block content %}
-<section class="card">
-  <a href="{% url 'repairs:assignment' task.pk %}">{{ task.task_number }}</a>
+<section class="card narrow-card">
+  <a href="{% url 'repairs:assignment' task.pk %}">‹ {{ task.name }}</a>
   <h1>{% trans "Mark finished" %}</h1>
-  <p>{{ item.report.catalog.name_bg }} · {{ item.report.district.name_bg }}{% if item.report.street %} · {{ item.report.street.name_bg }}{% endif %} · {{ item.report.pk|stringformat:"s"|slice:":8" }}</p>
-  <form method="post" enctype="multipart/form-data">
-    {% csrf_token %}
-    {{ form.as_p }}
+  <p class="muted">{{ item.report.catalog.name }} · {% if item.report.street %}{{ item.report.street.street_type }} {{ item.report.street.name_bg }}, {% endif %}{{ item.report.zone_label }}</p>
+  <form method="post" enctype="multipart/form-data" id="proof-form">
+    {% csrf_token %}{{ form.version }}
+    {{ form.non_field_errors }}
+    <label>{{ form.photo.label }}</label>
+    <input type="file" name="photo" id="id_photo" accept="image/*" hidden>
+    <div class="photo-choice">
+      <button type="button" class="btn ghost" id="take-photo">{% trans "Take a photo" %}</button>
+      <button type="button" class="btn ghost" id="upload-photo">{% trans "Upload a photo" %}</button>
+    </div>
+    <div id="proof-camera" hidden>
+      <div class="camera"><video id="proof-video" playsinline muted autoplay></video></div>
+      <div class="photo-choice">
+        <button type="button" class="btn" id="capture-photo" disabled>{% trans "Capture" %}</button>
+        <button type="button" class="btn ghost" id="close-camera">{% trans "Close camera" %}</button>
+      </div>
+    </div>
+    <img id="proof-preview" class="proof-preview" alt="{% trans 'The photo you took' %}" hidden>
+    <ul class="errorlist" id="photo-error" role="alert" {% if not form.photo.errors %}hidden{% endif %}>
+      {% for error in form.photo.errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+    <label for="{{ form.notes.id_for_label }}">{{ form.notes.label }}</label>
+    {{ form.notes }}{{ form.notes.errors }}
     <button class="btn" type="submit">{% trans "Mark finished" %}</button>
   </form>
 </section>
+{% endblock %}
+{% block extra_js %}
+<script>
+  const $ = (id) => document.getElementById(id);
+  const input = $('id_photo'), preview = $('proof-preview'), error = $('photo-error');
+  const camera = $('proof-camera'), video = $('proof-video'), capture = $('capture-photo');
+  const messages = {
+    camera: "{% filter escapejs %}{% trans "The camera couldn't be opened. Upload a photo instead." %}{% endfilter %}",
+    missing: "{% filter escapejs %}{% trans 'Add a photo of the finished repair.' %}{% endfilter %}",
+  };
+  let stream = null;
+
+  function showError(text) {
+    error.replaceChildren(Object.assign(document.createElement('li'), { textContent: text || '' }));
+    error.hidden = !text;
+  }
+  function closeCamera() {
+    stream?.getTracks().forEach((track) => track.stop());
+    stream = null;
+    camera.hidden = true;
+    capture.disabled = true;
+  }
+  function showPreview() {
+    const file = input.files[0];
+    if (preview.src) URL.revokeObjectURL(preview.src);
+    preview.hidden = !file;
+    if (file) { preview.src = URL.createObjectURL(file); showError(''); }
+  }
+
+  $('upload-photo').addEventListener('click', () => { closeCamera(); input.click(); });
+  input.addEventListener('change', showPreview);
+
+  $('take-photo').addEventListener('click', async () => {
+    closeCamera();
+    showError('');
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+      });
+      camera.hidden = false;
+      preview.hidden = true;
+      video.srcObject = stream;
+      await video.play();
+      capture.disabled = false;
+    } catch (err) {
+      closeCamera();
+      showError(messages.camera);
+    }
+  });
+  $('close-camera').addEventListener('click', () => { closeCamera(); showPreview(); });
+
+  capture.addEventListener('click', () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    canvas.toBlob((blob) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([blob], 'finished.jpg', { type: 'image/jpeg' }));
+      input.files = transfer.files;
+      closeCamera();
+      showPreview();
+    }, 'image/jpeg', 0.9);
+  });
+
+  $('proof-form').addEventListener('submit', (event) => {
+    if (input.files.length) return;
+    event.preventDefault();
+    showError(messages.missing);
+  });
+  window.addEventListener('pagehide', closeCamera);
+</script>
 {% endblock %}

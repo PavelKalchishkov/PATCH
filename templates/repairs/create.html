@@ -17,7 +17,7 @@
       <label class="choice">
         <input type="radio" name="report" value="{{ report.id }}" {% if request.POST.report == report.id|stringformat:"s" %}checked{% endif %}>
         <span>
-          <strong>{{ report.street_name|default:report.district|default:"—" }}</strong>
+          <strong>{{ report.street_name|default:report.zone|default:"—" }}</strong>
           <span class="muted">· {{ report.damage_names }}{% with top=report.top_severity %}{% if top %} · {{ top.get_severity_display }}{% endif %}{% endwith %}</span>
         </span>
       </label>

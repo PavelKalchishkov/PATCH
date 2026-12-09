@@ -1,11 +1,13 @@
 """Trusted backend operations. Pass the authenticated user's id, never a client-supplied identity."""
 from contextlib import contextmanager
+from datetime import datetime, time
+from uuid import uuid4
 
 from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import User
-from .models import Notification, RepairTask, RepairTaskItem, RoadReport, TaskInspection
+from .models import Contract, Notification, RepairTask, RepairTaskItem, RoadReport, TaskInspection
 
 
 @contextmanager
@@ -25,12 +27,12 @@ def acting(user_id, roles, reason):
                            [previous_actor or "", previous_reason or ""])
 
 
-def submit(user_id, catalog_id, point, photo_url, description="", district_id=None, street_id=None, *,
+def submit(user_id, catalog_id, point, photo_url, description="", zone_id=None, street_id=None, *,
            device_metadata=None):
     with acting(user_id, {"citizen"}, "Подаване на сигнал"):
         report = RoadReport.objects.create(user_id=user_id, catalog_id=catalog_id, geom=point,
                      original_image_url=photo_url, citizen_description=description,
-                     district_id=district_id, street_id=street_id, device_metadata=device_metadata)
+                     zone_id=zone_id, street_id=street_id, device_metadata=device_metadata)
         report.refresh_from_db()
         return report
 
@@ -92,6 +94,122 @@ def assign(user_id, number, contract_id, report_ids, deadline, instructions=""):
         for report_id in sorted(ids):
             RepairTaskItem.objects.create(task=task, report_id=report_id)
         return task
+
+
+def end_of_day(day):
+    return timezone.make_aware(datetime.combine(day, time(23, 59)))
+
+
+def contracts_in_force(contractor_id):
+    today = timezone.localdate()
+    return Contract.objects.filter(contractor_id=contractor_id, is_active=True, contractor__is_active=True,
+                                   valid_from__lte=today, valid_until__gte=today)
+
+
+def reservable(user):
+    """Any verified report, for any active contractor. Empty for everyone else."""
+    if (not user.is_authenticated or user.role != "contractor" or not user.contractor_id
+            or not user.contractor.is_active):
+        return RoadReport.objects.none()
+    return RoadReport.objects.filter(status="verified")
+
+
+def _contract_for(contractor, category):
+    """The database ties every task to a contract. A firm without a fitting one gets an open contract."""
+    fitting = contracts_in_force(contractor.pk).filter(contractcategory__category=category)
+    contract = fitting.order_by("contract_number").first()
+    if contract:
+        return contract
+    today = timezone.localdate()
+    far = today.replace(year=today.year + 10, day=min(today.day, 28))
+    contract, made = Contract.objects.get_or_create(
+        contract_number=f"PATCH-OPEN-{contractor.pk.hex[:12].upper()}",
+        defaults={"contractor": contractor, "valid_from": today, "valid_until": far})
+    if not made and (contract.valid_until < today or not contract.is_active):
+        contract.valid_until, contract.is_active = far, True
+        contract.save(update_fields=["valid_until", "is_active"])
+    contract.contractcategory_set.get_or_create(category=category)
+    return contract
+
+
+def reserve(user_id, report_id, finish_from, finish_to):
+    """A contractor takes a verified report. The inspector who approved it looks after the task."""
+    with acting(user_id, {"contractor"}, "Reserved by contractor") as actor:
+        report = RoadReport.objects.select_for_update(of=("self",)).select_related("catalog").get(pk=report_id)
+        if report.status != "verified":
+            raise ValueError("Report is no longer available")
+        if not actor.contractor_id or not actor.contractor.is_active:
+            raise PermissionError("No active firm")
+        contract = _contract_for(actor.contractor, report.catalog.category)
+        officials = User.objects.filter(role="municipal_official", is_active=True)
+        official = officials.filter(pk=report.moderated_by_user_id).first() or officials.order_by("pk").first()
+        if not official:
+            raise ValueError("No inspector can take the task")
+        task = RepairTask.objects.create(task_number=f"PATCH-{uuid4().hex.upper()}", contract=contract,
+                    assigned_by_user=official, deadline=end_of_day(finish_to),
+                    finish_from=finish_from, finish_to=finish_to)
+        RepairTaskItem.objects.create(task=task, report=report)
+        return task
+
+
+def _own_task(actor, task_id):
+    task = RepairTask.objects.select_for_update().get(pk=task_id)
+    if actor.contractor_id != task.contract.contractor_id:
+        raise PermissionError("Task belongs to another firm")
+    return task
+
+
+def start(user_id, task_id, finish_from=None, finish_to=None):
+    """Starting is also how a firm takes on a task an inspector gave it: there is no separate accept step."""
+    with acting(user_id, {"contractor"}, "Приемане на задача") as actor:
+        task = _own_task(actor, task_id)
+        if task.stage != "reserved":
+            raise ValueError("Task has already moved on")
+        if finish_from and finish_to:
+            task.finish_from, task.finish_to, task.deadline = finish_from, finish_to, end_of_day(finish_to)
+        if not task.finish_to:
+            raise ValueError("Say when the work will be finished")
+        task.started_at = timezone.now()
+        if task.status != "accepted":
+            task.status, task.accepted_at = "accepted", task.started_at
+            task.assigned_team_info = task.assigned_team_info or actor.contractor.company_name
+        task.save(update_fields=["status", "accepted_at", "assigned_team_info", "started_at",
+                                 "finish_from", "finish_to", "deadline"])
+
+
+def _tell(recipients, sender_id, task, message):
+    Notification.objects.bulk_create([
+        Notification(recipient_user_id=pk, sender_user_id=sender_id, type="task_updated", title=task.task_number,
+                     message=message, related_task=task)
+        for pk in recipients.values_list("pk", flat=True)
+    ])
+
+
+def request_dates(user_id, task_id, finish_from, finish_to, reason):
+    if not reason.strip():
+        raise ValueError("A reason is required")
+    with acting(user_id, {"contractor"}, reason) as actor:
+        task = _own_task(actor, task_id)
+        if task.stage not in {"reserved", "progress"}:
+            raise ValueError("The work is already over")
+        task.requested_from, task.requested_to, task.request_reason = finish_from, finish_to, reason
+        task.save(update_fields=["requested_from", "requested_to", "request_reason"])
+        _tell(User.objects.filter(role="admin", is_active=True), user_id, task, "dates_requested")
+
+
+def decide_dates(user_id, task_id, approve):
+    with acting(user_id, {"admin"}, "Промяна по задача"):
+        task = RepairTask.objects.select_for_update().get(pk=task_id)
+        if not task.requested_to or task.stage == "closed":
+            raise ValueError("No date change is waiting")
+        if approve:
+            task.finish_from, task.finish_to = task.requested_from, task.requested_to
+            task.deadline = end_of_day(task.finish_to)
+        task.requested_from = task.requested_to = task.request_reason = None
+        task.save(update_fields=["finish_from", "finish_to", "deadline", "requested_from",
+                                 "requested_to", "request_reason"])
+        _tell(User.objects.filter(role="contractor", contractor_id=task.contract.contractor_id, is_active=True),
+              user_id, task, "dates_approved" if approve else "dates_rejected")
 
 
 def respond(user_id, task_id, decision, explanation="", team=""):

@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{% trans "Contracts" %}{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="section-head">
+    <div class="tabs card-tabs" role="tablist">
+      <button type="button" class="tab is-active" data-tab="contracts" role="tab" aria-selected="true">
+        {% trans "Contracts" %} <span class="tab-count">{{ contracts|length }}</span>
+      </button>
+      <button type="button" class="tab" data-tab="contractors" role="tab" aria-selected="false">
+        {% trans "Contractors" %} <span class="tab-count">{{ contractors|length }}</span>
+      </button>
+    </div>
+    <div>
+      <a class="btn" data-tab-action="contracts" href="{% url 'repairs:contract_create' %}">{% trans "New contract" %}</a>
+      <a class="btn" data-tab-action="contractors" href="{% url 'repairs:contractor_create' %}" hidden>{% trans "New contractor" %}</a>
+    </div>
+  </div>
+
+  <div class="tab-panel" data-tab-panel="contracts">
+    <p class="muted">{% trans "Contracts define which contractor companies can repair each category of damage." %}</p>
+    {% if contracts %}
+      {% trans "Contract number" as num_label %}{% trans "Contractor" as firm_label %}
+      {% trans "Validity" as valid_label %}{% trans "Covered categories" as cat_label %}{% trans "Status" as status_label %}
+      <div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{{ num_label }}</th>
+              <th>{{ firm_label }}</th>
+              <th>{{ valid_label }}</th>
+              <th>{{ cat_label }}</th>
+              <th>{{ status_label }}</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for contract in contracts %}
+            <tr>
+              <td><strong>{{ contract.contract_number }}</strong></td>
+              <td data-label="{{ firm_label }}">{{ contract.contractor.company_name }}</td>
+              <td class="nowrap" data-label="{{ valid_label }}">{{ contract.valid_from|date:"d.m.Y" }} – {{ contract.valid_until|date:"d.m.Y" }}</td>
+              <td data-label="{{ cat_label }}">
+                <div class="contract-scopes">
+                  {% for label in contract.category_labels %}
+                    <span class="scope-chip">{{ label }}</span>
+                  {% empty %}
+                    <span class="muted">—</span>
+                  {% endfor %}
+                </div>
+              </td>
+              <td class="nowrap" data-label="{{ status_label }}">
+                {% if not contract.is_active %}
+                  <span class="badge rejected">{% trans "Inactive" %}</span>
+                {% elif contract.is_expired %}
+                  <span class="badge rejected">{% trans "Expired" %}</span>
+                {% elif contract.is_future %}
+                  <span class="badge pending_manual_review">{% trans "Scheduled" %}</span>
+                {% else %}
+                  <span class="badge repaired">{% trans "Active" %}</span>
+                {% endif %}
+              </td>
+              <td class="row-actions">
+                <a class="btn ghost btn-sm" href="{% url 'repairs:contract_edit' contract.pk %}">{% trans "Edit" %}</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">{% trans "No contracts yet." %}</p>
+    {% endif %}
+  </div>
+
+  <div class="tab-panel" data-tab-panel="contractors" hidden>
+    {% if contractors %}
+      {% trans "Company name" as name_label %}{% trans "EIK / BULSTAT" as eik_label %}
+      {% trans "Contact person" as person_label %}{% trans "Users" as users_label %}{% trans "Status" as status_label %}
+      <div class="table-scroll">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{{ name_label }}</th>
+              <th>{{ eik_label }}</th>
+              <th>{{ person_label }}</th>
+              <th>{{ users_label }}</th>
+              <th>{{ status_label }}</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for firm in contractors %}
+            <tr>
+              <td><strong>{{ firm.company_name }}</strong></td>
+              <td data-label="{{ eik_label }}">{{ firm.eik_bulstat|default:"—" }}</td>
+              <td data-label="{{ person_label }}">
+                {{ firm.contact_person|default:"—" }}
+                {% if firm.contact_phone or firm.contact_email %}
+                  <br><small class="muted">{{ firm.contact_phone|default:"" }}{% if firm.contact_phone and firm.contact_email %} · {% endif %}{{ firm.contact_email|default:"" }}</small>
+                {% endif %}
+              </td>
+              <td data-label="{{ users_label }}">{{ firm.user_count }}</td>
+              <td class="nowrap" data-label="{{ status_label }}">
+                {% if firm.is_active %}
+                  <span class="badge repaired">{% trans "Active" %}</span>
+                {% else %}
+                  <span class="badge rejected">{% trans "Inactive" %}</span>
+                {% endif %}
+              </td>
+              <td class="row-actions">
+                <a class="btn ghost btn-sm" href="{% url 'repairs:contractor_edit' firm.pk %}">{% trans "Edit" %}</a>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted">{% trans "No contractors yet." %}</p>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}
+{% block extra_js %}
+<script>
+  (function () {
+    const buttons = [...document.querySelectorAll('[data-tab]')];
+    const panels = [...document.querySelectorAll('[data-tab-panel]')];
+    const actions = [...document.querySelectorAll('[data-tab-action]')];
+    function selectTab(name, pushUrl = false) {
+      buttons.forEach((btn) => {
+        const active = btn.dataset.tab === name;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      panels.forEach((panel) => { panel.hidden = panel.dataset.tabPanel !== name; });
+      actions.forEach((el) => { el.hidden = el.dataset.tabAction !== name; });
+      if (pushUrl && history.replaceState) {
+        const url = new URL(location.href);
+        if (name === 'contracts') url.searchParams.delete('tab');
+        else url.searchParams.set('tab', name);
+        history.replaceState(null, '', url);
+      }
+    }
+    buttons.forEach((btn) => btn.addEventListener('click', () => selectTab(btn.dataset.tab, true)));
+    const initial = new URLSearchParams(location.search).get('tab');
+    if (initial === 'contractors') selectTab('contractors');
+  })();
+</script>
+{% endblock %}

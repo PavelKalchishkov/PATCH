@@ -1,6 +1,8 @@
+from datetime import timedelta
 from uuid import uuid4
 
 from django import forms
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import DatabaseError, transaction
@@ -8,25 +10,32 @@ from django.db.models import Prefetch
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
-from django.views.decorators.http import require_http_methods, require_safe
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from registry import workflow
+from registry.catalog import CATEGORY_NAMES
 from registry.models import Contract, RepairTask, RepairTaskItem, RoadReport, TaskInspection
 
 
 class ContractChoice(forms.ModelChoiceField):
     def label_from_instance(self, contract):
-        return f"{contract.contract_number} · {contract.contractor.company_name}"
+        scopes = ", ".join(
+            str(CATEGORY_NAMES.get(code, code))
+            for code in sorted(cc.category for cc in contract.contractcategory_set.all())
+        )
+        scope_part = f" · {scopes}" if scopes else ""
+        return f"{contract.contract_number} · {contract.contractor.company_name}{scope_part} ({contract.valid_until:%d.%m.%Y})"
 
 
 class ReportChoices(forms.ModelMultipleChoiceField):
     def label_from_instance(self, report):
-        place = report.street.name_bg if report.street else report.district.name_bg
-        return f"{report.catalog.name_bg} · {place} · {str(report.pk)[:8]}"
+        place = report.street.name_bg if report.street else report.zone_label
+        category = CATEGORY_NAMES.get(report.catalog.category, report.catalog.category)
+        return f"{report.catalog.name} ({category}) · {place} · {str(report.pk)[:8]}"
 
 
 class AssignmentForm(forms.Form):
-    contract = ContractChoice(queryset=Contract.objects.none(), label=_("Contract"))
+    contract = ContractChoice(queryset=Contract.objects.none(), label=_("Contract"), empty_label="—")
     reports = ReportChoices(queryset=RoadReport.objects.none(), label=_("Verified reports"),
                             widget=forms.CheckboxSelectMultiple)
     deadline = forms.DateTimeField(label=_("Deadline"), widget=forms.DateTimeInput(attrs={"type": "datetime-local"}))
@@ -37,9 +46,9 @@ class AssignmentForm(forms.Form):
         today = timezone.localdate()
         self.fields["contract"].queryset = Contract.objects.filter(
             is_active=True, contractor__is_active=True, valid_from__lte=today, valid_until__gte=today,
-        ).select_related("contractor").order_by("contract_number")
+        ).select_related("contractor").prefetch_related("contractcategory_set").order_by("contract_number")
         self.fields["reports"].queryset = RoadReport.objects.filter(status="verified").select_related(
-            "catalog", "district", "street"
+            "catalog", "zone", "street"
         ).order_by("created_at", "pk")
 
     def clean_deadline(self):
@@ -82,11 +91,11 @@ def create(request):
 def visible_tasks(user):
     tasks = RepairTask.objects.select_related("contract__contractor").prefetch_related(
         "repairtaskitem_set__report__catalog", "repairtaskitem_set__report__street",
-        "repairtaskitem_set__report__district",
+        "repairtaskitem_set__report__zone",
     ).order_by("-created_at")
     if user.is_contractor:
         tasks = tasks.filter(contract__contractor_id=user.contractor_id)
-    elif not user.is_inspector:
+    elif not (user.is_inspector or user.role == "admin"):
         raise PermissionDenied
     return tasks
 
@@ -94,22 +103,152 @@ def visible_tasks(user):
 @login_required
 @require_safe
 def listing(request):
-    return render(request, "repairs/assignments.html", {"tasks": visible_tasks(request.user)})
+    tasks = list(visible_tasks(request.user))
+    # A cancelled reservation is only listed under its own tab.
+    groups = {"all": [task for task in tasks if task.stage != "closed"]}
+    for stage in RepairTask.STAGE_LABELS:
+        groups[stage] = [task for task in tasks if task.stage == stage]
+    labels = {"all": _("All"), **RepairTask.STAGE_LABELS}
+    if request.user.role == "admin":
+        groups["dates"] = [task for task in tasks if task.requested_to and task.stage != "closed"]
+        labels["dates"] = _("Date requests")
+    tab = request.GET.get("tab")
+    if tab not in groups:
+        tab = "all"
+    tabs = [(key, labels[key], len(group)) for key, group in groups.items()]
+    return render(request, "repairs/assignments.html", {"tasks": groups[tab], "tabs": tabs, "tab": tab})
 
 
-ACTION_LABELS = {
-    "accepted": _("Accept task"), "postpone_requested": _("Request postponement"), "declined": _("Decline"),
-    "revise": _("Revise assignment"), "cancel": _("Cancel assignment"),
-}
+class DatesForm(forms.Form):
+    finish_from = forms.DateField(label=_("Finished no earlier than"), widget=forms.DateInput(attrs={"type": "date"}))
+    finish_to = forms.DateField(label=_("Finished no later than"), widget=forms.DateInput(attrs={"type": "date"}))
+
+    new_work = True  # a first estimate cannot start in the past
+
+    def clean(self):
+        data = super().clean()
+        first, last = data.get("finish_from"), data.get("finish_to")
+        today = timezone.localdate()
+        if first and last:
+            if last < first:
+                self.add_error("finish_to", _("The second date can't be before the first."))
+            elif (first if self.new_work else last) < today:
+                self.add_error("finish_from" if self.new_work else "finish_to", _("Choose a date that hasn't passed."))
+            elif last > today + timedelta(days=365):
+                self.add_error("finish_to", _("Choose a date within a year."))
+        return data
+
+
+class DateChangeForm(DatesForm):
+    new_work = False
+    reason = forms.CharField(label=_("Why do the dates need to change?"), max_length=2000,
+                             widget=forms.Textarea(attrs={"rows": 3}))
+
+
+def suggested_dates():
+    today = timezone.localdate()
+    return {"finish_from": today + timedelta(days=3), "finish_to": today + timedelta(days=10)}
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def reserve(request, report_id):
+    if not request.user.is_contractor:
+        raise PermissionDenied
+    report = workflow.reservable(request.user).select_related("catalog", "zone", "street").filter(pk=report_id).first()
+    if not report:
+        messages.error(request, _("That report can't be reserved any more."))
+        return redirect("repairs:available")
+    form = DatesForm(request.POST or None, initial=suggested_dates())
+    if form.is_valid():
+        try:
+            workflow.reserve(request.user.pk, report.pk, **form.cleaned_data)
+        except (PermissionError, ValueError, DatabaseError):
+            messages.error(request, _("That report can't be reserved any more."))
+            return redirect("repairs:available")
+        messages.success(request, _("Reserved. Start the work from here when you're ready."))
+        return redirect("repairs:assignments")
+    return render(request, "repairs/reserve.html", {"report": report, "form": form},
+                  status=400 if request.method == "POST" else 200)
+
+
+def own_task(request, task_id):
+    if not request.user.is_contractor:
+        raise PermissionDenied
+    return get_object_or_404(visible_tasks(request.user), pk=task_id)
+
+
+@login_required
+@require_POST
+def start(request, task_id):
+    task = own_task(request, task_id)
+    dates = {}
+    if not task.finish_to:
+        # A task an inspector assigned has no dates yet, so they are asked for with Start.
+        form = DatesForm(request.POST)
+        if not form.is_valid():
+            messages.error(request, " ".join(error for errors in form.errors.values() for error in errors))
+            return redirect("repairs:assignments")
+        dates = form.cleaned_data
+    try:
+        workflow.start(request.user.pk, task.pk, **dates)
+    except (ValueError, DatabaseError):
+        messages.error(request, _("The assignment changed. Reopen it before submitting."))
+    return redirect("repairs:assignments")
+
+
+@login_required
+@require_POST
+def release(request, task_id):
+    task = own_task(request, task_id)
+    try:
+        if task.stage != "reserved":
+            raise ValueError
+        workflow.respond(request.user.pk, task.pk, "declined", "Reservation cancelled")
+    except (ValueError, DatabaseError):
+        messages.error(request, _("The assignment changed. Reopen it before submitting."))
+    else:
+        messages.success(request, _("Reservation cancelled. The report is available again."))
+    return redirect("repairs:assignments")
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def change_dates(request, task_id):
+    task = own_task(request, task_id)
+    if task.stage not in {"reserved", "progress"}:
+        raise PermissionDenied
+    initial = {"finish_from": task.finish_from, "finish_to": task.finish_to} if task.finish_to else suggested_dates()
+    form = DateChangeForm(request.POST or None, initial=initial)
+    if form.is_valid():
+        workflow.request_dates(request.user.pk, task.pk, **form.cleaned_data)
+        messages.success(request, _("Sent to the admin. The old dates stay until it is approved."))
+        return redirect("repairs:assignments")
+    return render(request, "repairs/dates_form.html", {"task": task, "form": form},
+                  status=400 if request.method == "POST" else 200)
+
+
+@login_required
+@require_POST
+def decide_dates(request, task_id):
+    if request.user.role != "admin" or request.POST.get("decision") not in {"approve", "reject"}:
+        raise PermissionDenied
+    task = get_object_or_404(RepairTask, pk=task_id)
+    try:
+        workflow.decide_dates(request.user.pk, task.pk, request.POST["decision"] == "approve")
+    except ValueError:
+        messages.error(request, _("The assignment changed. Reopen it before submitting."))
+    return redirect("repairs:assignment", task.pk)
+
+
+ACTION_LABELS = {"revise": _("Revise assignment"), "cancel": _("Cancel assignment")}
 
 
 def available_actions(user, task):
-    awaiting = task.status in {"assigned", "postpone_requested"}
-    if user.is_contractor:
-        return ["accepted", "postpone_requested", "declined"] if awaiting else []
-    if awaiting:
-        return ["revise", "cancel"]
-    return [] if task.status in {"approved", "declined", "cancelled"} else ["cancel"]
+    """What an inspector can do. Contractors act through Start, Finish and Change dates instead."""
+    if not user.is_inspector or task.status in {"approved", "declined", "cancelled"}:
+        return []
+    return ["revise", "cancel"] if task.status in {"assigned", "postpone_requested"} else ["cancel"]
 
 
 class ActionForm(forms.Form):
@@ -118,10 +257,7 @@ class ActionForm(forms.Form):
     def __init__(self, action, task, data=None):
         super().__init__(data, initial={"version": task.updated_at.isoformat(), "deadline": task.deadline,
                                        "instructions": task.instructions})
-        if action == "accepted":
-            self.fields["team"] = forms.CharField(label=_("Team"), max_length=255)
-        else:
-            self.fields["reason"] = forms.CharField(label=_("Reason"), widget=forms.Textarea)
+        self.fields["reason"] = forms.CharField(label=_("Reason"), widget=forms.Textarea)
         if action == "revise":
             self.fields["deadline"] = forms.DateTimeField(label=_("Deadline"), widget=forms.DateTimeInput(
                 format="%Y-%m-%dT%H:%M", attrs={"type": "datetime-local"}))
@@ -142,7 +278,7 @@ def detail(request, task_id):
     posting = request.method == "POST"
     if posting:
         tasks = tasks.select_for_update(of=("self",))
-    items = RepairTaskItem.objects.select_related("report__catalog", "report__street", "report__district").prefetch_related(
+    items = RepairTaskItem.objects.select_related("report__catalog", "report__street", "report__zone").prefetch_related(
         Prefetch("taskinspection_set", queryset=TaskInspection.objects.order_by("submitted_at", "pk"))
     ).order_by("added_at", "pk")
     task = get_object_or_404(tasks.prefetch_related(None).prefetch_related(Prefetch("repairtaskitem_set", queryset=items)),
@@ -163,10 +299,8 @@ def detail(request, task_id):
             else:
                 if action == "revise":
                     workflow.revise(request.user.pk, task.pk, values["deadline"], values["instructions"], values["reason"])
-                elif action == "cancel":
-                    workflow.cancel(request.user.pk, task.pk, values["reason"])
                 else:
-                    workflow.respond(request.user.pk, task.pk, action, values.get("reason", ""), values.get("team", ""))
+                    workflow.cancel(request.user.pk, task.pk, values["reason"])
                 return redirect("repairs:assignment", task.pk)
         elif posting:
             status = 400

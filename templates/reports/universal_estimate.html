@@ -1,0 +1,202 @@
+{% extends "base.html" %}
+{% load i18n app_text %}
+{% block title %}{% trans "Create cost estimate" %} · {{ report.catalog.name }}{% endblock %}
+{% block content %}
+<section class="card">
+  <p><a class="back-link" href="{% url 'reports:registry_detail' report.pk %}">‹ {{ report.catalog.name }} · {{ report.zone_label }}</a></p>
+  <h2>{% trans "Create cost estimate" %}</h2>
+  {% if report.catalog.repair_method %}
+    <p class="muted">{{ report.catalog.repair_method }}</p>
+  {% endif %}
+
+  <div class="tabs" role="tablist">
+    <a class="tab {% if mode == 'quick' %}is-active{% endif %}" href="?mode=quick">{% trans "Quick catalog estimate" %}</a>
+    <a class="tab {% if mode == 'boq' %}is-active{% endif %}" href="?mode=boq">{% trans "BOQ builder (price list)" %}</a>
+    {% if report.catalog.damage_code == "POTHOLE" %}
+      <a class="tab" href="{% url 'reports:measured_estimate' report.pk %}">{% trans "Measured asphalt repair" %}</a>
+    {% endif %}
+  </div>
+
+  {% if errors %}
+    <ul class="errorlist">
+      {% for error in errors %}<li>{{ error }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+
+  {% if mode == "quick" %}
+    {% if rate_source == "custom" %}
+      <p class="notice">{% blocktrans with unit=report.catalog.unit %}A custom catalog price is set: {{ effective_rate }} € per {{ unit }}.{% endblocktrans %}</p>
+    {% elif rate_source == "base" %}
+      <p class="notice">
+        {% blocktrans with unit=report.catalog.unit %}Base catalog price: {{ effective_rate }} € per {{ unit }} (EUR excluding VAT).{% endblocktrans %}
+        {% if price_info %} {{ price_info.label }} · € {{ price_info.low }}–{{ price_info.high }}{% endif %}
+      </p>
+    {% else %}
+      <p class="notice">
+        {% trans "This damage type has no catalog price yet. Enter a unit rate for this estimate." %}
+        {% if user.is_admin_role %}
+          <a href="{% url 'damages:catalog' %}">{% trans "Set catalog price" %}</a>
+        {% endif %}
+      </p>
+    {% endif %}
+
+    <form method="post">{% csrf_token %}
+      <input type="hidden" name="mode" value="quick">
+      <p>
+        <label for="id_quantity">{% trans "Quantity" %} ({{ report.catalog.unit }})</label>
+        <input id="id_quantity" class="input" type="text" inputmode="decimal" name="quantity" value="{{ quantity }}" required>
+      </p>
+      {% if rate_source == "manual" %}
+        <p>
+          <label for="id_unit_rate">{% trans "Unit rate (EUR excl. VAT)" %} / {{ report.catalog.unit }}</label>
+          <input id="id_unit_rate" class="input" type="text" inputmode="decimal" name="unit_rate" value="{{ unit_rate }}" required>
+        </p>
+      {% endif %}
+      <button class="btn" type="submit" name="action" value="preview">{% trans "Calculate estimate" %}</button>
+
+      {% if lines %}
+        <h3>{% trans "Estimate preview" %}</h3>
+        <table class="table">
+          <thead><tr><th>{% trans "Item" %}</th><th>{% trans "Quantity" %}</th><th>{% trans "Unit rate" %}</th><th>{% trans "Amount" %}</th></tr></thead>
+          <tbody>{% for line in lines %}<tr><td>{{ line.name|app_text }}</td><td>{{ line.quantity }} {{ line.unit|unit_text }}</td><td>{{ line.rate }} €</td><td>{{ line.amount }} €</td></tr>{% endfor %}</tbody>
+        </table>
+        <p><strong>{{ total|floatformat:2 }} € {% trans "excluding VAT" %}</strong> · <span class="muted">{{ total_with_vat|floatformat:2 }} € {% trans "Incl. 20% VAT" %}</span></p>
+        <input type="hidden" name="preview" value="{{ preview }}">
+        <button class="btn" type="submit" name="action" value="confirm">{% trans "Confirm damage and estimate" %}</button>
+      {% endif %}
+    </form>
+  {% else %}
+    {% if book %}
+      <p class="muted">{{ book.filename }} · {{ book.sha256|slice:":12" }} · EUR {% trans "excluding VAT" %}</p>
+    {% else %}
+      <p class="notice">{% trans "No reference price book imported yet. You can still add custom BOQ lines below." %}</p>
+    {% endif %}
+
+    <form method="post" id="boq-form">{% csrf_token %}
+      <input type="hidden" name="mode" value="boq">
+      <p>
+        <label for="id_price_level">{% trans "Price level" %}</label>
+        <select id="id_price_level" class="input" name="price_level">
+          <option value="low" {% if price_level == "low" %}selected{% endif %}>{% trans "Min" %}</option>
+          <option value="rate" {% if price_level == "rate" %}selected{% endif %}>{% trans "Middle" %}</option>
+          <option value="high" {% if price_level == "high" %}selected{% endif %}>{% trans "Max" %}</option>
+        </select>
+      </p>
+
+      {% if grouped_entries %}
+        <h3>{% trans "Price list items" %}</h3>
+        <div id="entry-rows" class="boq-list">
+          {% for row in entry_rows %}
+            <div class="boq-row">
+              <select class="input" name="entry_id[]" aria-label="{% trans 'Price list item' %}">
+                <option value="">— {% trans "Select price list item" %} —</option>
+                {% for cat, entries in grouped_entries %}
+                  <optgroup label="{{ cat }}">
+                    {% for entry in entries %}
+                      <option value="{{ entry.pk }}" {% if row.entry_id == entry.pk|stringformat:"s" %}selected{% endif %}>
+                        №{{ entry.number }} · {{ entry.name }} ({{ entry.unit }}) — € {{ entry.low }} / € {{ entry.rate }} / € {{ entry.high }}
+                      </option>
+                    {% endfor %}
+                  </optgroup>
+                {% endfor %}
+              </select>
+              <input class="input boq-qty" type="text" inputmode="decimal" name="entry_qty[]" value="{{ row.qty }}" placeholder="{% trans 'Quantity' %}" aria-label="{% trans 'Quantity' %}">
+              <button class="btn ghost btn-sm boq-remove" type="button">{% trans "Remove" %}</button>
+            </div>
+          {% endfor %}
+        </div>
+        <p><button class="btn ghost btn-sm" type="button" id="add-entry-row">+ {% trans "Add price list item" %}</button></p>
+      {% endif %}
+
+      <h3>{% trans "Custom BOQ lines" %}</h3>
+      <div id="custom-rows" class="boq-list">
+        {% for row in custom_rows %}
+          <div class="boq-custom-row">
+            <select class="input" name="custom_type[]" aria-label="{% trans 'Line type' %}">
+              <option value="material" {% if row.type == "material" %}selected{% endif %}>{% trans "Material" %}</option>
+              <option value="labor" {% if row.type == "labor" %}selected{% endif %}>{% trans "Labor" %}</option>
+              <option value="machinery" {% if row.type == "machinery" %}selected{% endif %}>{% trans "Machinery" %}</option>
+            </select>
+            <input class="input" type="text" name="custom_name[]" maxlength="150" value="{{ row.name }}" placeholder="{% trans 'Item or service' %}" aria-label="{% trans 'Item or service' %}">
+            <input class="input boq-qty" type="text" inputmode="decimal" name="custom_qty[]" value="{{ row.qty }}" placeholder="{% trans 'Quantity' %}" aria-label="{% trans 'Quantity' %}">
+            <input class="input boq-unit" type="text" name="custom_unit[]" maxlength="20" value="{{ row.unit }}" placeholder="{% trans 'Unit' %}" aria-label="{% trans 'Unit' %}">
+            <input class="input boq-rate" type="text" inputmode="decimal" name="custom_rate[]" value="{{ row.rate }}" placeholder="{% trans 'Unit rate' %} (€)" aria-label="{% trans 'Unit rate' %}">
+            <button class="btn ghost btn-sm boq-remove" type="button">{% trans "Remove" %}</button>
+          </div>
+        {% endfor %}
+      </div>
+      <p><button class="btn ghost btn-sm" type="button" id="add-custom-row">+ {% trans "Add custom line" %}</button></p>
+
+      <button class="btn" type="submit" name="action" value="preview">{% trans "Calculate estimate" %}</button>
+
+      {% if lines %}
+        <h3>{% trans "Estimate preview" %}</h3>
+        <table class="table">
+          <thead><tr><th>{% trans "Item" %}</th><th>{% trans "Quantity" %}</th><th>{% trans "Unit rate" %}</th><th>{% trans "Amount" %}</th></tr></thead>
+          <tbody>{% for line in lines %}<tr><td>{{ line.name|app_text }}</td><td>{{ line.quantity }} {{ line.unit|unit_text }}</td><td>{{ line.rate }} €</td><td>{{ line.amount }} €</td></tr>{% endfor %}</tbody>
+        </table>
+        <p><strong>{{ total|floatformat:2 }} € {% trans "excluding VAT" %}</strong> · <span class="muted">{{ total_with_vat|floatformat:2 }} € {% trans "Incl. 20% VAT" %}</span></p>
+        <input type="hidden" name="preview" value="{{ preview }}">
+        <button class="btn" type="submit" name="action" value="confirm">{% trans "Confirm damage and estimate" %}</button>
+      {% endif %}
+    </form>
+
+    <template id="entry-row-tpl">
+      <div class="boq-row">
+        <select class="input" name="entry_id[]" aria-label="{% trans 'Price list item' %}">
+          <option value="">— {% trans "Select price list item" %} —</option>
+          {% for cat, entries in grouped_entries %}
+            <optgroup label="{{ cat }}">
+              {% for entry in entries %}
+                <option value="{{ entry.pk }}">
+                  №{{ entry.number }} · {{ entry.name }} ({{ entry.unit }}) — € {{ entry.low }} / € {{ entry.rate }} / € {{ entry.high }}
+                </option>
+              {% endfor %}
+            </optgroup>
+          {% endfor %}
+        </select>
+        <input class="input boq-qty" type="text" inputmode="decimal" name="entry_qty[]" value="" placeholder="{% trans 'Quantity' %}" aria-label="{% trans 'Quantity' %}">
+        <button class="btn ghost btn-sm boq-remove" type="button">{% trans "Remove" %}</button>
+      </div>
+    </template>
+    <template id="custom-row-tpl">
+      <div class="boq-custom-row">
+        <select class="input" name="custom_type[]" aria-label="{% trans 'Line type' %}">
+          <option value="material">{% trans "Material" %}</option>
+          <option value="labor">{% trans "Labor" %}</option>
+          <option value="machinery">{% trans "Machinery" %}</option>
+        </select>
+        <input class="input" type="text" name="custom_name[]" maxlength="150" value="" placeholder="{% trans 'Item or service' %}" aria-label="{% trans 'Item or service' %}">
+        <input class="input boq-qty" type="text" inputmode="decimal" name="custom_qty[]" value="" placeholder="{% trans 'Quantity' %}" aria-label="{% trans 'Quantity' %}">
+        <input class="input boq-unit" type="text" name="custom_unit[]" maxlength="20" value="" placeholder="{% trans 'Unit' %}" aria-label="{% trans 'Unit' %}">
+        <input class="input boq-rate" type="text" inputmode="decimal" name="custom_rate[]" value="" placeholder="{% trans 'Unit rate' %} (€)" aria-label="{% trans 'Unit rate' %}">
+        <button class="btn ghost btn-sm boq-remove" type="button">{% trans "Remove" %}</button>
+      </div>
+    </template>
+  {% endif %}
+</section>
+{% endblock %}
+{% block extra_js %}
+<script>
+  document.getElementById('add-entry-row')?.addEventListener('click', () => {
+    const tpl = document.getElementById('entry-row-tpl');
+    if (tpl) document.getElementById('entry-rows').appendChild(tpl.content.cloneNode(true));
+  });
+  document.getElementById('add-custom-row')?.addEventListener('click', () => {
+    const tpl = document.getElementById('custom-row-tpl');
+    if (tpl) document.getElementById('custom-rows').appendChild(tpl.content.cloneNode(true));
+  });
+  document.getElementById('boq-form')?.addEventListener('click', (event) => {
+    const btn = event.target.closest('.boq-remove');
+    if (!btn) return;
+    const row = btn.closest('.boq-row, .boq-custom-row');
+    const list = row.parentElement;
+    if (list.children.length > 1) {
+      row.remove();
+    } else {
+      row.querySelectorAll('input').forEach((el) => { el.value = ''; });
+      row.querySelectorAll('select').forEach((el) => { el.selectedIndex = 0; });
+    }
+  });
+</script>
+{% endblock %}

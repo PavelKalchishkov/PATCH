@@ -18,13 +18,27 @@
   </nav>
 
   {% if tab == "damages" %}
-  {% if registry_reports %}
-  <h3>{% trans "Registry reports awaiting review" %}</h3>
-  <ul>{% for report in registry_reports %}
-    <li><a href="{% url 'reports:registry_detail' report.pk %}">{{ report.catalog.name_bg }} · {{ report.district.name_bg }}{% if report.street %} · {{ report.street.name_bg }}{% endif %}</a></li>
+  <p class="muted small tab-help">{% trans "Open a report to see it on the map, then approve or reject it." %}</p>
+  <ul class="review-list">{% for report in registry_reports %}
+    <li>
+      <a class="review-card" href="{% url 'damages:map' %}?report={{ report.pk }}">
+        <img class="review-thumb" src="{% url 'reports:original' report.pk %}" alt="" loading="lazy">
+        <span class="review-body">
+          <strong>{{ report.catalog.name }}</strong>
+          <span class="muted">{% if report.street %}{{ report.street.street_type }} {{ report.street.name_bg }}, {% endif %}{{ report.zone_label }}</span>
+          {% if report.citizen_description %}<span class="review-text">{{ report.citizen_description|truncatechars:90 }}</span>{% endif %}
+          <span class="muted small">{{ report.user.full_name|default:"—" }} · {{ report.created_at|date:"d.m.Y H:i" }}</span>
+        </span>
+        <span class="review-side">
+          <span class="badge processing">{% if report.status == "pending_manual_review" %}{{ report.status_label }}{% else %}{% trans "Awaiting review" %}{% endif %}</span>
+          <span class="btn btn-sm">{% trans "Review" %}</span>
+        </span>
+      </a>
+    </li>
   {% endfor %}</ul>
-  {% endif %}
-  <p class="muted small tab-help">{% trans "Confirm the detected damage, flag spam and duplicates, then verify or reject. The count shows reports still waiting for a decision." %}</p>
+  {% if not registry_reports and not reports %}<p class="muted">{% trans "No reports to review." %}</p>{% endif %}
+  {% if reports %}
+  <h3>{% trans "Older reports" %}</h3>
   <table class="table">
     <thead><tr><th>{% trans "Street" %}</th><th>{% trans "Citizen" %}</th><th>{% trans "Status" %}</th><th>{% trans "Flags" %}</th></tr></thead>
     <tbody>
@@ -48,11 +62,10 @@
           {% with n=report.confirmations.count %}{% if n %}<span class="badge processing">{% blocktrans count counter=n %}+{{ counter }} photo{% plural %}+{{ counter }} photos{% endblocktrans %}</span>{% endif %}{% endwith %}
         </td>
       </tr>
-      {% empty %}
-      <tr><td colspan="4" class="muted">{% trans "No reports to review." %}</td></tr>
       {% endfor %}
     </tbody>
   </table>
+  {% endif %}
   {% else %}
   <p class="muted small tab-help">{% trans "Contractors marked these repairs finished. Check the photos, then approve them or send them back. Oldest first." %}</p>
   <table class="table">
@@ -61,7 +74,7 @@
       {% for task in repairs %}
       <tr class="click-row">
         <td><a class="row-cover" href="{% url 'repairs:detail' task.id %}">{{ task.title }}</a></td>
-        <td>{% with det=task.damages.all|first %}{{ det.report.street_name|default:det.report.district|default:"—" }}{% endwith %}</td>
+        <td>{% with det=task.damages.all|first %}{{ det.report.street_name|default:det.report.zone|default:"—" }}{% endwith %}</td>
         <td>{{ task.team|default:task.assigned_to.full_name|default:"—" }}</td>
         <td>{{ task.updated_at|date:"d.m.Y H:i" }}</td>
       </tr>

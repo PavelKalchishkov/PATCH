@@ -9,7 +9,7 @@ from django.utils import timezone
 from accounts.models import User
 from registry import workflow as flow
 from registry.demo_geography import CATALOG, seed_geography
-from registry.models import (BOQItem, CityDistrict, Contract, ContractCategory, Contractor, DamageCatalog,
+from registry.models import (BOQItem, Zone, Contract, ContractCategory, Contractor, DamageCatalog,
                              DamageDetection, RepairTask, RepairTaskItem)
 
 
@@ -24,7 +24,7 @@ class Command(BaseCommand):
         if RepairTask.objects.filter(task_number=number).exists():
             self.stdout.write("Demo already present.")
             return
-        if (CityDistrict.objects.exclude(code__in=["DEMO_RUSE", "DEMO_RUSE_EAST"]).exists()
+        if (Zone.objects.exclude(code__in=["DEMO_RUSE", "DEMO_RUSE_EAST"]).exists()
                 or DamageCatalog.objects.exclude(damage_code__in=[row[0] for row in CATALOG]).exists()):
             raise CommandError("Workshop expects the demo geography and catalog.")
         seed_geography()

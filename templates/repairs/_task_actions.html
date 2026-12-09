@@ -1,0 +1,27 @@
+{% load i18n %}
+{% if user.is_contractor %}
+  <div class="task-actions">
+    {% if task.stage == "reserved" %}
+      <form method="post" action="{% url 'repairs:start' task.pk %}" class="task-start">{% csrf_token %}
+        {% if not task.finish_to %}
+          <label>{% trans "Finished no earlier than" %} <input class="input" type="date" name="finish_from" required></label>
+          <label>{% trans "Finished no later than" %} <input class="input" type="date" name="finish_to" required></label>
+        {% endif %}
+        <button class="btn" type="submit">{% trans "Start work" %}</button>
+      </form>
+    {% elif task.stage == "progress" %}
+      {% for item in task.repairtaskitem_set.all %}{% if item.can_submit_proof %}
+        <a class="btn" href="{% url 'repairs:submit_proof' task.pk item.pk %}">{% trans "Finish" %}{% if task.repairtaskitem_set.all|length > 1 %}: {{ item.report.catalog.name }}{% endif %}</a>
+      {% endif %}{% endfor %}
+    {% endif %}
+    {% if task.stage == "reserved" or task.stage == "progress" %}
+      {% if task.finish_to and not task.requested_to %}<a class="btn ghost" href="{% url 'repairs:change_dates' task.pk %}">{% trans "Change dates" %}</a>{% endif %}
+    {% endif %}
+    {% if task.stage == "reserved" and task.status != "accepted" %}
+      <form method="post" action="{% url 'repairs:release' task.pk %}"
+            onsubmit="return confirm('{% filter escapejs %}{% trans "Cancel this reservation? The report becomes available to others." %}{% endfilter %}');">{% csrf_token %}
+        <button class="btn ghost" type="submit">{% trans "Cancel reservation" %}</button>
+      </form>
+    {% endif %}
+  </div>
+{% endif %}

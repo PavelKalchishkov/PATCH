@@ -2,14 +2,18 @@
 {% load i18n %}
 {% block title %}{% trans "Public reports" %}{% endblock %}
 {% block content %}
+<nav class="crumbs" aria-label="{% trans 'You are here' %}">
+  <a href="{% url 'damages:map' %}">{% trans "Public map" %}</a>
+  <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
+  <a href="{% url 'damages:stat_zone' zone.pk %}">{{ zone.name_bg }}</a>
+  <span aria-current="page">{% if street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</span>
+</nav>
 <section class="card">
-  <a href="{% url 'damages:statistics' %}">{% trans "District statistics" %}</a> /
-  <a href="{% url 'damages:stat_district' district.pk %}">{{ district.name_bg }}</a>
   <h1>{% if street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</h1>
   <table class="table">
     <thead><tr><th>{% trans "Damages" %}</th><th>{% trans "Status" %}</th><th>{% trans "Priority" %}</th><th>{% trans "Submitted" %}</th></tr></thead>
     <tbody>{% for id, name, status, priority, created in reports %}
-      <tr><td>{{ name }} · {{ id|stringformat:"s"|slice:":8" }}</td><td>{{ status }}</td><td>{{ priority }}</td><td>{{ created }}</td></tr>
+      <tr><td><a href="{% url 'damages:public_report' id %}">{{ name }} · {{ id|stringformat:"s"|slice:":8" }}</a></td><td>{{ status }}</td><td>{{ priority }}</td><td>{{ created }}</td></tr>
     {% empty %}<tr><td colspan="4">{% trans "The register is empty." %}</td></tr>{% endfor %}</tbody>
   </table>
 </section>

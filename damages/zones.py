@@ -1,0 +1,171 @@
+"""Registered zones (city zones): the public map data and the admin editor."""
+import json
+import logging
+import uuid
+from pathlib import Path
+
+from django.conf import settings
+from django.contrib.gis.geos import MultiPolygon, Polygon
+from django.db import IntegrityError, connection, transaction
+from django.db.models import ProtectedError
+from django.http import JsonResponse
+from django.shortcuts import get_object_or_404, render
+from django.utils.translation import gettext as _
+from django.views.decorators.http import require_GET, require_POST
+
+from accounts.mixins import role_required
+from accounts.models import UserRole
+from registry.models import Zone, RoadReport, Street
+
+MAX_POINTS = 2000
+logger = logging.getLogger(__name__)
+SUGGESTIONS = "docs/reference/ruse-zone-drafts.geojson"
+
+
+def _feature(zone, **extra):
+    return {
+        "type": "Feature",
+        "geometry": json.loads(zone.boundary_geom.geojson),
+        "properties": {"id": zone.pk, "name": zone.name_bg, "reports_closed": zone.is_closed, **extra},
+    }
+
+
+def _collection(features):
+    return {"type": "FeatureCollection", "features": features}
+
+
+@require_GET
+def zones_geojson(request):
+    """Zone names and outlines; public, so every map can show where reports are accepted."""
+    return JsonResponse(_collection([_feature(z) for z in Zone.objects.order_by("name_bg")]))
+
+
+@role_required(UserRole.ADMIN)
+def zone_editor(request):
+    zones = Zone.objects.order_by("name_bg")
+    source = Path(settings.BASE_DIR) / SUGGESTIONS
+    suggestions = json.loads(source.read_text(encoding="utf-8")) if source.exists() else _collection([])
+    taken = {z.name_bg.casefold() for z in zones}
+    suggestions["features"] = [f for f in suggestions["features"] if f["properties"]["name"].casefold() not in taken]
+    return render(request, "damages/zone_editor.html", {
+        "zones": _collection([_feature(z) for z in zones]),
+        "suggestions": suggestions,
+    })
+
+
+def _error(message, status=400):
+    return JsonResponse({"error": message}, status=status)
+
+
+def _polygon(points):
+    """A valid single polygon from [[lng, lat], ...], or None if the points can't make one."""
+    try:
+        ring = [(float(lng), float(lat)) for lng, lat in points]
+    except (TypeError, ValueError):
+        return None
+    if len(ring) > 1 and ring[0] == ring[-1]:
+        ring.pop()
+    if not 3 <= len(ring) <= MAX_POINTS:
+        return None
+    if any(not (-180 <= lng <= 180 and -90 <= lat <= 90) for lng, lat in ring):
+        return None
+    polygon = Polygon(ring + ring[:1], srid=4326)
+    return polygon if polygon.valid and polygon.area > 0 else None
+
+
+@role_required(UserRole.ADMIN)
+@require_POST
+def save_zone(request):
+    """Create a zone, or rename and reshape an existing one."""
+    try:
+        data = json.loads(request.body)
+        zone_id, name = data.get("id"), str(data.get("name", "")).strip()
+        zone_id = None if zone_id is None else int(zone_id)
+    except (ValueError, TypeError, AttributeError):
+        return _error(_("The zone couldn't be read."))
+    zone = get_object_or_404(Zone, pk=zone_id) if zone_id is not None else None
+    if not name or len(name) > 100:
+        return _error(_("Give the zone a name of up to 100 characters."))
+    if Zone.objects.filter(name_bg__iexact=name).exclude(pk=zone_id).exists():
+        return _error(_("Another zone already has this name."))
+
+    boundary = None
+    if data.get("points") is not None:
+        polygon = _polygon(data["points"])
+        if polygon is None:
+            return _error(_("The outline needs at least 3 points and its lines must not cross."))
+        boundary = MultiPolygon(polygon, srid=4326)
+    elif zone is None:
+        return _error(_("Draw the outline of the zone first."))
+
+    if zone and boundary:
+        outside = RoadReport.objects.filter(zone=zone).exclude(geom__coveredby=boundary).count()
+        if outside:
+            return _error(_("This outline would leave %(count)s existing reports outside the zone.") % {"count": outside})
+    if zone is None:
+        zone = Zone(code=f"ZONE_{uuid.uuid4().hex[:12]}")
+    zone.name_bg = name
+    if "reports_closed" in data:
+        zone.is_closed = data["reports_closed"] is True
+    if boundary:
+        zone.boundary_geom = boundary
+        zone.center_geom = boundary.point_on_surface
+    try:
+        with transaction.atomic():
+            zone.save()
+    except IntegrityError:
+        return _error(_("Another zone already has this name."))
+    return JsonResponse({"zone": _feature(zone)})
+
+
+def _contents(zone):
+    """What deleting the zone would take with it."""
+    with connection.cursor() as cursor:
+        cursor.execute("""SELECT count(*), count(*) FILTER (WHERE zone_id <> %s) FROM road_reports
+                          WHERE id IN (SELECT patch_zone_reports(%s))""", [zone.pk, zone.pk])
+        reports, elsewhere = cursor.fetchone()
+        cursor.execute("""
+            SELECT count(*) FILTER (WHERE gone = total), count(*) FILTER (WHERE gone < total) FROM (
+                SELECT count(*) AS total,
+                       count(*) FILTER (WHERE report_id IN (SELECT patch_zone_reports(%s))) AS gone
+                FROM repair_task_items GROUP BY task_id
+            ) AS tasks WHERE gone > 0""", [zone.pk])
+        tasks_deleted, tasks_changed = cursor.fetchone()
+    return {"reports": reports, "elsewhere": elsewhere, "streets": Street.objects.filter(zone=zone).count(),
+            "tasks_deleted": tasks_deleted, "tasks_changed": tasks_changed}
+
+
+@role_required(UserRole.ADMIN)
+@require_GET
+def zone_contents(request, zone_id):
+    return JsonResponse(_contents(get_object_or_404(Zone, pk=zone_id)))
+
+
+@role_required(UserRole.ADMIN)
+@require_POST
+def delete_zone(request, zone_id):
+    """Delete an unused zone. A zone in use goes only when the admin types its name."""
+    zone = get_object_or_404(Zone, pk=zone_id)
+    try:
+        confirm_name = json.loads(request.body or "{}").get("confirm_name")
+    except (ValueError, AttributeError):
+        return _error(_("The zone couldn't be read."))
+    if confirm_name is None:
+        in_use = _("This zone has streets or reports, so deleting it needs an extra confirmation.")
+        if Street.objects.filter(zone=zone).exists() or RoadReport.objects.filter(zone=zone).exists():
+            return _error(in_use, status=409)
+        try:
+            with transaction.atomic():
+                zone.delete()
+        except (ProtectedError, IntegrityError):
+            return _error(in_use, status=409)
+    else:
+        if str(confirm_name).strip() != zone.name_bg:
+            return _error(_("The name doesn't match, so nothing was deleted."))
+        with transaction.atomic():
+            contents = _contents(zone)
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT patch_delete_zone(%s, %s)", [zone.pk, request.user.pk])
+        logger.warning("Zone %s (%s) deleted with its contents by user %s: %s",
+                       zone_id, zone.name_bg, request.user.pk, contents)
+    return JsonResponse({"deleted": zone_id})

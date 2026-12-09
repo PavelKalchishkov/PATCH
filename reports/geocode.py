@@ -1,4 +1,4 @@
-"""Reverse geocoding: turn a map point into a street and district for the report form.
+"""Reverse geocoding: turn a map point into a street and zone for the report form.
 
 Uses OpenStreetMap's Nominatim service. Its usage policy asks for an identifying
 User-Agent and at most one request per second, so lookups go through the server
@@ -20,7 +20,7 @@ TIMEOUT_SECONDS = 6
 CACHE_SECONDS = 60 * 60 * 24 * 7
 
 STREET_KEYS = ("road", "pedestrian", "footway", "cycleway", "path", "residential", "square")
-DISTRICT_KEYS = ("suburb", "city_district", "quarter", "neighbourhood", "borough")
+ZONE_KEYS = ("suburb", "city_district", "quarter", "neighbourhood", "borough")
 SETTLEMENT_KEYS = ("city", "town", "village", "municipality")
 
 
@@ -58,7 +58,7 @@ def reverse_geocode(lat, lng, language="bg"):
         street = f"{street} {address['house_number']}"
     result = {
         "street": street,
-        "district": _first(address, DISTRICT_KEYS) or _first(address, SETTLEMENT_KEYS),
+        "zone": _first(address, ZONE_KEYS) or _first(address, SETTLEMENT_KEYS),
     }
     cache.set(key, result, CACHE_SECONDS)
     return result

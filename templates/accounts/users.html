@@ -42,7 +42,7 @@
         </td>
         <td class="muted">
           {{ account.email }}
-          {% if account.email_verified %}<span class="badge verified" title="{% trans 'Email verified' %}">✓</span>{% else %}<span class="badge" title="{% trans 'Email not verified' %}">?</span>{% endif %}
+          {% if account.email_verified %}<span class="badge verified" >{% trans 'Email verified' %}</span>{% else %}<span class="badge" >{% trans 'Email not verified' %}</span>{% endif %}
         </td>
         <td>
           {% if account == user %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n app_text %}
 {% block title %}{% if approved %}{% trans "Repair approved" %}{% else %}{% trans "Repair sent back" %}{% endif %}{% endblock %}
 {% block content %}
 <section class="card result-card {% if approved %}is-good{% else %}is-bad{% endif %}">
@@ -25,7 +25,7 @@
     <div><dt>{% trans "New status" %}</dt><dd><span class="badge {{ task.status }}">{% if approved %}{% trans "Approved" %}{% else %}{% trans "Sent back" %}{% endif %}</span></dd></div>
     <div><dt>{% trans "Contractor" %}</dt><dd>{{ task.team|default:task.assigned_to.full_name|default:"—" }}</dd></div>
     {% if last_change %}
-      <div><dt>{% if approved %}{% trans "Note" %}{% else %}{% trans "Reason" %}{% endif %}</dt><dd>{{ last_change.change_reason|default:"—" }}</dd></div>
+      <div><dt>{% if approved %}{% trans "Note" %}{% else %}{% trans "Reason" %}{% endif %}</dt><dd>{{ last_change.change_reason|app_text|default:"—" }}</dd></div>
       <div><dt>{% trans "By" %}</dt><dd>{{ last_change.changed_by.full_name|default:"—" }} · {{ last_change.created_at|date:"d.m.Y H:i" }}</dd></div>
     {% endif %}
   </dl>

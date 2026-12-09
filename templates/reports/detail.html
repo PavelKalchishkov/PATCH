@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n app_text %}
 {% block title %}{% trans "Report" %}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
@@ -27,7 +27,7 @@
         {% endif %}
       {% endif %}
     </p>
-    <p class="muted">{{ report.district }} · {{ report.latitude }}, {{ report.longitude }}{% if report.device_metadata.location_accuracy_m is not None %} (± {{ report.device_metadata.location_accuracy_m|floatformat:0 }} m){% endif %} · {{ report.created_at }}</p>
+    <p class="muted">{{ report.zone }} · {{ report.latitude }}, {{ report.longitude }}{% if report.device_metadata.location_accuracy_m is not None %} (± {{ report.device_metadata.location_accuracy_m|floatformat:0 }} m){% endif %} · {{ report.created_at }}</p>
     {% if report.annotated_image %}
       <img class="photo" src="{{ report.annotated_image.url }}" alt="{% trans 'Annotated damage' %}">
     {% elif report.original_image %}
@@ -133,7 +133,7 @@
               <thead><tr><th>{% trans "Item" %}</th><th>{% trans "Qty" %}</th><th>{% trans "Rate" %}</th><th>{% trans "Total" %}</th></tr></thead>
               {% for item in det.boq_items.all %}
               <tr>
-                <td>{{ item.material_or_service }}</td>
+                <td>{{ item.material_or_service|app_text }}</td>
                 <td>{{ item.quantity }} {{ item.unit }}</td>
                 <td>{{ item.unit_rate }}</td>
                 <td>{{ item.total_line_cost }}</td>
@@ -167,7 +167,7 @@
             {% else %}
               {% blocktrans with name=decision.changed_by.full_name|default:_("system") date=decision.created_at|date:"d.m.Y H:i" %}Verified by {{ name }} on {{ date }}.{% endblocktrans %}
             {% endif %}
-            {% if decision.change_reason %}<br>{{ decision.change_reason }}{% endif %}
+            {% if decision.change_reason %}<br>{{ decision.change_reason|app_text }}{% endif %}
           {% else %}
             {% trans "This report has already been reviewed." %}
           {% endif %}

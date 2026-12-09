@@ -1,41 +1,56 @@
 {% extends "base.html" %}
-{% load i18n %}
-{% block title %}{{ report.catalog.name_bg }}{% endblock %}
+{% load i18n app_text %}
+{% block title %}{{ report.catalog.name }}{% endblock %}
 {% block content %}
 <section class="card">
-  <h2>{{ report.catalog.name_bg }}</h2>
-  <p>{{ report.district.name_bg }}{% if report.street %} · {{ report.street.street_type }} {{ report.street.name_bg }}{% endif %}</p>
+  {% if request.GET.from == "notifications" %}
+    <p><a class="btn ghost btn-sm" href="{% url 'repairs:notifications' %}">‹ {% trans "Back to notifications" %}</a></p>
+  {% endif %}
+  <h2>{{ report.catalog.name }}</h2>
+  <p>{{ report.zone_label }}{% if report.street %} · {{ report.street.street_type }} {{ report.street.name_bg }}{% endif %}</p>
   <p><span class="badge {{ report.status }}">{{ report.status_label }}</span> · {{ report.created_at|date:"d.m.Y H:i" }}</p>
   {% if report.citizen_description %}<p>{{ report.citizen_description }}</p>{% endif %}
-  <a href="{% url 'reports:original' report.pk %}">{% trans "Original photo" %}</a>
-  {% if can_estimate and not findings and report.catalog.damage_code == "POTHOLE" %}
-    <p><a class="btn" href="{% url 'reports:measured_estimate' report.pk %}">{% trans "Measured asphalt repair" %}</a></p>
+  <a class="detail-photo" href="{% url 'reports:original' report.pk %}" target="_blank" rel="noopener">
+    <img src="{% url 'reports:original' report.pk %}" alt="{% trans 'Photo of the damage' %}">
+  </a>
+  {% if can_estimate and not findings %}
+    <div class="estimate-actions">
+      <a class="btn" href="{% url 'reports:universal_estimate' report.pk %}">{% trans "Create cost estimate" %}</a>
+      {% if report.catalog.damage_code == "POTHOLE" %}
+        <a class="btn ghost" href="{% url 'reports:measured_estimate' report.pk %}">{% trans "Measured asphalt repair" %}</a>
+      {% endif %}
+      {% if show_demo_analysis and report.awaiting_review and report.catalog.damage_code == "POTHOLE" %}
+        <form method="post" action="{% url 'reports:demo_analysis' report.pk %}">{% csrf_token %}
+          <button class="btn ghost" type="submit">{% trans "Load demo analysis: pothole and broken curb" %}</button>
+        </form>
+      {% endif %}
+    </div>
   {% endif %}
   {% if report.source_report_id %}
     <p><a href="{% url 'reports:registry_detail' report.source_report_id %}">{% trans "Original submission" %}</a></p>
   {% endif %}
-  {% if can_estimate and report.awaiting_review and not findings and report.catalog.damage_code == "POTHOLE" %}
-    <form method="post" action="{% url 'reports:demo_analysis' report.pk %}">{% csrf_token %}
-      <button class="btn" type="submit">{% trans "Load demo analysis: pothole and broken curb" %}</button>
-    </form>
-  {% endif %}
   {% if findings %}
   <h3>{% trans "Repair estimates (EUR excluding VAT)" %}</h3>
   {% for item in findings %}
-    <h4>{{ item.catalog.name_bg }} · {{ item.estimated_repair_cost|floatformat:2 }} €</h4>
+    <h4>{{ item.catalog.name }} · {{ item.estimated_repair_cost|floatformat:2 }} €</h4>
     {% if item.analysis_source == "ruse_demo_v1" %}<p>{% trans "Prepared demo result" %}</p>{% endif %}
     <p>{% if item.analysis_source == "measured_patch_v1" %}
       {% trans "Layer thickness (cm)" %} · {{ item.calculation_inputs.thickness }} · {% trans "Asphalt density (t/m³)" %} · {{ item.calculation_inputs.density }}
       · {{ item.calculation_inputs.book }} ({{ item.calculation_inputs.version|slice:":12" }})
+      {% elif item.analysis_source == "custom_price_v1" %}{% trans "Custom catalog price" %}
+      {% elif item.analysis_source == "catalog_rate_v1" %}{% trans "Base catalog price" %}{% if item.calculation_inputs.book %} · {{ item.calculation_inputs.book }} ({{ item.calculation_inputs.version|slice:":12" }}){% endif %}
+      {% elif item.analysis_source == "manual_rate_v1" %}{% trans "Manual unit rate" %}
+      {% elif item.analysis_source == "boq_builder_v1" %}{% trans "Price list BOQ" %}{% if item.calculation_inputs.book %} · {{ item.calculation_inputs.book }} ({{ item.calculation_inputs.version|slice:":12" }}){% endif %}
       {% else %}{% trans "Confidence" %} · {{ item.confidence }}{% if item.confidence < manual_threshold and not item.is_confirmed_by_human %} · {% trans "Pending manual review" %}{% endif %}{% endif %}
       {% if item.estimated_area_sqm %} · {{ item.estimated_area_sqm }} m²{% endif %}
       {% if item.estimated_depth_cm %} · {{ item.estimated_depth_cm }} cm{% endif %}
       {% if item.estimated_length_m %} · {{ item.estimated_length_m }} m{% endif %}
+      {% if item.catalog.unit_of_measure == "бр." and item.detected_items_count %} · {{ item.detected_items_count }} {{ item.catalog.unit }}{% endif %}
     </p>
     <table class="table">
       <thead><tr><th>{% trans "Item" %}</th><th>{% trans "Quantity" %}</th><th>{% trans "Unit rate" %}</th><th>{% trans "Amount" %}</th></tr></thead>
       <tbody>{% for line in item.boqitem_set.all %}
-        <tr><td>{{ line.material_or_service }}</td><td>{{ line.quantity }} {{ line.unit }}</td><td>{{ line.unit_rate }} €</td><td>{{ line.total_line_cost }} €</td></tr>
+        <tr><td>{{ line.material_or_service|app_text }}</td><td>{{ line.quantity }} {{ line.unit|unit_text }}</td><td>{{ line.unit_rate }} €</td><td>{{ line.total_line_cost }} €</td></tr>
       {% endfor %}</tbody>
     </table>
     {% if item.is_selected and item.is_confirmed_by_human %}
@@ -65,7 +80,7 @@
         {% for candidate, distance in candidates %}
           <div>
             <label><input type="radio" name="parent" value="{{ candidate.pk }}" required>
-              {{ candidate.catalog.name_bg }} · {{ candidate.district.name_bg }} · {{ distance|floatformat:1 }} m
+              {{ candidate.catalog.name }} · {{ candidate.zone_label }} · {{ distance|floatformat:1 }} m
               · {{ candidate.created_at|date:"d.m.Y H:i" }} · {{ candidate.status_label }}
             </label>
             <a href="{% url 'reports:registry_detail' candidate.pk %}">{% trans "Review this report" %}</a>
@@ -78,16 +93,21 @@
     </form>
   {% endif %}
   <h3>{% trans "Status history" %}</h3>
-  <ol>
+  <ol class="timeline">
     {% for entry in history %}
-      <li><time>{{ entry.created_at|date:"d.m.Y H:i" }}</time> · {{ entry.changed_by_user.full_name|default:"—" }}
+      <li class="{{ entry.new_status }}">
+        <p class="timeline-meta"><time>{{ entry.created_at|date:"d.m.Y H:i" }}</time> · {{ entry.changed_by_user.full_name|default:"—" }}</p>
         {% if entry.old_status != entry.new_status %}
-          <div>{% trans "Status" %} · {% if entry.old_status %}{{ entry.status_change.0 }} → {% endif %}{{ entry.status_change.1 }}</div>
+          <p class="timeline-change"><span class="timeline-label">{% trans "Status" %}</span>
+            {% if entry.old_status %}<span class="badge {{ entry.old_status }}">{{ entry.status_change.0 }}</span><span aria-hidden="true">→</span>{% endif %}
+            <span class="badge {{ entry.new_status }}">{{ entry.status_change.1 }}</span></p>
         {% endif %}
         {% if entry.old_priority != entry.new_priority %}
-          <div>{% trans "Priority" %} · {% if entry.old_priority %}{{ entry.priority_change.0 }} → {% endif %}{{ entry.priority_change.1 }}</div>
+          <p class="timeline-change"><span class="timeline-label">{% trans "Priority" %}</span>
+            {% if entry.old_priority %}<span class="badge {{ entry.old_priority }}">{{ entry.priority_change.0 }}</span><span aria-hidden="true">→</span>{% endif %}
+            <span class="badge {{ entry.new_priority }}">{{ entry.priority_change.1 }}</span></p>
         {% endif %}
-        {% if entry.change_reason %}<div>{{ entry.change_reason }}</div>{% endif %}
+        {% if entry.change_reason %}<p class="timeline-reason">{{ entry.change_reason|app_text }}</p>{% endif %}
       </li>
     {% endfor %}
   </ol>

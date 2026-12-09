@@ -5,7 +5,7 @@
 {% block content %}
 <section class="card map-card">
   <a href="{% url 'damages:map' %}">{% trans "Public map" %}</a> ·
-  <a href="{% url 'damages:statistics' %}">{% trans "District statistics" %}</a>
+  <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
   <h1>{% trans "Heat map" %}</h1>
   <p>{% trans "Each cell covers 100 × 100 m. Select a cell to inspect its public reports and estimates." %}</p>
   <div class="map-filters" role="group" aria-label="{% trans 'Heat map' %}">

@@ -11,7 +11,7 @@ class ReportHistoryInline(admin.TabularInline):
 
 @admin.register(RoadReport)
 class RoadReportAdmin(admin.ModelAdmin):
-    list_display = ("id", "street_name", "district", "status", "user", "created_at")
+    list_display = ("id", "street_name", "zone", "status", "user", "created_at")
     list_filter = ("status", "is_spam", "is_duplicate")
     inlines = [ReportHistoryInline]
 

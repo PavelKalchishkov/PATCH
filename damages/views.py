@@ -1,63 +1,189 @@
-import json
+from decimal import Decimal, ROUND_HALF_UP
 
-from django.conf import settings
+from django import forms
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
-from registry.models import DamageCatalog, REPORT_STATUS_LABELS
-from django.http import JsonResponse
+from django.db.models import Q, Sum
+from django.db.models.expressions import RawSQL
+from registry.catalog import price_list_details
+from registry.management.commands.import_prices import DEFAULT_FILE as PRICE_LIST
+from registry import workflow
+from registry.estimates import REVIEWERS
+from registry.models import DamageCatalog, PRIORITY_LABELS, PriceBook, damage_name, public_status
+from registry.models import DamageDetection as RegistryDetection
+from registry.models import RoadReport as RegistryReport
+from django.http import FileResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils.translation import gettext as _
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_safe
 
 from accounts.mixins import role_required
 from accounts.models import UserRole
 from damages.models import DamageDetection
-from reports.models import ReportStatus, RoadReport
+from reports.views import private_photo_response
 
 
 def public_map(request):
     return render(request, "damages/map.html")
 
 
-@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
-def district_editor(request):
-    source = settings.BASE_DIR / "docs/reference/ruse-district-drafts.geojson"
-    return render(request, "damages/district_editor.html", {"drafts": json.loads(source.read_text(encoding="utf-8"))})
+def _awaiting_review(user):
+    """Reports no inspector has decided on. Everyone sees where they are; the photo stays private."""
+    reports = (RegistryReport.objects.filter(status__in=("submitted", "processing", "pending_manual_review"))
+               .select_related("catalog", "zone", "street").order_by("-created_at", "pk"))
+    for report in reports:
+        reviewer = user.is_authenticated and user.role in REVIEWERS
+        can_open = user.is_authenticated and (user.can_moderate or report.user_id == user.pk)
+        page = "damages:public_report" if reviewer else "reports:registry_detail"
+        yield {"type": "Feature", "geometry": {"type": "Point", "coordinates": [report.geom.x, report.geom.y]},
+               "properties": {"id": report.pk, "status": report.status, "status_label": _("Awaiting review"),
+                              "review": True, "repaired": False, "damage": report.catalog.name,
+                              "zone": str(report.zone_label), "zone_id": report.zone_id,
+                              "street_name": report.street.name_bg if report.street else "",
+                              "url": reverse(page, args=[report.pk]) if can_open else "",
+                              "description": (report.citizen_description or "") if can_open else "",
+                              "decide": reverse("reports:decide", args=[report.pk]) if reviewer else "",
+                              "photo": reverse("reports:original", args=[report.pk]) if can_open else ""}}
 
 
+def _taken_note(user, status):
+    """Tells a contractor why an unrepaired report has no Reserve button."""
+    if user.is_authenticated and user.is_contractor:
+        if status == "assigned_to_task":
+            return _("Already reserved.")
+        if status in ("repaired_by_contractor", "awaiting_inspection"):
+            return _("Repaired, waiting for the inspector's check.")
+    return ""
+
+
+@never_cache
 def map_geojson(request):
+    reservable = set(workflow.reservable(request.user).values_list("pk", flat=True))
     with connection.cursor() as cursor:
         cursor.execute("""
-            SELECT m.id, ST_X(m.geom), ST_Y(m.geom), m.status, m.name_bg, d.name_bg, s.name_bg
+            SELECT m.id, ST_X(m.geom), ST_Y(m.geom), m.status, m.damage_code, m.name_bg, d.name_bg, s.name_bg, m.zone_id
             FROM patch_public_map m
-            JOIN city_districts d ON d.id = m.district_id
-            LEFT JOIN streets s ON s.id = m.street_id AND s.district_id = m.district_id
+            LEFT JOIN zones d ON d.id = m.zone_id
+            LEFT JOIN streets s ON s.id = m.street_id AND s.zone_id = m.zone_id
             ORDER BY m.created_at DESC, m.id
         """)
         features = [
             {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lng, lat]},
-             "properties": {"id": report_id, "status": status, "status_label": str(REPORT_STATUS_LABELS[status]),
-                            "repaired": status == "repaired", "damage": damage,
-                            "district": district, "street_name": street or ""}}
-            for report_id, lng, lat, status, damage, district, street in cursor
+             "properties": {"id": report_id, "status": public_status(status)[0], "status_label": str(public_status(status)[1]),
+                            "repaired": status == "repaired", "damage": damage_name(code, damage),
+                            "zone": zone or _("Outside registered zones"), "zone_id": zone_id,
+                            "street_name": street or "",
+                            "url": reverse("damages:public_report", args=[report_id]),
+                            "reserve": reverse("repairs:reserve_report", args=[report_id])
+                                       if report_id in reservable else "",
+                            "note": str(_taken_note(request.user, status)),
+                            "photo": reverse("damages:public_photo", args=[report_id])}}
+            for report_id, lng, lat, status, code, damage, zone, street, zone_id in cursor
         ]
-    return JsonResponse({"type": "FeatureCollection", "features": features})
+    return JsonResponse({"type": "FeatureCollection",
+                         "features": [*_awaiting_review(request.user), *features]})
+
+
+def _published_report(report_id):
+    """A report anyone may see: only those on the public map, so nothing an inspector has not verified."""
+    on_map = RawSQL("SELECT id FROM patch_public_map WHERE id = %s", [report_id])
+    return get_object_or_404(RegistryReport.objects.select_related("catalog", "zone", "street"), pk__in=on_map)
+
+
+@require_safe
+def public_report(request, report_id):
+    user = request.user
+    reviewer = user.is_authenticated and user.role in REVIEWERS
+    report = None
+    if reviewer:
+        # Inspectors see the same page before approval, with the buttons to decide.
+        report = (RegistryReport.objects.select_related("catalog", "zone", "street")
+                  .filter(pk=report_id, status__in=("submitted", "processing", "pending_manual_review")).first())
+    report = report or _published_report(report_id)
+    return render(request, "damages/report.html", {
+        "report": report,
+        "can_decide": reviewer and report.awaiting_review,
+        "can_reserve": workflow.reservable(user).filter(pk=report.pk).exists(),
+        "taken_note": _taken_note(user, report.status),
+        "duplicates": len(workflow.nearby(report.pk)) if reviewer and report.awaiting_review else 0,
+        "priority": PRIORITY_LABELS[report.official_priority],
+        "cost": RegistryDetection.objects.filter(report=report, is_selected=True)
+                .aggregate(total=Sum("estimated_repair_cost"))["total"],
+        # The private page, with history and review tools, stays for staff and the sender.
+        "can_manage": user.is_authenticated and (user.can_moderate or report.user_id == user.pk),
+    })
+
+
+@require_safe
+@never_cache
+def public_photo(request, report_id):
+    return private_photo_response(request, _published_report(report_id).original_image_url)
 
 
 def public_register(request):
-    # One row per report: a report is repaired as a single job, whatever damages it shows.
+    """The same verified reports as the public map, as a table."""
+    on_map = RawSQL("SELECT id FROM patch_public_map", [])
     reports = (
-        RoadReport.objects.exclude(status=ReportStatus.REJECTED)
-        .exclude(is_spam=True)
-        .filter(detections__isnull=False)
-        .distinct()
-        .prefetch_related("detections__catalog")
+        RegistryReport.objects.filter(pk__in=on_map)
+        .select_related("catalog", "zone", "street")
+        .annotate(cost=Sum("damagedetection__estimated_repair_cost", filter=Q(damagedetection__is_selected=True)))
+        .order_by("-created_at", "pk")
     )
+    for report in reports:
+        report.priority_label = PRIORITY_LABELS[report.official_priority]
     return render(request, "damages/register.html", {"reports": reports})
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+def price_source(request):
+    return FileResponse(PRICE_LIST.open("rb"), as_attachment=True, filename=PRICE_LIST.name)
+
+
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def catalog_list(request):
-    return render(request, "damages/catalog.html", {"items": DamageCatalog.objects.order_by("category", "name_bg")})
+    items = list(DamageCatalog.objects.order_by("category", "name_bg"))
+    if request.method == "POST":
+        if not request.user.is_admin_role:
+            raise PermissionDenied
+        return _save_prices(request, items)
+    book = PriceBook.objects.order_by("-pk").first()
+    details = price_list_details(book)
+    for item in items:
+        item.price_info = details.get(item.damage_code)
+    entries = []
+    entry_categories = []
+    if book is not None:
+        entries = list(book.priceentry_set.order_by("number"))
+        entry_categories = list(dict.fromkeys(entry.category for entry in entries))
+        for entry in entries:
+            entry.rate_with_vat = (entry.rate * Decimal("1.20")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return render(request, "damages/catalog.html", {
+        "items": items, "book": book, "entries": entries, "entry_categories": entry_categories,
+    })
+
+
+def _save_prices(request, items):
+    """Save the custom prices sent by the page, or none of them when one is not a valid amount."""
+    field = forms.DecimalField(min_value=0, max_digits=10, decimal_places=2)
+    changed = []
+    for item in items:
+        value = request.POST.get(f"custom-{item.pk}")
+        if value is None:
+            continue
+        value = value.strip().replace(",", ".")
+        try:
+            # An empty box removes the custom price.
+            price = field.clean(value) if value else None
+        except ValidationError:
+            return JsonResponse({"error": _("Not saved: enter a price of 0 or more.")}, status=400)
+        if price != item.custom_price:
+            item.custom_price = price
+            changed.append(item)
+    DamageCatalog.objects.bulk_update(changed, ["custom_price"])
+    return JsonResponse({})
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)

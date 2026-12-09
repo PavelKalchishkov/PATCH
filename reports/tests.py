@@ -10,7 +10,7 @@ from django.urls import reverse
 from PIL import Image
 
 from accounts.models import User
-from registry.models import CityDistrict, DamageCatalog, DamageDetection, RoadReport, Street
+from registry.models import Zone, DamageCatalog, DamageDetection, RoadReport, Street
 from reports.models import SubmissionLog
 
 
@@ -22,8 +22,8 @@ class RegistrySubmissionTests(TestCase):
         cls.other = User.objects.create_user(email="b@example.test", full_name="Citizen B", role="citizen")
         cls.official = User.objects.create_user(email="m@example.test", full_name="Official", role="municipal_official")
         cls.damage = DamageCatalog.objects.get(damage_code="POTHOLE")
-        cls.west = CityDistrict.objects.get(code="DEMO_RUSE")
-        cls.east = CityDistrict.objects.get(code="DEMO_RUSE_EAST")
+        cls.west = Zone.objects.get(code="DEMO_RUSE")
+        cls.east = Zone.objects.get(code="DEMO_RUSE_EAST")
         buffer = BytesIO()
         Image.effect_noise((320, 320), 60).save(buffer, "JPEG")
         cls.photo = buffer.getvalue()
@@ -46,58 +46,61 @@ class RegistrySubmissionTests(TestCase):
         self.damage.refresh_from_db()
         self.assertEqual(self.damage.base_price_per_unit, 17)
         self.assertEqual(DamageCatalog.objects.values("category").distinct().count(), 6)
-        self.assertEqual((CityDistrict.objects.count(), Street.objects.count()), (2, 2))
+        self.assertEqual((Zone.objects.count(), Street.objects.count()), (2, 2))
 
     def test_location_choices_checked_before_upload(self):
         result = self.client.get(reverse("reports:geocode"), {"lat": 43.84, "lng": 25.96})
-        self.assertEqual({d["id"] for d in result.json()["districts"]}, {self.west.pk, self.east.pk})
-        for coords in [{"lon": "25.96"}, {"lon": "25.95", "district": self.east.pk},
-                       {"lon": "23.32"}, {"lon": "181"}, {"catalog": ""}]:
+        self.assertEqual({d["id"] for d in result.json()["zones"]}, {self.west.pk, self.east.pk})
+        for coords in [{"lon": "25.96"}, {"lon": "25.95", "zone": self.east.pk},
+                       {"lon": "181"}, {"catalog": ""}]:
             self.assertEqual(self.submit(**coords).status_code, 400)
         self.save.assert_not_called()
         self.assertFalse(SubmissionLog.objects.exists())
-        self.assertEqual(self.submit("25.96", district=self.east.pk).status_code, 302)
+        self.assertEqual(self.submit("25.96", zone=self.east.pk).status_code, 302)
         report = RoadReport.objects.get()
-        self.assertEqual((report.district_id, report.street.district_id), (self.east.pk, self.east.pk))
+        self.assertEqual((report.zone_id, report.street.zone_id), (self.east.pk, self.east.pk))
+        # Outside every zone the report is taken, without a zone or street.
+        self.assertEqual(self.submit("23.32").status_code, 302)
+        self.assertEqual(RoadReport.objects.filter(zone=None, street=None).count(), 1)
 
     def test_no_street_within_thirty_metres(self):
         self.assertEqual(self.submit(lat="43.845").status_code, 302)
         report = RoadReport.objects.get()
-        self.assertEqual(report.district, self.west)
+        self.assertEqual(report.zone, self.west)
         self.assertIsNone(report.street_id)
 
     def test_ruse_crossroads_choice_is_validated_and_saved(self):
         call_command("loaddata", "ruse_crossroads_test", verbosity=0)
         lon, lat = "25.9754207", "43.8454665"
-        district = CityDistrict.objects.get(code="PILOT_RODINA_1")
-        neighbour = CityDistrict.objects.get(code="PILOT_ZDRAVETS")
+        zone = Zone.objects.get(code="PILOT_RODINA_1")
+        neighbour = Zone.objects.get(code="PILOT_ZDRAVETS")
         candidates = self.client.get(reverse("reports:geocode"), {"lng": lon, "lat": lat}).json()
-        for area in (district, neighbour):
-            self.assertIn(area.pk, [d["id"] for d in candidates["districts"]])
-            self.assertEqual({s["name_bg"] for s in candidates["streets"] if s["district_id"] == area.pk},
+        for area in (zone, neighbour):
+            self.assertIn(area.pk, [d["id"] for d in candidates["zones"]])
+            self.assertEqual({s["name_bg"] for s in candidates["streets"] if s["zone_id"] == area.pk},
                              {"Тича", "Чипровци"})
-        selected = Street.objects.get(district=district, name_bg="Чипровци")
-        wrong_area = Street.objects.get(district=neighbour, name_bg=selected.name_bg)
+        selected = Street.objects.get(zone=zone, name_bg="Чипровци")
+        wrong_area = Street.objects.get(zone=neighbour, name_bg=selected.name_bg)
         for choice in ({}, {"street": wrong_area.pk}, {"street": selected.pk + 100_000}):
-            response = self.submit(lon, lat, district=district.pk, **choice)
+            response = self.submit(lon, lat, zone=zone.pk, **choice)
             self.assertEqual(response.status_code, 400)
             self.assertIn("street", response.context["form"].errors)
         # Both submitted IDs are genuine and belong together, but the fix is too far from the street.
-        far = self.submit("25.95", "43.845", district=self.west.pk, street=Street.objects.get(district=self.west).pk)
+        far = self.submit("25.95", "43.845", zone=self.west.pk, street=Street.objects.get(zone=self.west).pk)
         self.assertIn("street", far.context["form"].errors)
         self.save.assert_not_called()
-        response = self.submit(lon, lat, district=district.pk, street=selected.pk)
+        response = self.submit(lon, lat, zone=zone.pk, street=selected.pk)
         self.assertEqual(response.status_code, 302)
         report = RoadReport.objects.get()
-        self.assertEqual((report.street_id, report.district_id), (selected.pk, district.pk))
+        self.assertEqual((report.street_id, report.zone_id), (selected.pk, zone.pk))
         self.assertEqual(report.geom.coords, (float(lon), float(lat)))
         self.assertContains(self.client.get(response.url), selected.name_bg)
 
     def test_verify_two_same_named_streets_and_keep_originals_private(self):
         for lon in ["25.95", "25.97"]:
             self.assertEqual(self.submit(lon).status_code, 302)
-        west = RoadReport.objects.get(district=self.west)
-        east = RoadReport.objects.get(district=self.east)
+        west = RoadReport.objects.get(zone=self.west)
+        east = RoadReport.objects.get(zone=self.east)
         self.assertNotEqual(west.street_id, east.street_id)
         detail = reverse("reports:registry_detail", args=[west.pk])
         photo = reverse("reports:original", args=[west.pk])
@@ -110,9 +113,12 @@ class RegistrySubmissionTests(TestCase):
         self.assertEqual(self.client.get(photo).status_code, 404)
         self.client.logout()
         self.assertEqual(self.client.get(photo).status_code, 302)
-        self.assertEqual(self.client.get(reverse("damages:map_geojson")).json()["features"], [])
+        # Waiting reports are on the map, without a way to their photo or page.
+        waiting = self.client.get(reverse("damages:map_geojson")).json()["features"]
+        self.assertEqual({(f["properties"]["review"], f["properties"]["url"], f["properties"]["photo"])
+                          for f in waiting}, {(True, "", "")})
         self.client.force_login(self.official)
-        self.assertContains(self.client.get(reverse("reports:moderation")), detail)
+        self.assertContains(self.client.get(reverse("reports:moderation")), f"?report={west.pk}")
         self.assertEqual(self.client.get(verify).status_code, 405)
         self.assertEqual(self.client.post(verify).status_code, 400)
         for report in [west, east]:
@@ -120,7 +126,7 @@ class RegistrySubmissionTests(TestCase):
             self.assertEqual(self.client.post(url, {"reason": "Checked original"}).status_code, 302)
         self.client.logout()
         features = self.client.get(reverse("damages:map_geojson")).json()["features"]
-        self.assertEqual({(f["properties"]["district"], f["properties"]["street_name"]) for f in features},
+        self.assertEqual({(f["properties"]["zone"], f["properties"]["street_name"]) for f in features},
                          {(d.name_bg, "Демонстрационна") for d in [self.west, self.east]})
         self.assertNotIn(self.save.return_value, str(features))
 
@@ -133,7 +139,7 @@ class RegistrySubmissionTests(TestCase):
         self.client.force_login(self.official)
         self.assertEqual(self.client.post(detail, {**manual, "reason": "  "}).status_code, 400)
         self.assertEqual(self.client.post(detail, manual).status_code, 302)
-        self.assertContains(self.client.get(reverse("reports:moderation")), detail)
+        self.assertContains(self.client.get(reverse("reports:moderation")), f"?report={report.pk}")
         self.assertEqual(self.client.post(detail, manual).status_code, 400)
         self.assertEqual(self.client.post(detail, {"priority": "high", "reason": "Traffic risk"}).status_code, 302)
         admin = User.objects.create_user(email="admin@example.test", full_name="Admin", role="admin")
@@ -142,7 +148,7 @@ class RegistrySubmissionTests(TestCase):
         rejection = {"status": "rejected", "reason": "Outside municipal scope"}
         self.assertEqual(self.client.post(detail, rejection).status_code, 302)
         self.assertEqual(self.client.post(detail, {"status": "verified", "reason": "Retry"}).status_code, 400)
-        self.assertNotContains(self.client.get(reverse("reports:moderation")), detail)
+        self.assertNotContains(self.client.get(reverse("reports:moderation")), f"?report={report.pk}")
         entry = report.reporthistory_set.get(new_status="rejected")
         self.assertEqual((entry.old_status, entry.changed_by_user, entry.change_reason),
                          ("pending_manual_review", admin, rejection["reason"]))
