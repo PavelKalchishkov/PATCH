@@ -52,6 +52,17 @@ Railway sets the rest by itself: `RAILWAY_PUBLIC_DOMAIN` (allowed host), `RAILWA
 Optional: `DEFAULT_FROM_EMAIL` (see step 4), `DJANGO_ALLOWED_HOSTS` for a custom domain
 (comma-separated).
 
+For registry, contractor proof and inspection photos, also configure private S3 storage:
+
+| Variable | Purpose |
+|---|---|
+| `PATCH_S3_ENDPOINT` | HTTPS origin for the S3-compatible storage |
+| `PATCH_S3_BUCKET` | Private bucket name |
+| `PATCH_S3_REGION` | Bucket region |
+| `PATCH_S3_KEY` | S3 access key |
+| `PATCH_S3_SECRET` | S3 secret key (or `PATCH_S3_SECRET_FILE`) |
+| `PATCH_S3_CA` | Optional CA bundle path for a private CA |
+
 ## 4. Email through Resend
 
 Railway's Trial and Hobby plans **block SMTP**, so Gmail won't work there.
@@ -67,9 +78,9 @@ If sending fails, the site says so ("couldn't be sent") instead of pretending it
 
 ## 5. Deploy and create your admin
 
-Railway builds and starts automatically. On every start it runs, in order: database migrations,
-`collectstatic`, loading the damage catalog (`seed_patch --catalog-only`, which creates **no**
-demo accounts), then `gunicorn`.
+Railway builds and starts automatically (see [railway.json](../../railway.json)). On every start it runs, in order: database migrations,
+`collectstatic`, loading the 14-type damage catalog (`seed_patch --catalog-only`, which creates **no**
+demo accounts), importing and syncing the Excel price book (`import_prices`), ensuring the superuser, then `gunicorn`.
 
 ### Create your administrator (dashboard only)
 

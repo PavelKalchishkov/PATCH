@@ -1,13 +1,18 @@
 import re
 from io import StringIO
 
+from datetime import timedelta
+
 from django.contrib.auth import get_user_model
+from django.contrib.gis.geos import Point
 from django.core import mail
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
-from registry.models import Contractor, Notification, RoadReport
+from registry import workflow as flow
+from registry.models import Contractor, DamageCatalog, Notification, RepairTask, RoadReport
 from .models import UserRole
 
 
@@ -138,3 +143,74 @@ class BrandingTests(TestCase):
                 self._assert_asset(res, "logo-mark.png")
                 self._assert_asset(res, "logo-wordmark.png")
                 self.assertContains(res, "ROAD SIGNAL SYSTEM")
+
+
+class RegistryHomeAndProfileTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_demo", stdout=StringIO())
+        cls.citizen = User.objects.get(email="citizen@patch.example")
+        cls.official = User.objects.get(email="municipal_official@patch.example")
+        cls.admin = User.objects.get(email="admin@patch.example")
+        cls.worker = User.objects.get(email="contractor@patch.example")
+
+    def test_home_reads_public_registry_reports_and_excludes_unverified(self):
+        before = self.client.get(reverse("home"))
+        self.assertEqual(before.status_code, 200)
+        initial_stats = before.context["stats"]
+        self.assertGreater(initial_stats["reports"], 0)
+        first_public = before.context["latest"][0]
+        self.assertContains(before, reverse("damages:public_report", args=[first_public.pk]))
+
+        pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
+        pending = flow.submit(
+            self.citizen.pk,
+            pothole.pk,
+            Point(25.951, 43.841, srid=4326),
+            "https://media.example.invalid/pending-home-test.jpg",
+            "Pending report",
+        )
+        still_hidden = self.client.get(reverse("home"))
+        self.assertEqual(still_hidden.context["stats"], initial_stats)
+        self.assertNotContains(still_hidden, str(pending.pk))
+
+        flow.moderate(self.official.pk, pending.pk, "verified", "Approved for map")
+        after = self.client.get(reverse("home"))
+        self.assertEqual(after.context["stats"]["reports"], initial_stats["reports"] + 1)
+        self.assertEqual(after.context["stats"]["open"], initial_stats["open"] + 1)
+        self.assertContains(after, reverse("damages:public_report", args=[pending.pk]))
+
+    def test_profile_counts_registry_tasks_and_reports_and_nav_hides_vision_jobs(self):
+        self.client.force_login(self.worker)
+        worker_profile = self.client.get(reverse("accounts:profile"))
+        self.assertEqual(worker_profile.status_code, 200)
+        assignments_url = reverse("repairs:assignments")
+        self.assertContains(worker_profile, f"{assignments_url}?tab=reserved")
+        contractor_tasks = list(RepairTask.objects.filter(contract__contractor_id=self.worker.contractor_id))
+        expected_reserved = sum(1 for t in contractor_tasks if t.stage == "reserved")
+        expected_check = sum(1 for t in contractor_tasks if t.stage == "check")
+        self.assertEqual(worker_profile.context["stats"][0][0], expected_reserved)
+        self.assertEqual(worker_profile.context["stats"][2][0], expected_check)
+
+        # Also check an additional assigned (reserved) task increments the Reserved count.
+        pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
+        verified = flow.submit(
+            self.citizen.pk,
+            pothole.pk,
+            Point(25.952, 43.841, srid=4326),
+            "https://media.example.invalid/profile-task-test.jpg",
+            "For contractor count",
+        )
+        flow.moderate(self.official.pk, verified.pk, "verified", "OK")
+        contract = contractor_tasks[0].contract
+        flow.assign(self.official.pk, "PATCH-PROFILE-TEST", contract.pk, [verified.pk], timezone.now() + timedelta(days=3))
+        updated_profile = self.client.get(reverse("accounts:profile"))
+        self.assertEqual(updated_profile.context["stats"][0][0], expected_reserved + 1)
+
+        self.client.force_login(self.citizen)
+        citizen_profile = self.client.get(reverse("accounts:profile"))
+        self.assertEqual(citizen_profile.context["stats"][0][0], RoadReport.objects.filter(user=self.citizen).count())
+
+        self.client.force_login(self.admin)
+        admin_home = self.client.get(reverse("home"))
+        self.assertNotContains(admin_home, reverse("vision:jobs"))

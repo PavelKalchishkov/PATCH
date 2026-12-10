@@ -47,7 +47,6 @@
           <a href="{% url 'damages:catalog' %}">{% trans "Catalog" %}</a>
           <a href="{% url 'repairs:contracts' %}">{% trans "Contracts" %}</a>
           {% if user.is_inspector %}<a href="{% url 'repairs:assign' %}">{% trans "Assign repair" %}</a>{% endif %}
-          <a href="{% url 'vision:jobs' %}">{% trans "Vision jobs" %}</a>
         {% endif %}
         {% if user.is_contractor %}
           <a href="{% url 'repairs:assignments' %}">{% trans "My work" %}</a>
