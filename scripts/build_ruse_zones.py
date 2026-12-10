@@ -355,8 +355,25 @@ def build_zones(drafts_path: Path, streets_path: Path, output_path: Path) -> lis
         "osm_timestamp": streets["osm_timestamp"],
         "features": features,
     }
-    output_path.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    output_path.write_text(format_compact_geojson(result), encoding="utf-8")
     return features
+
+
+def format_compact_geojson(doc: dict) -> str:
+    """Write top-level GeoJSON metadata cleanly and keep one compact line per feature."""
+    lines = ["{"]
+    for key, value in doc.items():
+        if key == "features":
+            continue
+        lines.append(f'  {json.dumps(key, ensure_ascii=False)}: {json.dumps(value, ensure_ascii=False)},')
+    lines.append('  "features": [')
+    features = doc["features"]
+    for idx, feat in enumerate(features):
+        comma = "," if idx < len(features) - 1 else ""
+        lines.append(f'    {json.dumps(feat, ensure_ascii=False, separators=(",", ":"))}{comma}')
+    lines.append("  ]")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
 
 
 def main() -> None:
