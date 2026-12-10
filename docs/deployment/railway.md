@@ -80,7 +80,7 @@ If sending fails, the site says so ("couldn't be sent") instead of pretending it
 
 Railway builds and starts automatically (see [railway.json](../../railway.json)). On every start it runs, in order: database migrations,
 `collectstatic`, loading the 14-type damage catalog (`seed_patch --catalog-only`, which creates **no**
-demo accounts), importing and syncing the Excel price book (`import_prices`), ensuring the superuser, then `gunicorn`.
+demo accounts), importing and syncing the Excel price book (`import_prices`), loading the Ruse zones and streets idempotently (`import_ruse_geodata --deactivate-demo`), ensuring the superuser, then `gunicorn`.
 
 ### Create your administrator (dashboard only)
 
