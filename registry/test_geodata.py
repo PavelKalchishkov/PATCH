@@ -272,6 +272,9 @@ class GeodataImportTests(TestCase):
             geom = GEOSGeometry(json.dumps(feat["geometry"]), srid=4326)
             self.assertTrue(geom.valid, f"Invalid geometry for {feat['properties']['name']}: {geom.valid_reason}")
             self.assertGreater(geom.area, 0)
+            self.assertEqual(len(geom), 1, f"Zone {feat['properties']['name']} must have 1 polygon part")
+            self.assertEqual(len(geom[0]), 1, f"Zone {feat['properties']['name']} must have no holes")
+            self.assertLessEqual(len(geom[0][0]), 2000, f"Zone {feat['properties']['name']} exceeds MAX_POINTS")
         with connection.cursor() as cur:
             cur.execute(
                 """

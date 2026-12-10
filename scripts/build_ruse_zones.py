@@ -248,16 +248,15 @@ def build_zones(drafts_path: Path, streets_path: Path, output_path: Path) -> lis
                 CROSS JOIN LATERAL ST_Dump(ST_Multi(u.geom)) AS d
             ),
             rebuilt AS (
-                SELECT
+                SELECT DISTINCT ON (id)
                     id,
                     osm_node,
                     name,
                     lon,
                     lat,
-                    ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_UnaryUnion(ST_Collect(part_geom))), 3)) AS geom
+                    ST_Multi(ST_MakeValid(ST_MakePolygon(ST_ExteriorRing(part_geom)))) AS geom
                 FROM cleaned_parts
-                WHERE area_m2 >= 500.0 OR area_m2 = max_area_m2
-                GROUP BY id, osm_node, name, lon, lat
+                ORDER BY id, area_m2 DESC
             ),
             combined AS (
                 SELECT
@@ -310,6 +309,8 @@ def build_zones(drafts_path: Path, streets_path: Path, output_path: Path) -> lis
             roundtrip_geom = GEOSGeometry(geos_geom.geojson, srid=4326)
             if not is_valid or not roundtrip_geom.valid or roundtrip_geom.area <= 0:
                 raise RuntimeError(f"Generated invalid geometry for zone {name} ({ext_id}): {roundtrip_geom.valid_reason}")
+            if len(roundtrip_geom) != 1 or len(roundtrip_geom[0]) != 1:
+                raise RuntimeError(f"Zone {name} ({ext_id}) must be a single simple polygon without holes")
             features.append(
                 {
                     "type": "Feature",

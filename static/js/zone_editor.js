@@ -26,6 +26,19 @@
     return polygons[0][0].slice(0, -1).map(latlng);
   }
 
+  // Fallback for multi-part or holed suggestions: extract the outer ring of the largest part.
+  function largestRingOf(feature) {
+    const g = feature?.geometry;
+    if (!g) return [];
+    const polygons = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+    if (!Array.isArray(polygons) || !polygons.length) return [];
+    const ring = polygons
+      .map(poly => poly?.[0])
+      .filter(r => Array.isArray(r) && r.length >= 4)
+      .sort((a, b) => b.length - a.length)[0];
+    return ring ? ring.slice(0, -1).map(latlng) : [];
+  }
+
   function checkpoint() {
     draft.history.push(JSON.stringify({points: draft.points, closed: draft.closed}));
   }
@@ -179,7 +192,8 @@
     el('suggestion-list').replaceChildren(...unused.map(f => listItem(f.properties.name, '#94a3b8',
       !!draft?.suggestion && draft.name === f.properties.name, () => {
         notify('');
-        open({name: f.properties.name, points: ringOf(f), closed: true, suggestion: true,
+        const points = ringOf(f) || largestRingOf(f);
+        open({name: f.properties.name, points, closed: true, fixed: !points.length, suggestion: true,
               bounds: L.geoJSON(f).getBounds()});
       })));
   }
@@ -204,7 +218,7 @@
 
   function renderSketch() {
     sketch.clearLayers();
-    if (!draft || draft.fixed) return;
+    if (!draft || draft.fixed || !Array.isArray(draft.points)) return;
     const {points, closed} = draft;
     if (!closed) {
       L.polyline(points, {color: '#c2410c', weight: 4, interactive: false}).addTo(sketch);
