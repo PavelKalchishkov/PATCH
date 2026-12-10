@@ -97,3 +97,44 @@ class AccountIntegrationTests(TestCase):
         applicant.refresh_from_db()
         self.assertTrue(applicant.is_inspector)
         self.assertEqual(applicant.requested_role, "")
+
+
+class BrandingTests(TestCase):
+    def _assert_asset(self, response, filename):
+        stem, ext = filename.rsplit(".", 1)
+        pattern = rf"/static/img/{re.escape(stem)}(?:\.[0-9a-f]+)?\.{re.escape(ext)}"
+        self.assertRegex(response.content.decode("utf-8"), pattern)
+
+    def test_home_renders_favicons_and_language_specific_header_logo(self):
+        bg_home = self.client.get(reverse("home"), HTTP_ACCEPT_LANGUAGE="bg")
+        self.assertEqual(bg_home.status_code, 200)
+        self._assert_asset(bg_home, "logo-mark.png")
+        self._assert_asset(bg_home, "logo-wordmark.png")
+        self.assertContains(bg_home, "СИСТЕМА ЗА ПЪТНИ СИГНАЛИ")
+        self._assert_asset(bg_home, "favicon.ico")
+        self._assert_asset(bg_home, "favicon-32x32.png")
+        self._assert_asset(bg_home, "apple-touch-icon.png")
+
+        self.client.post(reverse("set_language"), {"language": "en", "next": reverse("home")})
+        en_home = self.client.get(reverse("home"))
+        self.assertEqual(en_home.status_code, 200)
+        self._assert_asset(en_home, "logo-mark.png")
+        self._assert_asset(en_home, "logo-wordmark.png")
+        self.assertContains(en_home, "ROAD SIGNAL SYSTEM")
+
+    def test_auth_pages_render_stacked_logo_per_language(self):
+        for route in ("accounts:login", "accounts:register"):
+            with self.subTest(route=route, lang="bg"):
+                self.client.post(reverse("set_language"), {"language": "bg", "next": reverse(route)})
+                res = self.client.get(reverse(route))
+                self.assertEqual(res.status_code, 200)
+                self._assert_asset(res, "logo-mark.png")
+                self._assert_asset(res, "logo-wordmark.png")
+                self.assertContains(res, "СИСТЕМА ЗА ПЪТНИ СИГНАЛИ")
+            with self.subTest(route=route, lang="en"):
+                self.client.post(reverse("set_language"), {"language": "en", "next": reverse(route)})
+                res = self.client.get(reverse(route))
+                self.assertEqual(res.status_code, 200)
+                self._assert_asset(res, "logo-mark.png")
+                self._assert_asset(res, "logo-wordmark.png")
+                self.assertContains(res, "ROAD SIGNAL SYSTEM")
