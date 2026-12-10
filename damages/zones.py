@@ -19,7 +19,7 @@ from registry.models import Zone, RoadReport, Street
 
 MAX_POINTS = 2000
 logger = logging.getLogger(__name__)
-SUGGESTIONS = "docs/reference/ruse-zone-drafts.geojson"
+SUGGESTIONS = "docs/reference/ruse-zones.geojson"
 
 
 def _feature(zone, **extra):
@@ -37,15 +37,15 @@ def _collection(features):
 @require_GET
 def zones_geojson(request):
     """Zone names and outlines; public, so every map can show where reports are accepted."""
-    return JsonResponse(_collection([_feature(z) for z in Zone.objects.order_by("name_bg")]))
+    return JsonResponse(_collection([_feature(z) for z in Zone.objects.filter(is_active=True).order_by("name_bg")]))
 
 
 @role_required(UserRole.ADMIN)
 def zone_editor(request):
-    zones = Zone.objects.order_by("name_bg")
+    zones = Zone.objects.filter(is_active=True).order_by("name_bg")
     source = Path(settings.BASE_DIR) / SUGGESTIONS
     suggestions = json.loads(source.read_text(encoding="utf-8")) if source.exists() else _collection([])
-    taken = {z.name_bg.casefold() for z in zones}
+    taken = {name.casefold() for name in Zone.objects.values_list("name_bg", flat=True)}
     suggestions["features"] = [f for f in suggestions["features"] if f["properties"]["name"].casefold() not in taken]
     return render(request, "damages/zone_editor.html", {
         "zones": _collection([_feature(z) for z in zones]),

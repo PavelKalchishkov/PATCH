@@ -1,0 +1,290 @@
+"""Tests for versioned Ruse geodata import, validation, rollback, and active filtering."""
+from __future__ import annotations
+
+import gzip
+import json
+import tempfile
+import time
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
+from django.conf import settings
+from django.contrib.gis.geos import GEOSGeometry, Point
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command, CommandError
+from django.db import connection
+from django.test import TestCase
+from django.urls import reverse
+from PIL import Image
+
+from accounts.models import User
+from registry import workflow as flow
+from registry.demo_geography import seed_geography
+from registry.geodata_import import GeodataImportError, import_geodata, parse_bulgarian_street_name
+from registry.models import DamageCatalog, GeodataVersion, RoadReport, Street, Zone
+from reports.forms import ReportSubmitForm
+
+
+def _poly(minx, miny, maxx, maxy):
+    return {
+        "type": "Polygon",
+        "coordinates": [[[minx, miny], [maxx, miny], [maxx, maxy], [minx, maxy], [minx, miny]]],
+    }
+
+
+def _photo_upload():
+    from io import BytesIO
+
+    buf = BytesIO()
+    Image.effect_noise((320, 320), 60).save(buf, format="JPEG")
+    return SimpleUploadedFile("road.jpg", buf.getvalue(), content_type="image/jpeg")
+
+
+class GeodataImportTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_patch", stdout=StringIO())
+        cls.citizen = User.objects.get(email="citizen@patch.local")
+        cls.official = User.objects.get(email="inspector@patch.local")
+        cls.pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
+
+    def _write_snapshot(self, tmp: Path, zones: list[dict], segments: list[dict], name: str = "v1"):
+        zones_path = tmp / f"zones_{name}.geojson"
+        streets_path = tmp / f"streets_{name}.json.gz"
+        zones_path.write_text(
+            json.dumps(
+                {
+                    "type": "FeatureCollection",
+                    "source": "OSM test extract",
+                    "license": "ODbL 1.0",
+                    "osm_timestamp": "2026-12-01T20:58:13Z",
+                    "features": zones,
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        with gzip.open(streets_path, "wt", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "source_sha256": "a" * 64,
+                    "osm_timestamp": "2026-12-01T20:58:13Z",
+                    "segments": segments,
+                },
+                f,
+                ensure_ascii=False,
+            )
+        return zones_path, streets_path
+
+    def test_parse_bulgarian_street_name(self):
+        self.assertEqual(parse_bulgarian_street_name("бул.   Липник"), ("бул.", "Липник"))
+        self.assertEqual(parse_bulgarian_street_name("Булевард България"), ("бул.", "България"))
+        self.assertEqual(parse_bulgarian_street_name("ул. Чипровци"), ("ул.", "Чипровци"))
+        self.assertEqual(parse_bulgarian_street_name("Тича"), ("ул.", "Тича"))
+        self.assertEqual(parse_bulgarian_street_name("пл. Свобода"), ("пл.", "Свобода"))
+
+    def test_dry_run_import_idempotency_and_cross_zone_street(self):
+        zones_v1 = [
+            {"type": "Feature", "id": "z-west", "properties": {"name": "Западен тест", "code": "T_WEST"},
+             "geometry": _poly(25.90, 43.80, 25.92, 43.82)},
+            {"type": "Feature", "id": "z-east", "properties": {"name": "Източен тест", "code": "T_EAST"},
+             "geometry": _poly(25.92, 43.80, 25.94, 43.82)},
+        ]
+        segments_v1 = [
+            {"id": 101, "group": "street", "kind": "secondary", "bg": "бул. Граничен",
+             "geometry": {"type": "LineString", "coordinates": [[25.905, 43.81], [25.935, 43.81]]}},
+            {"id": 102, "group": "street", "kind": "residential", "bg": None, "name": None,
+             "geometry": {"type": "LineString", "coordinates": [[25.91, 43.805], [25.915, 43.805]]}},
+            {"id": 103, "group": "path", "kind": "footway", "bg": "Алея",
+             "geometry": {"type": "LineString", "coordinates": [[25.91, 43.81], [25.915, 43.81]]}},
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            zp, sp = self._write_snapshot(Path(td), zones_v1, segments_v1)
+
+            dry = import_geodata(zp, sp, dry_run=True)
+            self.assertTrue(dry.dry_run)
+            self.assertEqual((dry.zones_added, dry.streets_added, dry.unnamed_segments), (2, 2, 1))
+            self.assertEqual(GeodataVersion.objects.count(), 0)
+            self.assertEqual(Zone.objects.count(), 0)
+
+            applied = import_geodata(zp, sp)
+            self.assertFalse(applied.dry_run)
+            self.assertFalse(applied.already_active)
+            self.assertEqual((applied.zones_added, applied.streets_added), (2, 2))
+            self.assertEqual(GeodataVersion.objects.filter(is_active=True).count(), 1)
+
+            # One OSM street crossing 2 zones becomes 2 separate active Street rows.
+            streets = list(Street.objects.filter(name_bg="Граничен").order_by("zone__code"))
+            self.assertEqual(len(streets), 2)
+            self.assertEqual([s.street_type for s in streets], ["бул.", "бул."])
+            self.assertEqual([s.road_class for s in streets], ["secondary", "secondary"])
+
+            # Verify submission & geocode work on imported zones and streets.
+            self.client.force_login(self.citizen)
+            geo = self.client.get(reverse("reports:geocode"), {"lat": "43.81", "lng": "25.91"}).json()
+            self.assertEqual(len(geo["zones"]), 1)
+            self.assertEqual(geo["zones"][0]["name_bg"], "Западен тест")
+            self.assertEqual(geo["streets"][0]["name_bg"], "Граничен")
+
+            form = ReportSubmitForm(
+                data={
+                    "catalog": self.pothole.pk,
+                    "latitude": "43.81",
+                    "longitude": "25.91",
+                    "location_accuracy": "5",
+                    "captured_at": int(time.time() * 1000),
+                    "zone": geo["zones"][0]["id"],
+                    "street": geo["streets"][0]["id"],
+                },
+                files={"original_image": _photo_upload()},
+            )
+            self.assertTrue(form.is_valid(), form.errors)
+
+            # Idempotent re-import makes zero changes and keeps primary keys intact.
+            zone_pks = sorted(Zone.objects.values_list("pk", flat=True))
+            street_pks = sorted(Street.objects.values_list("pk", flat=True))
+            repeat = import_geodata(zp, sp)
+            self.assertTrue(repeat.already_active)
+            self.assertEqual((repeat.zones_added, repeat.zones_updated, repeat.streets_added, repeat.streets_updated), (0, 0, 0, 0))
+            self.assertEqual(sorted(Zone.objects.values_list("pk", flat=True)), zone_pks)
+            self.assertEqual(sorted(Street.objects.values_list("pk", flat=True)), street_pks)
+
+    def test_rename_and_deactivation_preserve_historical_reports_and_invalid_rolls_back(self):
+        zones_v1 = [
+            {"type": "Feature", "id": "z-keep", "properties": {"name": "Квартал А", "code": "KA"},
+             "geometry": _poly(25.90, 43.80, 25.92, 43.82)},
+            {"type": "Feature", "id": "z-drop", "properties": {"name": "Квартал Б", "code": "KB"},
+             "geometry": _poly(25.92, 43.80, 25.94, 43.82)},
+        ]
+        segments_v1 = [
+            {"id": 201, "group": "street", "kind": "residential", "bg": "ул. Стара",
+             "geometry": {"type": "LineString", "coordinates": [[25.925, 43.81], [25.935, 43.81]]}},
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            zp1, sp1 = self._write_snapshot(tmp, zones_v1, segments_v1, "v1")
+            import_geodata(zp1, sp1, version_name="Snapshot 1")
+            keep_zone = Zone.objects.get(external_id="z-keep")
+            drop_zone = Zone.objects.get(external_id="z-drop")
+            drop_street = Street.objects.get(zone=drop_zone, name_bg="Стара")
+
+            report = flow.submit(
+                self.citizen.pk,
+                self.pothole.pk,
+                Point(25.93, 43.81, srid=4326),
+                "https://media.example.invalid/history-zone.jpg",
+                "Report before deactivation",
+                zone_id=drop_zone.pk,
+                street_id=drop_street.pk,
+            )
+
+            # Version 2 renames z-keep and removes z-drop + its street.
+            zones_v2 = [
+                {"type": "Feature", "id": "z-keep", "properties": {"name": "Квартал А (обновен)", "code": "KA"},
+                 "geometry": _poly(25.90, 43.80, 25.92, 43.82)},
+            ]
+            zp2, sp2 = self._write_snapshot(tmp, zones_v2, [], "v2")
+            r2 = import_geodata(zp2, sp2, version_name="Snapshot 2")
+            self.assertEqual((r2.zones_updated, r2.zones_deactivated, r2.streets_deactivated), (1, 1, 1))
+
+            # Rename preserved primary key.
+            keep_zone.refresh_from_db()
+            self.assertEqual(keep_zone.name_bg, "Квартал А (обновен)")
+
+            # Deactivated zone is hidden from public zones endpoint and new geocode.
+            drop_zone.refresh_from_db()
+            self.assertFalse(drop_zone.is_active)
+            public_zones = self.client.get(reverse("damages:zones_geojson")).json()
+            self.assertEqual([f["properties"]["name"] for f in public_zones["features"]], ["Квартал А (обновен)"])
+            self.client.force_login(self.citizen)
+            geo = self.client.get(reverse("reports:geocode"), {"lat": "43.81", "lng": "25.93"}).json()
+            self.assertEqual(geo["zones"], [])
+
+            # Historical report in deactivated zone can still be moderated and viewed!
+            flow.moderate(self.official.pk, report.pk, "verified", "Valid historical report")
+            report.refresh_from_db()
+            self.assertEqual(report.status, "verified")
+            self.assertEqual(report.zone_id, drop_zone.pk)
+            self.assertEqual(report.street_id, drop_street.pk)
+            self.assertEqual(self.client.get(reverse("damages:public_report", args=[report.pk])).status_code, 200)
+
+            # Invalid self-intersecting polygon must roll back and leave Snapshot 2 active.
+            invalid_zones = [
+                {
+                    "type": "Feature",
+                    "id": "z-bad",
+                    "properties": {"name": "Повредена зона"},
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [[[25.90, 43.80], [25.92, 43.82], [25.90, 43.82], [25.92, 43.80], [25.90, 43.80]]],
+                    },
+                }
+            ]
+            zp_bad, _ = self._write_snapshot(tmp, invalid_zones, [], "bad")
+            with self.assertRaises(GeodataImportError):
+                import_geodata(zp_bad, version_name="Bad snapshot")
+            active = GeodataVersion.objects.get(is_active=True)
+            self.assertEqual(active.name, "Snapshot 2")
+
+    def test_deactivate_demo_command_keeps_demo_reports_intact(self):
+        seed_geography()
+        demo = Zone.objects.get(code="DEMO_RUSE")
+        demo_street = Street.objects.get(zone=demo)
+        report = flow.submit(
+            self.citizen.pk,
+            self.pothole.pk,
+            Point(25.95, 43.84, srid=4326),
+            "https://media.example.invalid/demo-kept.jpg",
+            "Existing demo report",
+            zone_id=demo.pk,
+            street_id=demo_street.pk,
+        )
+        with tempfile.TemporaryDirectory() as td:
+            zp, _ = self._write_snapshot(
+                Path(td),
+                [{"type": "Feature", "id": "z-real", "properties": {"name": "Реална зона"},
+                  "geometry": _poly(25.90, 43.80, 25.92, 43.82)}],
+                [],
+            )
+            out = StringIO()
+            call_command("import_ruse_geodata", zones=zp, zones_only=True, deactivate_demo=True, stdout=out)
+            self.assertIn("Demo zones deactivated: 2", out.getvalue())
+
+        demo.refresh_from_db()
+        demo_street.refresh_from_db()
+        self.assertFalse(demo.is_active)
+        self.assertFalse(demo_street.is_active)
+        self.assertTrue(RoadReport.objects.filter(pk=report.pk).exists())
+
+    def test_checked_in_ruse_zones_geojson_is_valid_and_non_overlapping(self):
+        geojson_path = Path(settings.BASE_DIR) / "docs/reference/ruse-zones.geojson"
+        self.assertTrue(geojson_path.exists())
+        doc = json.loads(geojson_path.read_text(encoding="utf-8"))
+        features = doc["features"]
+        self.assertEqual(len(features), 32)
+        names = {f["properties"]["name"] for f in features}
+        for expected in ("Център", "ж.к. Родина 1", "ж.к. Родина 2", "ж.к. Здравец", "кв. Ялта", "ж.к. Чародейка - Юг"):
+            self.assertIn(expected, names)
+        for feat in features:
+            geom = GEOSGeometry(json.dumps(feat["geometry"]), srid=4326)
+            self.assertTrue(geom.valid, f"Invalid geometry for {feat['properties']['name']}: {geom.valid_reason}")
+            self.assertGreater(geom.area, 0)
+        with connection.cursor() as cur:
+            cur.execute(
+                """
+                WITH z AS (
+                    SELECT f->>'id' AS id, f->'properties'->>'name' AS name,
+                           ST_SetSRID(ST_GeomFromGeoJSON(f->'geometry'), 4326) AS geom
+                    FROM jsonb_array_elements(%s::jsonb) AS f
+                )
+                SELECT a.name, b.name
+                FROM z a
+                JOIN z b ON a.id < b.id AND ST_Intersects(a.geom, b.geom)
+                WHERE ST_Area(ST_Intersection(a.geom, b.geom)::geography) > 10.0
+                """,
+                [json.dumps(features, ensure_ascii=False)],
+            )
+            self.assertEqual(cur.fetchall(), [])

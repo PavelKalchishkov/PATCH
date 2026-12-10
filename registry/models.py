@@ -12,6 +12,31 @@ from registry.catalog import BASE_PRICES, CATEGORY_NAMES, DAMAGE_NAMES, DEFAULT_
 from .fields import EnumField
 
 
+class GeodataVersion(models.Model):
+    name = models.CharField(max_length=120)
+    source = models.CharField(max_length=255)
+    license = models.CharField(max_length=255)
+    source_sha256 = models.CharField(max_length=64)
+    snapshot_sha256 = models.CharField(max_length=64, unique=True)
+    source_timestamp = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(db_default=False, default=False)
+    notes = models.TextField(blank=True, null=True)
+    imported_at = models.DateTimeField(db_default=Now())
+
+    def __str__(self):
+        return f"{self.name} ({self.snapshot_sha256[:8]})"
+
+    class Meta:
+        db_table = "geodata_versions"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["is_active"],
+                condition=Q(is_active=True),
+                name="one_active_geodata_version",
+            )
+        ]
+
+
 class Zone(models.Model):
     code = models.CharField(max_length=30, unique=True)
     name_bg = models.CharField(max_length=100, unique=True)
@@ -19,6 +44,9 @@ class Zone(models.Model):
     center_geom = models.PointField(srid=4326, null=True, blank=True)
     # A closed zone stays on the map with its reports, but accepts no new ones.
     is_closed = models.BooleanField(db_default=False, default=False)
+    external_id = models.CharField(max_length=120, null=True, blank=True, db_index=True)
+    source_version = models.ForeignKey(GeodataVersion, on_delete=models.PROTECT, null=True, blank=True)
+    is_active = models.BooleanField(db_default=True, default=True)
     created_at = models.DateTimeField(db_default=Now())
 
     def __str__(self):
@@ -34,6 +62,9 @@ class Street(models.Model):
     name_bg = models.CharField(max_length=150)
     road_class = models.CharField(max_length=50, null=True, blank=True)
     line_geom = models.MultiLineStringField(srid=4326, null=True, blank=True)
+    external_id = models.CharField(max_length=120, null=True, blank=True, db_index=True)
+    source_version = models.ForeignKey(GeodataVersion, on_delete=models.PROTECT, null=True, blank=True)
+    is_active = models.BooleanField(db_default=True, default=True)
     created_at = models.DateTimeField(db_default=Now())
 
     class Meta:

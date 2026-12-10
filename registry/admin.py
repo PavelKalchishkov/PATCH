@@ -8,6 +8,7 @@ from registry.models import (
     ContractCategory,
     Contractor,
     DamageCatalog,
+    GeodataVersion,
     PriceBook,
     PriceEntry,
     RepairTask,
@@ -86,18 +87,25 @@ class PriceEntryAdmin(ReadOnlyAdmin):
     search_fields = ("name", "note")
 
 
+@admin.register(GeodataVersion)
+class GeodataVersionAdmin(ReadOnlyAdmin):
+    list_display = ("name", "source", "is_active", "source_timestamp", "imported_at", "snapshot_sha256")
+    list_filter = ("is_active",)
+    search_fields = ("name", "source", "snapshot_sha256")
+
+
 @admin.register(Zone)
 class ZoneAdmin(gis_admin.GISModelAdmin):
-    list_display = ("code", "name_bg", "is_closed", "created_at")
-    list_filter = ("is_closed",)
-    search_fields = ("code", "name_bg")
+    list_display = ("code", "name_bg", "is_active", "is_closed", "external_id", "source_version", "created_at")
+    list_filter = ("is_active", "is_closed", "source_version")
+    search_fields = ("code", "name_bg", "external_id")
 
 
 @admin.register(Street)
 class StreetAdmin(gis_admin.GISModelAdmin):
-    list_display = ("street_type", "name_bg", "zone", "road_class")
-    list_filter = ("zone", "street_type")
-    search_fields = ("name_bg",)
+    list_display = ("street_type", "name_bg", "zone", "road_class", "is_active", "source_version")
+    list_filter = ("is_active", "zone", "street_type", "source_version")
+    search_fields = ("name_bg", "external_id")
 
 
 @admin.register(RoadReport)
