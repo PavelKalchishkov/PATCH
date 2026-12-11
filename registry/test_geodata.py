@@ -98,6 +98,8 @@ class GeodataImportTests(TestCase):
              "geometry": {"type": "LineString", "coordinates": [[25.91, 43.805], [25.915, 43.805]]}},
             {"id": 103, "group": "path", "kind": "footway", "bg": "Алея",
              "geometry": {"type": "LineString", "coordinates": [[25.91, 43.81], [25.915, 43.81]]}},
+            {"id": 104, "group": "service", "kind": "service", "service": "parking_aisle",
+             "geometry": {"type": "LineString", "coordinates": [[25.91, 43.815], [25.915, 43.815]]}},
         ]
 
         with tempfile.TemporaryDirectory() as td:
@@ -105,14 +107,14 @@ class GeodataImportTests(TestCase):
 
             dry = import_geodata(zp, sp, dry_run=True)
             self.assertTrue(dry.dry_run)
-            self.assertEqual((dry.zones_added, dry.streets_added, dry.unnamed_segments), (2, 2, 1))
+            self.assertEqual((dry.zones_added, dry.streets_added, dry.unnamed_segments), (2, 4, 2))
             self.assertEqual(GeodataVersion.objects.count(), 0)
             self.assertEqual(Zone.objects.count(), 0)
 
             applied = import_geodata(zp, sp)
             self.assertFalse(applied.dry_run)
             self.assertFalse(applied.already_active)
-            self.assertEqual((applied.zones_added, applied.streets_added), (2, 2))
+            self.assertEqual((applied.zones_added, applied.streets_added), (2, 4))
             self.assertEqual(GeodataVersion.objects.filter(is_active=True).count(), 1)
 
             # One OSM street crossing 2 zones becomes 2 separate active Street rows.
@@ -120,6 +122,13 @@ class GeodataImportTests(TestCase):
             self.assertEqual(len(streets), 2)
             self.assertEqual([s.street_type for s in streets], ["бул.", "бул."])
             self.assertEqual([s.road_class for s in streets], ["secondary", "secondary"])
+            unnamed = Street.objects.get(external_id="osm-way:102")
+            self.assertEqual(unnamed.zone.code, "T_WEST")
+            self.assertEqual(unnamed.name_bg, "Без име (OSM 102)")
+            service = Street.objects.get(external_id="osm-way:104")
+            self.assertEqual((service.zone.code, service.street_type, service.road_class),
+                             ("T_WEST", "обслужващ път", "service"))
+            self.assertFalse(Street.objects.filter(external_id="osm-way:103").exists())
 
             # Verify submission & geocode work on imported zones and streets.
             self.client.force_login(self.citizen)
@@ -150,6 +159,97 @@ class GeodataImportTests(TestCase):
             self.assertEqual((repeat.zones_added, repeat.zones_updated, repeat.streets_added, repeat.streets_updated), (0, 0, 0, 0))
             self.assertEqual(sorted(Zone.objects.values_list("pk", flat=True)), zone_pks)
             self.assertEqual(sorted(Street.objects.values_list("pk", flat=True)), street_pks)
+
+    def test_streets_only_fills_missing_lines_in_existing_zone_boundaries(self):
+        zones = [{"type": "Feature", "id": "test-zone", "properties": {"name": "Квартал А", "code": "KA"},
+                  "geometry": _poly(25.90, 43.80, 25.92, 43.82)}]
+        segments = [
+            {"id": n, "group": "street", "kind": "residential", "bg": name,
+             "geometry": {"type": "LineString", "coordinates": [[25.925, lat], [25.935, lat]]}}
+            for n, name, lat in ((1, "Нова", 43.81), (2, "Без линия", 43.812), (3, "Редактирана", 43.814))
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            zones_path, streets_path = self._write_snapshot(Path(td), zones, segments)
+            import_geodata(zones_path)
+            zone = Zone.objects.get(code="KA")
+            source_version = zone.source_version_id
+            boundary = GEOSGeometry("MULTIPOLYGON(((25.9 43.8,25.94 43.8,25.94 43.82,25.9 43.82,25.9 43.8)))",
+                                    srid=4326)
+            Zone.objects.filter(pk=zone.pk).update(boundary_geom=boundary)
+            missing = Street.objects.create(zone=zone, name_bg="Без линия")
+            edited_line = GEOSGeometry("MULTILINESTRING((25.91 43.81,25.915 43.81))", srid=4326)
+            edited = Street.objects.create(zone=zone, name_bg="Редактирана", line_geom=edited_line)
+            existing = flow.submit(self.citizen.pk, self.pothole.pk, Point(25.93, 43.81, srid=4326),
+                                   "https://example.invalid/pre-import.jpg", zone_id=zone.pk)
+            self.assertIsNone(existing.street_id)
+            Zone.objects.filter(pk=zone.pk).update(is_closed=True)
+
+            call_command("import_ruse_geodata", "--streets-only", streets=streets_path, dry_run=True, stdout=StringIO())
+            self.assertFalse(Street.objects.filter(zone=zone, name_bg="Нова").exists())
+            missing.refresh_from_db()
+            self.assertIsNone(missing.line_geom)
+
+            call_command("import_ruse_geodata", "--streets-only", streets=streets_path, stdout=StringIO())
+            self.assertEqual(Street.objects.filter(zone=zone).count(), 3)
+            self.assertIsNotNone(Street.objects.get(zone=zone, name_bg="Нова").line_geom)
+            missing.refresh_from_db()
+            self.assertIsNotNone(missing.line_geom)
+            edited.refresh_from_db()
+            self.assertEqual(edited.line_geom, edited_line)
+            zone.refresh_from_db()
+            self.assertEqual(zone.boundary_geom, boundary)
+            self.assertTrue(zone.is_closed)
+            self.assertEqual(zone.source_version_id, source_version)
+            self.assertEqual(GeodataVersion.objects.get(is_active=True).pk, source_version)
+            existing.refresh_from_db()
+            self.assertIsNone(existing.street_id)
+
+            before = list(Street.objects.order_by("pk").values_list("pk", flat=True))
+            call_command("import_ruse_geodata", "--streets-only", streets=streets_path, stdout=StringIO())
+            self.assertEqual(list(Street.objects.order_by("pk").values_list("pk", flat=True)), before)
+
+    def test_import_unnamed_streets_links_only_unambiguous_existing_reports(self):
+        zones = [{"type": "Feature", "id": "test-zone", "properties": {"name": "Квартал А", "code": "KA"},
+                  "geometry": _poly(25.90, 43.80, 25.94, 43.82)}]
+        segments = [
+            {"id": way_id, "group": "street", "kind": "residential", "bg": name,
+             "geometry": {"type": "LineString", "coordinates": [[25.925, lat], [25.935, lat]]}}
+            for way_id, name, lat in ((101, None, 43.81), (102, None, 43.811), (103, "Съседна", 43.81115))
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            zones_path, streets_path = self._write_snapshot(Path(td), zones, segments)
+            import_geodata(zones_path)
+            reports = [
+                flow.submit(self.citizen.pk, self.pothole.pk, Point(lng, lat, srid=4326),
+                            "https://example.invalid/pre-import.jpg")
+                for lng, lat in ((25.93, 43.81), (25.93, 43.811), (25.945, 43.81))
+            ]
+            for report in reports:
+                flow.moderate(self.official.pk, report.pk, "verified", "Проверено")
+
+            args = ("import_ruse_geodata", "--streets-only", "--link-missing-reports")
+            preview = StringIO()
+            call_command(*args, streets=streets_path, dry_run=True, stdout=preview)
+            self.assertIn("Reports linked to streets: 1", preview.getvalue())
+            self.assertFalse(Street.objects.exists())
+            self.assertFalse(RoadReport.objects.filter(street__isnull=False).exists())
+
+            call_command(*args, streets=streets_path, stdout=StringIO())
+            first = Street.objects.get(external_id="osm-way:101")
+            second = Street.objects.get(external_id="osm-way:102")
+            self.assertNotEqual(first.name_bg, second.name_bg)
+            for report, expected in zip(reports, (first.pk, None, None)):
+                report.refresh_from_db()
+                self.assertEqual((report.street_id, report.status), (expected, "verified"))
+
+            response = self.client.get(reverse("damages:heatmap_streets")).json()
+            counts = {feature["id"]: feature["properties"]["active"] for feature in response["features"]}
+            self.assertEqual((counts[first.pk], counts[second.pk]), (1, 0))
+
+            repeat = StringIO()
+            call_command(*args, streets=streets_path, stdout=repeat)
+            self.assertIn("Reports linked to streets: 0", repeat.getvalue())
+            self.assertEqual(Street.objects.count(), 3)
 
     def test_rename_and_deactivation_preserve_historical_reports_and_invalid_rolls_back(self):
         zones_v1 = [

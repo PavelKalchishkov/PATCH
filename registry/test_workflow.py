@@ -1,3 +1,4 @@
+import json
 from datetime import timedelta
 from io import BytesIO, StringIO
 from unittest.mock import patch
@@ -16,7 +17,7 @@ from . import workflow as flow
 from reports.forms import ReportSubmitForm
 from accounts.models import User
 from .models import (BOQItem, Zone, Contract, ContractCategory, Contractor, DamageCatalog, DamageDetection, Notification,
-                     RepairTask, RepairTaskItem, ReportHistory, RoadReport, TaskInspection)
+                     RepairTask, RepairTaskItem, ReportHistory, RoadReport, Street, TaskInspection)
 
 
 class RepairWorkflowTests(TestCase):
@@ -45,6 +46,101 @@ class RepairWorkflowTests(TestCase):
         self.assertIn({"density": 1, "priority": "critical", "estimated": 0, "cost": None}, rows)
         self.assertTrue(all(c["geometry"]["type"] == "Polygon" for c in cells))
         self.assertNotContains(self.client.get(reverse("damages:heatmap")), str(private.pk))
+
+    @patch("damages.statistics._ruse_road_geometries", return_value=(None, "[]"))
+    def test_street_heatmap_counts_only_public_unrepaired_reports_by_street(self, _source):
+        west = Street.objects.get(zone__code="DEMO_RUSE")
+        east = Street.objects.get(zone__code="DEMO_RUSE_EAST")
+        url = reverse("damages:heatmap_streets")
+        initial = self.client.get(url).json()["features"]
+        rows = {feature["id"]: feature["properties"] for feature in initial}
+        self.assertEqual((rows[west.pk]["active"], rows[west.pk]["estimated"], rows[west.pk]["cost"]), (1, 1, 50))
+        self.assertEqual((rows[east.pk]["active"], rows[east.pk]["priority"], rows[east.pk]["cost"]), (0, None, None))
+
+        self.new_report(25.97)  # Pending review, still excluded from the street totals.
+        west_report = self.new_report()
+        east_report = self.new_report(25.97)
+        unmatched = flow.submit(self.citizen.pk, self.pothole.pk, Point(25.953, 43.845, srid=4326),
+                                "https://media.example.invalid/without-street.jpg")
+        self.assertIsNone(unmatched.street_id)
+        for report in (west_report, east_report, unmatched):
+            flow.moderate(self.official.pk, report.pk, "verified", "Проверено")
+        flow.prioritize(self.official.pk, west_report.pk, "critical", "Спешно")
+
+        response = self.client.get(url)
+        self.assertEqual(response.headers["Content-Type"], "application/geo+json")
+        features = {feature["id"]: feature for feature in response.json()["features"]}
+        self.assertEqual(features[west.pk]["geometry"]["type"], "MultiLineString")
+        west_props, east_props = features[west.pk]["properties"], features[east.pk]["properties"]
+        self.assertEqual(west_props["street"], east_props["street"])
+        self.assertNotEqual(west_props["zone"], east_props["zone"])
+        self.assertEqual(west_props["url"], reverse("damages:stat_street", args=[west.zone_id, west.pk]))
+        self.assertEqual((west_props["active"], west_props["priority"], west_props["estimated"], west_props["cost"]),
+                         (2, "critical", 1, 50))
+        self.assertEqual((east_props["active"], east_props["estimated"], east_props["cost"]), (1, 0, None))
+        unmatched_feature = features[str(unmatched.pk)]
+        self.assertEqual(unmatched_feature["geometry"]["type"], "Point")
+        self.assertEqual(unmatched_feature["properties"]["url"], reverse("damages:public_report", args=[unmatched.pk]))
+
+        DamageDetection.objects.create(report=east_report, catalog=self.pothole, is_selected=True,
+                                       confidence=1, raw_bbox=[0.2, 0.3, 0.5, 0.6],
+                                       is_confirmed_by_human=True, estimated_repair_cost=0)
+        rows = {feature["id"]: feature["properties"] for feature in self.client.get(url).json()["features"]}
+        self.assertEqual((rows[east.pk]["estimated"], rows[east.pk]["cost"]), (1, 0))
+
+        Street.objects.filter(pk=east.pk).update(is_active=False)
+        features = self.client.get(url).json()["features"]
+        self.assertEqual([f["id"] for f in features if f["properties"]["kind"] == "street"], [west.pk])
+        self.assertIn(str(east_report.pk), [f["id"] for f in features if f["properties"]["kind"] == "unmatched_report"])
+
+    def test_street_heatmap_matches_outside_reports_once_and_keeps_unmatched_points(self):
+        city = {"type": "Polygon", "coordinates": [
+            [[25.93, 43.82], [26, 43.82], [26, 43.90], [25.93, 43.90], [25.93, 43.82]],
+        ]}
+        roads = [
+            {"id": way_id, "name": name, "geometry": {"type": "LineString", "coordinates": coords}}
+            for way_id, name, coords in (
+                (51, "Crosses the zone", [[25.95, 43.81], [25.95, 43.91]]),
+                (52, "Parallel A", [[25.965, 43.8601], [25.975, 43.8601]]),
+                (53, "Parallel B", [[25.965, 43.8599], [25.975, 43.8599]]),
+                (54, "Along the boundary", [[25.945, 43.85], [25.955, 43.85]]),
+            )
+        ]
+        matched, ambiguous, inside_zone, outside_city, far_away, pending = [
+            flow.submit(self.citizen.pk, self.pothole.pk, Point(lng, lat, srid=4326),
+                        "https://example.invalid/road.jpg")
+            for lng, lat in (
+                (25.95, 43.855), (25.97, 43.86), (25.95, 43.8499),
+                (25.95, 43.9001), (25.985, 43.875), (25.95, 43.856),
+            )
+        ]
+        for report in (matched, ambiguous, inside_zone, outside_city, far_away):
+            flow.moderate(self.official.pk, report.pk, "verified", "Проверено")
+        flow.prioritize(self.official.pk, matched.pk, "high", "Спешно")
+        DamageDetection.objects.create(report=matched, catalog=self.pothole, is_selected=True, confidence=1,
+                                       raw_bbox=[0.2, 0.3, 0.5, 0.6], is_confirmed_by_human=True,
+                                       estimated_repair_cost=Decimal("23.45"))
+        with patch("damages.statistics._ruse_road_geometries", return_value=(json.dumps(city), json.dumps(roads))):
+            response = self.client.get(reverse("damages:heatmap_streets"))
+
+        features = response.json()["features"]
+        lines = [f for f in features if f["properties"]["kind"] == "outside_street"]
+        self.assertEqual(len(lines), 4)
+        self.assertFalse(any(f["id"].startswith("osm:54:") for f in lines))
+        crossings = sorted((f for f in lines if f["id"].startswith("osm:51:")),
+                           key=lambda f: min(lat for _, lat in f["geometry"]["coordinates"]))
+        self.assertEqual(len(crossings), 2)
+        self.assertEqual([min(lat for _, lat in f["geometry"]["coordinates"]) for f in crossings], [43.82, 43.85])
+        self.assertEqual([max(lat for _, lat in f["geometry"]["coordinates"]) for f in crossings], [43.83, 43.9])
+        self.assertEqual([f["properties"]["active"] for f in crossings], [0, 1])
+        self.assertEqual(sum(f["properties"]["active"] for f in lines), 1)
+        self.assertEqual((crossings[1]["properties"]["priority"], crossings[1]["properties"]["estimated"],
+                          crossings[1]["properties"]["cost"]), ("high", 1, 23.45))
+        self.assertCountEqual([f["id"] for f in features if f["geometry"]["type"] == "Point"],
+                              [str(r.pk) for r in (ambiguous, inside_zone, outside_city, far_away)])
+        self.assertNotContains(response, str(pending.pk))
+        matched.refresh_from_db()
+        self.assertIsNone(matched.street_id)
 
     def test_average_uses_first_contractor_response_per_task(self):
         def assign(number):

@@ -1,10 +1,19 @@
+import gzip
 import json
+from functools import lru_cache
+from pathlib import Path
 
+from django.conf import settings
 from django.db import connection
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from registry.catalog import CATEGORY_NAMES
+from registry.geography import OSM_ROAD_GROUPS
 from registry.models import Zone, PRIORITY_LABELS, Street, damage_name, public_status
 
 
@@ -33,6 +42,112 @@ def heatmap(request):
             "cost": float(cost) if cost is not None else None,
         }} for geometry, count, priority, estimated, cost in cursor]
     return render(request, "damages/heatmap.html", {"cells": cells})
+
+
+@never_cache
+@require_safe
+def heatmap_streets(request):
+    features = []
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            WITH boundaries AS MATERIALIZED (
+                SELECT ST_SetSRID(ST_GeomFromGeoJSON(%s::jsonb), 4326) AS city,
+                       COALESCE(ST_Union(boundary_geom), ST_GeomFromText('MULTIPOLYGON EMPTY', 4326)) AS zones
+                FROM zones WHERE is_active
+            ),
+            registered AS MATERIALIZED (
+                SELECT s.id, s.street_type || ' ' || s.name_bg AS name, z.id AS zone_id, z.name_bg AS zone_name,
+                       s.line_geom AS geom
+                FROM streets s JOIN zones z ON z.id = s.zone_id
+                WHERE s.is_active AND z.is_active AND s.line_geom IS NOT NULL AND NOT ST_IsEmpty(s.line_geom)
+            ),
+            osm_ways AS (
+                SELECT id, name, ST_SetSRID(ST_GeomFromGeoJSON(geometry), 4326) AS geom
+                FROM jsonb_to_recordset(%s::jsonb) AS way(id bigint, name text, geometry jsonb)
+            ),
+            outside_streets AS MATERIALIZED (
+                SELECT 'osm:' || way.id || ':' || COALESCE(piece.path[1], 1) AS id, way.name, piece.geom
+                FROM osm_ways way CROSS JOIN boundaries b
+                CROSS JOIN LATERAL ST_Dump(ST_CollectionExtract(
+                    ST_Difference(ST_Intersection(way.geom, b.city), b.zones), 2
+                )) piece
+                WHERE ST_Intersects(way.geom, b.city) AND NOT ST_Covers(b.zones, way.geom)
+                  AND NOT ST_IsEmpty(piece.geom) AND ST_Length(piece.geom) > 0
+            ),
+            active_reports AS MATERIALIZED (
+                SELECT m.id, m.street_id, m.geom, m.damage_code, m.name_bg,
+                       m.official_priority, d.estimated_repair_cost AS cost
+                FROM patch_public_map m
+                LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
+                WHERE m.status <> 'repaired'
+            ),
+            outside_candidates AS (
+                SELECT r.id, r.geom
+                FROM active_reports r CROSS JOIN boundaries b
+                WHERE ST_Covers(b.city, r.geom) AND NOT ST_Covers(b.zones, r.geom)
+                  AND NOT EXISTS (SELECT FROM registered s WHERE s.id = r.street_id)
+            ),
+            links AS MATERIALIZED (
+                SELECT r.id AS report_id, 'street' AS kind, s.id::text AS street_id
+                FROM active_reports r JOIN registered s ON s.id = r.street_id
+                UNION ALL
+                SELECT r.id, 'outside_street', candidate.street_id
+                FROM outside_candidates r
+                CROSS JOIN LATERAL (
+                    SELECT min(s.id) AS street_id FROM outside_streets s
+                    WHERE ST_DWithin(s.geom::geography, r.geom::geography, 30)
+                    HAVING count(*) = 1
+                ) candidate
+            ),
+            totals AS (
+                SELECT l.kind, l.street_id, count(*) AS active, max(r.official_priority) AS priority,
+                       count(r.cost) AS estimated, sum(r.cost) AS cost
+                FROM links l JOIN active_reports r ON r.id = l.report_id
+                GROUP BY l.kind, l.street_id
+            ),
+            lines AS (
+                SELECT 'street' AS kind, id::text AS id, name, zone_id, zone_name, geom FROM registered
+                UNION ALL
+                SELECT 'outside_street', id, name, NULL, NULL, geom FROM outside_streets
+            )
+            SELECT s.kind, s.id, s.name, s.zone_id, s.zone_name, ST_AsGeoJSON(s.geom),
+                   COALESCE(a.active, 0) AS active, a.priority, COALESCE(a.estimated, 0), a.cost, NULL
+            FROM lines s LEFT JOIN totals a ON a.kind = s.kind AND a.street_id = s.id
+            UNION ALL
+            SELECT 'unmatched_report', r.id::text, r.name_bg, NULL, NULL, ST_AsGeoJSON(r.geom),
+                   1, r.official_priority, CASE WHEN r.cost IS NULL THEN 0 ELSE 1 END, r.cost, r.damage_code
+            FROM active_reports r WHERE NOT EXISTS (SELECT FROM links l WHERE l.report_id = r.id)
+            ORDER BY kind, active, id
+        """, _ruse_road_geometries(settings.BASE_DIR))
+        for kind, feature_id, name, zone_id, zone_name, geometry, active, priority, estimated, cost, code in cursor:
+            properties = {"kind": kind, "active": active, "priority": priority, "estimated": estimated,
+                          "cost": float(cost) if cost is not None else None}
+            if kind == "unmatched_report":
+                properties.update(damage=damage_name(code, name), url=reverse("damages:public_report", args=[feature_id]))
+            else:
+                properties.update(street=name or _("Unnamed street"), zone=zone_name or _("Outside registered zones"))
+                if kind == "street":
+                    feature_id = int(feature_id)
+                    properties["url"] = reverse("damages:stat_street", args=[zone_id, feature_id])
+            features.append({"type": "Feature", "id": feature_id, "geometry": json.loads(geometry),
+                             "properties": properties})
+    return JsonResponse({"type": "FeatureCollection", "features": features}, content_type="application/geo+json")
+
+
+@lru_cache(maxsize=1)
+def _ruse_road_geometries(base_dir):
+    """Cache source input only. Coverage and reports use the current database state."""
+    path = Path(base_dir) / "docs/reference/ruse-streets.json.gz"
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as file:
+            snapshot = json.load(file)
+    except FileNotFoundError:
+        return None, "[]"
+    roads = [
+        {"id": way["id"], "name": way.get("bg") or way.get("name") or way.get("ref"), "geometry": way["geometry"]}
+        for way in snapshot["segments"] if way["group"] in OSM_ROAD_GROUPS
+    ]
+    return json.dumps(snapshot["boundary"]), json.dumps(roads, ensure_ascii=False, separators=(",", ":"))
 
 
 @require_safe

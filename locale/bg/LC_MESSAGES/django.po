@@ -1723,6 +1723,70 @@ msgstr "Не е записано. Проверете връзката си и о
 msgid "Heat map"
 msgstr "Топлинна карта"
 
+#: templates/damages/heatmap.html
+msgid "Map view"
+msgstr "Изглед на картата"
+
+#: templates/damages/heatmap.html
+msgid "By streets"
+msgstr "По улици"
+
+#: templates/damages/heatmap.html
+msgid "By cells"
+msgstr "По клетки"
+
+#: templates/damages/heatmap.html
+msgid "Color by"
+msgstr "Оцветяване по"
+
+#: templates/damages/heatmap.html
+msgid "Active damages"
+msgstr "Активни повреди"
+
+#: templates/damages/heatmap.html
+msgid "No active damages reported"
+msgstr "Няма потвърдени активни повреди"
+
+#: templates/damages/heatmap.html
+msgid "Estimated repair cost"
+msgstr "Прогнозна стойност"
+
+#: templates/damages/heatmap.html
+msgid "Street statistics"
+msgstr "Справка за улицата"
+
+#: templates/damages/heatmap.html
+msgid "Loading streets…"
+msgstr "Зареждане на улиците…"
+
+#: templates/damages/heatmap.html
+msgid "The street map could not be loaded."
+msgstr "Картата по улици не можа да се зареди."
+
+#: templates/damages/heatmap.html
+msgid "No street geometry is available. You can still view the map by cells."
+msgstr "Няма налични улични геометрии. Можете да използвате изгледа по клетки."
+
+#: templates/damages/heatmap.html
+msgid "Street colors show confirmed damage that is still open. Dashed lines mark streets outside registered zones. Dots show reports without a matched street."
+msgstr "Цветовете показват потвърдените повреди, които още не са отстранени. Пунктираните линии обозначават улиците извън зоните, а точките — сигналите без еднозначно определена улица."
+
+#: templates/damages/heatmap.html
+msgid "Streets outside registered zones"
+msgstr "Улици извън регистрираните зони"
+
+#: templates/damages/heatmap.html
+msgid "Reports without a matched street"
+msgstr "Сигнали без определена улица"
+
+#: templates/damages/heatmap.html
+msgid "View report"
+msgstr "Към сигнала"
+
+#: damages/statistics.py
+msgid "Unnamed street"
+msgstr "Улица без име"
+
 #: templates/damages/heatmap.html:8 templates/damages/map.html:11
 #: templates/damages/register.html:7 templates/damages/report.html:10
 #: templates/damages/stat_street.html:7 templates/damages/stat_zone.html:7

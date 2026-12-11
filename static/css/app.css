@@ -1225,6 +1225,7 @@ p.task-actions { align-items: center; margin-top: 14px; }
 .map-legend i { flex: none; }
 .map-legend .legend-note { display: flex; flex-basis: 100%; align-items: flex-start; white-space: normal; }
 .legend-note .zone-key { margin-top: 2px; }
+.heat-outside-key { width: 18px; border-top: 2px dashed; }
 /* Finishing a repair: take or upload the photo */
 .photo-choice { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
 .photo-choice .btn { flex: 1; min-width: 150px; height: 42px; }
