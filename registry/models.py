@@ -155,6 +155,9 @@ def public_status(status):
 PRIORITY_LABELS = {"low": _("Low"), "medium": _("Medium"), "high": _("High"), "critical": _("Critical")}
 
 
+AWAITING_REVIEW = ("submitted", "processing", "pending_manual_review")
+
+
 class RoadReport(UUIDRecord):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True)
     catalog = models.ForeignKey("DamageCatalog", on_delete=models.PROTECT)
@@ -192,7 +195,7 @@ class RoadReport(UUIDRecord):
 
     @property
     def awaiting_review(self):
-        return self.status in {"submitted", "processing", "pending_manual_review"}
+        return self.status in AWAITING_REVIEW
 
     class Meta:
         db_table = "road_reports"

@@ -1,6 +1,7 @@
 (() => {
   const {saveUrl, deleteUrl, contentsUrl, text: T} = window.ZONE_EDITOR;
   const el = id => document.getElementById(id);
+  const saveButton = el('zone-save');
   const zones = JSON.parse(el('zone-data').textContent);
   const suggestions = JSON.parse(el('suggestion-data').textContent);
   const token = el('zone-csrf').querySelector('[name=csrfmiddlewaretoken]').value;
@@ -15,7 +16,6 @@
 
   // null while browsing; otherwise the zone being drawn or edited. Points are [lat, lng].
   let draft = null;
-  let nameTimer = null;
   const latlng = p => [p[1], p[0]];
 
   // Only a single outline without holes can be reshaped by hand.
@@ -39,7 +39,7 @@
   // Why the draft isn't saved yet, or '' when nothing is stopping it.
   function blocker(d) {
     if (d.suggestion) return T.notAdded;
-    if (d.id === null && !d.closed) return T.notClosed;
+    if (!d.closed) return T.notClosed;
     if (!d.name.trim()) return T.needName;
     return '';
   }
@@ -48,31 +48,37 @@
     d.state = state;
     d.message = message;
     if (d === draft) renderStatus();
-    else if (state === 'error') notify(T.leftUnsaved.replace('{name}', d.name) + ' ' + message, true);
   }
 
-  async function push(d) {
-    const waiting = blocker(d);
-    if (waiting) return setState(d, 'waiting', waiting);
+  function isDirty(d) {
+    if (!d) return false;
+    if (d.id === null && !d.suggestion) return Boolean(d.points.length || d.name.trim());
+    return JSON.stringify(payload(d)) !== d.savedKey;
+  }
+
+  function updateDraftStatus(d) {
+    if (d.state === 'saving' || d.state === 'deleting') return;
+    setState(d, 'waiting', blocker(d) || (isDirty(d) ? T.unsaved : ''));
+  }
+
+  async function save() {
+    const d = draft;
+    if (!isDirty(d) || blocker(d) || d.state === 'saving' || d.state === 'deleting') return;
     const body = payload(d), key = JSON.stringify(body);
-    const outlinePending = !d.closed;
-    if (key !== d.savedKey && !(outlinePending && body.name === d.savedName && body.reports_closed === d.savedClosed)) {
-      setState(d, 'saving', T.saving);
-      try {
-        const {zone} = await post(saveUrl, {id: d.id, ...body});
-        d.id = zone.properties.id;
-        d.savedKey = key;
-        d.savedName = body.name;
-        d.savedClosed = body.reports_closed;
-        const at = zones.features.findIndex(f => f.properties.id === d.id);
-        if (at < 0) zones.features.push(zone); else zones.features[at] = zone;
-        refresh();
-      } catch (error) {
-        return setState(d, 'error', error instanceof TypeError ? T.failed : error.message);
-      }
+    setState(d, 'saving', T.saving);
+    try {
+      const {zone} = await post(saveUrl, {id: d.id, ...body});
+      d.id = zone.properties.id;
+      d.savedKey = key;
+      d.savedName = body.name;
+      const at = zones.features.findIndex(f => f.properties.id === d.id);
+      if (at < 0) zones.features.push(zone); else zones.features[at] = zone;
+      if (isDirty(d)) setState(d, 'waiting', blocker(d) || T.unsaved);
+      else setState(d, 'saved', T.saved);
+      refresh();
+    } catch (error) {
+      setState(d, 'error', error instanceof TypeError ? T.failed : error.message);
     }
-    if (outlinePending) setState(d, 'waiting', T.notClosed);
-    else setState(d, 'saved', T.saved);
   }
 
   // Redrawing the lists and zones between press and release would swallow the click, so wait for release.
@@ -89,39 +95,26 @@
   document.addEventListener('pointerup', release, true);
   document.addEventListener('pointercancel', release, true);
 
-  // Saves run one after another, so a new zone is only ever created once.
-  function save(d = draft) {
-    if (!d) return Promise.resolve();
-    clearTimeout(nameTimer);
-    d.queue = d.queue.then(() => push(d));
-    return d.queue;
-  }
-
-  // Finish with the current zone before showing another one; say so if something is lost.
   function leave() {
-    const d = draft;
-    if (!d) return;
-    save(d);
-    const lost = d.id === null ? !d.suggestion && d.points.length > 0 && !d.closed : !d.closed;
-    const reason = lost ? T.notClosed : d.id !== null && !d.name.trim() ? T.needName : '';
-    if (reason) notify(T.leftUnsaved.replace('{name}', d.name.trim() || d.savedName || T.newTitle) + ' ' + reason, true);
+    if (draft?.state === 'saving' || draft?.state === 'deleting') return false;
+    if (isDirty(draft) && !window.confirm(T.discard)) return false;
     draft = null;
     guide.setLatLngs([]).remove();
+    return true;
   }
 
   function open(values) {
-    leave();
+    if (!leave()) return;
     draft = {id: null, name: '', shape: 'free', points: [], closed: false, fixed: false, suggestion: false,
-             history: [], queue: Promise.resolve(), savedKey: '', savedName: '', reportsClosed: false, savedClosed: false,
+             history: [], savedKey: '', savedName: '', reportsClosed: false,
              ...values};
-    if (draft.id !== null) {
+    if (draft.id !== null || draft.suggestion) {
       draft.savedKey = JSON.stringify(payload(draft));
       draft.savedName = draft.name;
-      draft.savedClosed = draft.reportsClosed;
     }
     const waiting = blocker(draft);
     draft.state = waiting ? 'waiting' : 'saved';
-    draft.message = waiting || T.autosaveOn;
+    draft.message = waiting;
     el('zone-name').value = draft.name;
     el('zone-closed').checked = draft.reportsClosed;
     render();
@@ -138,7 +131,7 @@
           fixed: !points, reportsClosed: feature.properties.reports_closed, bounds: move ? L.geoJSON(feature).getBounds() : null});
   }
 
-  function close() { leave(); render(); }
+  function close() { if (leave()) render(); }
 
   function notify(message, isProblem = false) {
     el('zone-saved').textContent = message;
@@ -250,10 +243,12 @@
   }
 
   function renderStatus() {
+    const busy = draft?.state === 'saving' || draft?.state === 'deleting';
+    if (saveButton) saveButton.disabled = busy || !isDirty(draft) || Boolean(blocker(draft));
     if (!draft) return;
     el('zone-status').textContent = draft.message;
     el('zone-status').dataset.state = draft.state;
-    el('zone-retry').hidden = draft.state !== 'error' || draft.message !== T.failed;
+    el('zone-delete').disabled = busy;
   }
 
   function renderForm() {
@@ -261,7 +256,7 @@
     el('zone-banner').hidden = !draft;
     el('zone-map').classList.toggle('is-drawing', !!draft && !draft.closed);
     el('zone-map').classList.toggle('is-editing', !!draft && draft.closed && !draft.fixed);
-    if (!draft) return;
+    if (!draft) return renderStatus();
     const drawing = !draft.closed;
     el('zone-form-title').textContent = draft.id === null ? T.newTitle : T.editTitle;
     el('zone-shapes').hidden = !drawing;
@@ -303,10 +298,9 @@
     renderLists();
   }
 
-  // The outline changed: redraw it and save.
   function changed() {
+    updateDraftStatus(draft);
     render();
-    save();
   }
 
   function finish() {
@@ -371,8 +365,7 @@
   }
 
   async function post(url, body) {
-    // keepalive lets a save finish even if the page is closed straight after a change.
-    const response = await fetch(url, {method: 'POST', keepalive: true, body: body && JSON.stringify(body),
+    const response = await fetch(url, {method: 'POST', body: body && JSON.stringify(body),
       headers: {'X-CSRFToken': token, 'Content-Type': 'application/json'}});
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || T.failed);
@@ -391,21 +384,19 @@
   el('zone-redraw').onclick = () => { checkpoint(); Object.assign(draft, {points: [], closed: false}); changed(); };
   el('zone-done').onclick = close;
   el('zone-add').onclick = () => { draft.suggestion = false; changed(); };
-  el('zone-retry').onclick = () => { save(); };
+  saveButton?.addEventListener('click', save);
   el('zone-name').oninput = () => {
-    const d = draft;
-    d.name = el('zone-name').value;
-    clearTimeout(nameTimer);
-    nameTimer = setTimeout(() => save(d), 800);
+    draft.name = el('zone-name').value;
+    updateDraftStatus(draft);
   };
-  el('zone-name').onchange = () => { save(); };
 
   el('zone-closed').onchange = () => {
     draft.reportsClosed = el('zone-closed').checked;
-    save();
+    updateDraftStatus(draft);
   };
 
   async function remove(d, body) {
+    setState(d, 'deleting', '');
     try {
       await post(deleteUrl.replace('/0/', '/' + d.id + '/'), body);
       zones.features.splice(zones.features.findIndex(f => f.properties.id === d.id), 1);
@@ -420,15 +411,17 @@
   // An unused zone needs a plain confirmation. Anything with data in it gets the full warning.
   el('zone-delete').onclick = async () => {
     const d = draft;
-    await save(d);
+    if (d.state === 'saving' || d.state === 'deleting') return;
     let contents;
     try {
       const response = await fetch(contentsUrl.replace('/0/', '/' + d.id + '/'));
       if (!response.ok) throw new Error();
       contents = await response.json();
     } catch (error) {
-      return setState(d, 'error', T.failed);
+      if (draft === d && d.state !== 'saving' && d.state !== 'deleting') setState(d, 'error', T.failed);
+      return;
     }
+    if (draft !== d || d.state === 'saving' || d.state === 'deleting') return;
     if (!Object.values(contents).some(Boolean)) {
       if (window.confirm(T.confirmDelete)) await remove(d);
       return;
@@ -450,7 +443,7 @@
       el('zone-danger').close();
       d.reportsClosed = true;
       if (draft === d) el('zone-closed').checked = true;
-      save(d);
+      updateDraftStatus(d);
     };
     el('zone-danger').showModal();
   };
@@ -467,11 +460,10 @@
     else if (event.key === 'Enter' && !event.target.matches('button')) finish();
   });
 
-  // Only a change that failed to save is worth stopping the person for.
   window.addEventListener('beforeunload', event => {
-    if (!draft) return;
-    if (draft.state === 'error') event.preventDefault();
-    else save();
+    if (!isDirty(draft) && draft?.state !== 'saving') return;
+    event.preventDefault();
+    event.returnValue = true;
   });
 
   if (zones.features.length) map.fitBounds(L.geoJSON(zones).getBounds(), {padding: [24, 24]});

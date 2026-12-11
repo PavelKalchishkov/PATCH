@@ -21,9 +21,14 @@
       <a href="{% url 'damages:price_source' %}">{% trans "the 2026 road repair price list (Excel)" %}</a>:
       {% trans "public tenders and market offers, EUR excluding VAT." %}
     </p>
-    <p class="muted">{% trans "A custom price replaces the base price in new estimates. Estimates already made do not change." %}
-      {% if user.is_admin_role %}{% trans "Changes save automatically." %}{% endif %}</p>
     {% if user.is_admin_role %}<form id="price-form">{% csrf_token %}{% endif %}
+    <div class="section-head">
+      <div>
+        <p class="muted">{% trans "A custom price replaces the base price in new estimates. Estimates already made do not change." %}</p>
+        {% if user.is_admin_role %}<p class="muted" id="price-save-status" role="status" hidden></p>{% endif %}
+      </div>
+      {% if user.is_admin_role %}<button type="button" class="btn" id="price-save" disabled>{% trans "Save" %}</button>{% endif %}
+    </div>
     {% trans "Base price" as base_label %}{% trans "Custom price" as custom_label %}
     <table class="table catalog-table">
       <thead><tr><th>{% trans "Name" %}</th><th>{% trans "Unit" %}</th><th>{{ base_label }}</th><th>{{ custom_label }}</th><th>{% trans "Technique" %}</th></tr></thead>
@@ -119,81 +124,79 @@
     removing: "{% filter escapejs %}{% trans 'Not saved yet: custom price will be removed' %}{% endfilter %}",
     invalid: "{% filter escapejs %}{% trans 'Not saved: enter a price of 0 or more.' %}{% endfilter %}",
     saving: "{% filter escapejs %}{% trans 'Saving…' %}{% endfilter %}",
-    saved: "{% filter escapejs %}{% trans '✓ Saved automatically' %}{% endfilter %}",
+    saved: "{% filter escapejs %}{% trans 'Prices saved.' %}{% endfilter %}",
     failed: "{% filter escapejs %}{% trans 'Not saved. Check your connection and try again.' %}{% endfilter %}",
   };
-  const form = document.getElementById('price-form');
-  const inputs = [...document.querySelectorAll('.price-input')];
-  const pending = new Set();   // typed, save not started
-  const problems = new Set();  // invalid or failed to save
-  // Enter must not reload the page; it saves like leaving the box does.
-  form?.addEventListener('submit', (event) => event.preventDefault());
+  (function () {
+    const form = document.getElementById('price-form');
+    if (!form) return;
+    const saveButton = document.getElementById('price-save');
+    const status = document.getElementById('price-save-status');
+    const inputs = [...form.querySelectorAll('.price-input')];
+    const saved = new Map(inputs.map(input => [input, input.value]));
+    let saving = false;
 
-  inputs.forEach((input) => {
-    const row = input.closest('tr');
-    const note = row.querySelector('.price-note');
-    let saved = input.value;
-    let timer = null;
-    let queue = Promise.resolve();
+    // A half-typed number can read as empty even though the input is invalid.
+    const isDirty = input => !input.validity.valid || input.value !== saved.get(input);
 
-    function say(key, warn = false, message = NOTES[key]) {
-      if (key === 'invalid' || key === 'failed') problems.add(input); else problems.delete(input);
-      note.textContent = message;
-      input.classList.toggle('is-unsaved', warn);
-      note.classList.toggle('is-unsaved', warn);
-      row.querySelector('.base-price').classList.toggle('is-replaced', input.value !== '');
+    function render() {
+      saveButton.disabled = saving || !inputs.some(isDirty) || inputs.some(input => !input.validity.valid);
+      for (const input of inputs) {
+        const row = input.closest('tr');
+        const note = row.querySelector('.price-note');
+        const dirty = isDirty(input);
+        let key = input.value ? 'custom' : input.dataset.hasBase ? 'base' : 'none';
+        if (!input.validity.valid) key = 'invalid';
+        else if (dirty) key = input.value ? 'typing' : 'removing';
+        note.textContent = NOTES[key];
+        input.classList.toggle('is-unsaved', dirty);
+        note.classList.toggle('is-unsaved', dirty);
+        row.querySelector('.base-price').classList.toggle('is-replaced', input.value !== '');
+      }
     }
 
-    // A half-typed number reads as empty, which must not remove the saved price.
-    const valid = () => input.validity.valid;
+    function showStatus(message) {
+      status.textContent = message;
+      status.hidden = !message;
+    }
 
-    async function send() {
-      const value = input.value;
-      if (!valid()) return;
-      if (value === saved) {
-        // Typed back to what is already saved.
-        if (pending.delete(input)) say('saved');
-        return;
-      }
-      pending.delete(input);
-      say('saving');
+    form.addEventListener('submit', event => event.preventDefault());
+    form.addEventListener('input', () => {
+      if (!saving) showStatus('');
+      render();
+    });
+
+    saveButton.addEventListener('click', async () => {
+      if (saveButton.disabled) return;
+      const changes = inputs.filter(isDirty).map(input => [input, input.value]);
       const body = new FormData();
       body.set('csrfmiddlewaretoken', form.elements.csrfmiddlewaretoken.value);
-      body.set(input.name, value);
+      for (const [input, value] of changes) body.set(input.name, value);
+
+      saving = true;
+      render();
+      showStatus(NOTES.saving);
       try {
-        // keepalive lets the save finish even if the page is closed straight after typing.
-        const response = await fetch(location.pathname, {method: 'POST', body, keepalive: true});
+        const response = await fetch(location.pathname, {method: 'POST', body});
         const result = await response.json();
-        if (!response.ok) return say('failed', true, result.error);
-        saved = value;
-        if (input.value === value) say('saved');
+        if (!response.ok) throw new Error(result.error || NOTES.failed);
+        for (const [input, value] of changes) saved.set(input, value);
+        showStatus(inputs.some(isDirty) ? '' : NOTES.saved);
       } catch (error) {
-        say('failed', true);
+        showStatus(error instanceof TypeError || error instanceof SyntaxError ? NOTES.failed : error.message);
+      } finally {
+        saving = false;
+        render();
       }
-    }
-
-    // Saves run one after another, so an older value never overwrites a newer one.
-    function save() {
-      clearTimeout(timer);
-      queue = queue.then(send);
-    }
-
-    input.addEventListener('input', () => {
-      clearTimeout(timer);
-      pending.add(input);
-      if (!valid()) return say('invalid', true);
-      say(input.value ? 'typing' : 'removing', true);
-      timer = setTimeout(save, 900);
     });
-    input.addEventListener('change', save);
-    say(saved ? 'custom' : input.dataset.hasBase ? 'base' : 'none');
-  });
 
-  window.addEventListener('beforeunload', (event) => {
-    pending.forEach((input) => input.dispatchEvent(new Event('change')));
-    // Only a price that could not be saved is worth stopping the person for.
-    if (problems.size) event.preventDefault();
-  });
+    window.addEventListener('beforeunload', event => {
+      if (!saving && !inputs.some(isDirty)) return;
+      event.preventDefault();
+      event.returnValue = true;
+    });
+    render();
+  })();
 
   document.getElementById('price-book-filter')?.addEventListener('change', (event) => {
     const selected = event.target.value;
