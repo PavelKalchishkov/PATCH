@@ -23,18 +23,15 @@ from reports import antispam
 from reports.forms import ConfirmationForm, DuplicateConfirmationForm, RegistryReviewForm, ReportSubmitForm
 from registry import estimates, photos, workflow
 from registry.geography import nearby_streets
+from registry.models import AWAITING_REVIEW as REGISTRY_AWAITING_REVIEW
 from registry.models import DamageDetection as RegistryDetection
 from registry.models import Zone, RoadReport as RegistryReport
-from reports.models import ReportConfirmation, ReportStatus, ReportVote, RoadReport, VoteKind
+from reports.models import AWAITING_REVIEW, ReportConfirmation, ReportStatus, ReportVote, RoadReport, VoteKind
 from repairs.models import PhotoKind, RepairTask, TaskStatus
 from repairs.services import reservable_reports
 from reports.services import delete_report_completely, transition_report
 
 logger = logging.getLogger(__name__)
-
-# Reports an inspector still has to verify or reject.
-AWAITING_REVIEW = (ReportStatus.SUBMITTED, ReportStatus.PROCESSING)
-
 
 def _unconfirmed_estimate(report):
     """An analysis proposed a cost for this damage and nobody has chosen one yet."""
@@ -474,7 +471,7 @@ def moderation_queue(request):
         .order_by("updated_at")
     )
     waiting = (registry_reports().select_related("user")
-               .filter(status__in=("submitted", "processing", "pending_manual_review")))
+               .filter(status__in=REGISTRY_AWAITING_REVIEW))
     tab = request.GET.get("tab")
     if tab not in ("damages", "repairs"):
         tab = "damages"
@@ -486,7 +483,6 @@ def moderation_queue(request):
             "reports": reports,
             "repairs": repairs,
             "registry_reports": waiting,
-            "reports_waiting": waiting.count() + reports.filter(status__in=AWAITING_REVIEW, is_spam=False).count(),
         },
     )
 

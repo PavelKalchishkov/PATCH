@@ -15,6 +15,9 @@ class ReportStatus(models.TextChoices):
     REJECTED = "rejected", _("Rejected")
 
 
+AWAITING_REVIEW = (ReportStatus.SUBMITTED, ReportStatus.PROCESSING)
+
+
 class RoadReport(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.ForeignKey(

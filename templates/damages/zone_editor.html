@@ -1,10 +1,23 @@
 {% extends "base.html" %}
 {% load static i18n %}
 {% block title %}{% trans "Zone editor" %}{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  .zone-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: center;
+    gap: 8px;
+  }
+  .zone-toolbar > .zone-banner { grid-column: 1; }
+  .zone-toolbar > #zone-save { grid-column: 2; grid-row: 1; }
+  .zone-toolbar > #zone-save:disabled { opacity: 0.6; cursor: not-allowed; }
+</style>
+{% endblock %}
 {% block content %}
 <h1>{% trans "Zone editor" %}</h1>
-<p class="muted">{% trans "Registered zones. Citizens are warned when reporting from outside them. Changes save automatically and apply to everyone." %}</p>
+<p class="muted">{% trans "Registered zones. Citizens are warned when reporting from outside them. Select “Save” to apply your changes." %}</p>
 <section class="zone-editor">
   <aside class="card zone-panel" id="zone-panel">
     <button type="button" class="btn zone-wide" id="zone-new">＋ {% trans "Draw a new zone" %}</button>
@@ -38,10 +51,12 @@
 
   <div class="zone-stage">
     <p class="zone-saved" id="zone-saved" role="status" hidden></p>
-    <div class="zone-banner" id="zone-banner" role="status" hidden>
-      <span id="zone-hint"></span>
-      <span class="zone-status" id="zone-status"></span>
-      <button type="button" class="btn ghost btn-sm" id="zone-retry" hidden>{% trans "Try again" %}</button>
+    <div class="zone-toolbar">
+      <div class="zone-banner" id="zone-banner" role="status" hidden>
+        <span id="zone-hint"></span>
+        <span class="zone-status" id="zone-status"></span>
+      </div>
+      <button type="button" class="btn" id="zone-save" disabled>{% trans "Save" %}</button>
     </div>
     <div id="zone-map" class="map" aria-label="{% trans 'Zone map' %}"></div>
   </div>
@@ -96,21 +111,21 @@
       freeSteps: ["{% filter escapejs %}{% trans 'Click the map at each corner of the zone.' %}{% endfilter %}",
                   "{% filter escapejs %}{% trans 'Made a mistake? Right-click to remove the last point.' %}{% endfilter %}",
                   "{% filter escapejs %}{% trans 'Click the first point again to close the shape.' %}{% endfilter %}",
-                  "{% filter escapejs %}{% trans 'It saves by itself. Rename it if you like.' %}{% endfilter %}"],
+                  "{% filter escapejs %}{% trans 'Rename it if you like, then select “Save”.' %}{% endfilter %}"],
       boxSteps: ["{% filter escapejs %}{% trans 'Click one corner on the map.' %}{% endfilter %}",
                  "{% filter escapejs %}{% trans 'Click the opposite corner.' %}{% endfilter %}",
-                 "{% filter escapejs %}{% trans 'It saves by itself. Rename it if you like.' %}{% endfilter %}"],
+                 "{% filter escapejs %}{% trans 'Rename it if you like, then select “Save”.' %}{% endfilter %}"],
       editSteps: ["{% filter escapejs %}{% trans 'Drag a white point to move a corner.' %}{% endfilter %}",
                   "{% filter escapejs %}{% trans 'Drag a small point between two corners to add one.' %}{% endfilter %}",
                   "{% filter escapejs %}{% trans 'Click a corner to remove it.' %}{% endfilter %}"],
       fixedShape: "{% filter escapejs %}{% trans 'This zone has several parts, so only its name can be changed here.' %}{% endfilter %}",
-      autosaveOn: "{% filter escapejs %}{% trans 'Changes save automatically.' %}{% endfilter %}",
+      unsaved: "{% filter escapejs %}{% trans 'Unsaved changes' %}{% endfilter %}",
+      discard: "{% filter escapejs %}{% trans 'Discard the unsaved changes?' %}{% endfilter %}",
       saving: "{% filter escapejs %}{% trans 'Saving…' %}{% endfilter %}",
-      saved: "{% filter escapejs %}{% trans '✓ Saved automatically' %}{% endfilter %}",
-      notAdded: "{% filter escapejs %}{% trans 'Not added yet. Press “Add this zone” to save it.' %}{% endfilter %}",
+      saved: "{% filter escapejs %}{% trans 'Zone saved.' %}{% endfilter %}",
+      notAdded: "{% filter escapejs %}{% trans 'Select “Add this zone”, then “Save”.' %}{% endfilter %}",
       notClosed: "{% filter escapejs %}{% trans 'Not saved: close the shape first.' %}{% endfilter %}",
       needName: "{% filter escapejs %}{% trans 'Not saved: the zone needs a name.' %}{% endfilter %}",
-      leftUnsaved: "{% filter escapejs %}{% trans '“{name}” has unsaved changes.' %}{% endfilter %}",
       failed: "{% filter escapejs %}{% trans 'Not saved. Check your connection and try again.' %}{% endfilter %}",
       done: "{% filter escapejs %}{% trans 'Done' %}{% endfilter %}",
       cancel: "{% filter escapejs %}{% trans 'Cancel' %}{% endfilter %}",
@@ -119,5 +134,5 @@
     },
   };
 </script>
-<script src="{% static 'js/zone_editor.js' %}"></script>
+<script src="{% static 'js/zone_editor.js' %}?v=manual-save"></script>
 {% endblock %}
