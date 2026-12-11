@@ -1486,6 +1486,34 @@ msgstr "Роля на %(name)s"
 msgid "Save"
 msgstr "Запази"
 
+#: templates/damages/catalog.html
+msgid "Prices saved."
+msgstr "Цените са запазени."
+
+#: templates/damages/zone_editor.html
+msgid "Registered zones. Citizens are warned when reporting from outside them. Select “Save” to apply your changes."
+msgstr "Регистрирани зони. Гражданите получават предупреждение, когато подават сигнал извън тях. Натиснете „Запази“, за да приложите промените."
+
+#: templates/damages/zone_editor.html
+msgid "Rename it if you like, then select “Save”."
+msgstr "Ако желаете, преименувайте зоната и натиснете „Запази“."
+
+#: templates/damages/zone_editor.html
+msgid "Unsaved changes"
+msgstr "Незаписани промени"
+
+#: templates/damages/zone_editor.html
+msgid "Discard the unsaved changes?"
+msgstr "Да се отхвърлят ли незаписаните промени?"
+
+#: templates/damages/zone_editor.html
+msgid "Zone saved."
+msgstr "Зоната е запазена."
+
+#: templates/damages/zone_editor.html
+msgid "Select “Add this zone”, then “Save”."
+msgstr "Натиснете „Добави тази зона“, след това „Запази“."
+
 #: templates/accounts/users.html:63
 msgid "Can't report"
 msgstr "Без право на сигнали"
@@ -3572,9 +3600,6 @@ msgstr "Неуспешна"
 #, python-format
 #~ msgid "Enter a price of 0 or more for %(name)s. Nothing was saved."
 #~ msgstr "Въведете цена 0 или повече за %(name)s. Нищо не беше записано."
-
-#~ msgid "Prices saved."
-#~ msgstr "Цените са запазени."
 
 #~ msgid "No price was changed."
 #~ msgstr "Няма променени цени."

@@ -23,18 +23,15 @@ from reports import antispam
 from reports.forms import ConfirmationForm, DuplicateConfirmationForm, RegistryReviewForm, ReportSubmitForm
 from registry import estimates, photos, workflow
 from registry.geography import nearby_streets
+from registry.models import AWAITING_REVIEW as REGISTRY_AWAITING_REVIEW
 from registry.models import DamageDetection as RegistryDetection
 from registry.models import Zone, RoadReport as RegistryReport
-from reports.models import ReportConfirmation, ReportStatus, ReportVote, RoadReport, VoteKind
+from reports.models import AWAITING_REVIEW, ReportConfirmation, ReportStatus, ReportVote, RoadReport, VoteKind
 from repairs.models import PhotoKind, RepairTask, TaskStatus
 from repairs.services import reservable_reports
 from reports.services import delete_report_completely, transition_report
 
 logger = logging.getLogger(__name__)
-
-# Reports an inspector still has to verify or reject.
-AWAITING_REVIEW = (ReportStatus.SUBMITTED, ReportStatus.PROCESSING)
-
 
 def _unconfirmed_estimate(report):
     """An analysis proposed a cost for this damage and nobody has chosen one yet."""
@@ -223,7 +220,7 @@ def geocode(request):
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
         return JsonResponse({"error": "coordinates out of range"}, status=400)
     point = Point(lng, lat, srid=4326)
-    covering = Zone.objects.filter(boundary_geom__covers=point)
+    covering = Zone.objects.filter(is_active=True, boundary_geom__covers=point)
     zones = list(covering.filter(is_closed=False).order_by("name_bg").values("id", "name_bg"))
     streets = nearby_streets(point, [d["id"] for d in zones])
     return JsonResponse({"zones": zones, "closed": not zones and covering.exists(), "streets": list(streets.values(
@@ -474,7 +471,7 @@ def moderation_queue(request):
         .order_by("updated_at")
     )
     waiting = (registry_reports().select_related("user")
-               .filter(status__in=("submitted", "processing", "pending_manual_review")))
+               .filter(status__in=REGISTRY_AWAITING_REVIEW))
     tab = request.GET.get("tab")
     if tab not in ("damages", "repairs"):
         tab = "damages"
@@ -486,7 +483,6 @@ def moderation_queue(request):
             "reports": reports,
             "repairs": repairs,
             "registry_reports": waiting,
-            "reports_waiting": waiting.count() + reports.filter(status__in=AWAITING_REVIEW, is_spam=False).count(),
         },
     )
 
