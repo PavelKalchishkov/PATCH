@@ -1,13 +1,19 @@
+from django.db.models.expressions import RawSQL
 from django.shortcuts import render
 
-from reports.models import ReportStatus, RoadReport
+from registry.models import RoadReport
 
 
 def home(request):
+    on_map = RawSQL("SELECT id FROM patch_public_map", [])
+    public_reports = RoadReport.objects.filter(pk__in=on_map)
     stats = {
-        "reports": RoadReport.objects.count(),
-        "open": RoadReport.objects.exclude(status__in=[ReportStatus.REPAIRED, ReportStatus.REJECTED]).count(),
-        "repaired": RoadReport.objects.filter(status=ReportStatus.REPAIRED).count(),
+        "reports": public_reports.count(),
+        "open": public_reports.exclude(status="repaired").count(),
+        "repaired": public_reports.filter(status="repaired").count(),
     }
-    latest = RoadReport.objects.select_related("user")[:6]
+    latest = (
+        public_reports.select_related("catalog", "zone", "street")
+        .order_by("-created_at", "pk")[:6]
+    )
     return render(request, "home.html", {"stats": stats, "latest": latest})

@@ -6,6 +6,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}PATCH{% endblock %} · {% trans "Road Inspector & Registry" %}</title>
+  <link rel="icon" href="{% static 'img/favicon.ico' %}" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="{% static 'img/favicon-32x32.png' %}">
+  <link rel="apple-touch-icon" sizes="180x180" href="{% static 'img/apple-touch-icon.png' %}">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
@@ -15,8 +18,11 @@
 <body>
   <header class="topbar">
     <a class="brand" href="{% url 'home' %}">
-      <span class="mark">P</span>
-      PATCH
+      <img class="brand-mark" src="{% static 'img/logo-mark.png' %}" alt="" aria-hidden="true">
+      <span class="brand-text">
+        <img class="brand-wordmark" src="{% static 'img/logo-wordmark.png' %}" alt="PATCH">
+        <span class="brand-tagline">{% if LANGUAGE_CODE == "bg" %}СИСТЕМА ЗА ПЪТНИ СИГНАЛИ{% else %}ROAD SIGNAL SYSTEM{% endif %}</span>
+      </span>
     </a>
     <button type="button" class="menu-toggle" aria-controls="site-menu" aria-expanded="false"
             aria-label="{% trans 'Menu' %}">
@@ -41,7 +47,6 @@
           <a href="{% url 'damages:catalog' %}">{% trans "Catalog" %}</a>
           <a href="{% url 'repairs:contracts' %}">{% trans "Contracts" %}</a>
           {% if user.is_inspector %}<a href="{% url 'repairs:assign' %}">{% trans "Assign repair" %}</a>{% endif %}
-          <a href="{% url 'vision:jobs' %}">{% trans "Vision jobs" %}</a>
         {% endif %}
         {% if user.is_contractor %}
           <a href="{% url 'repairs:assignments' %}">{% trans "My work" %}</a>
@@ -97,7 +102,10 @@
     {% endif %}
     {% block content %}{% endblock %}
   </main>
-  <footer>PATCH · {% trans "Road Inspector & Registry" %}</footer>
+  <footer>
+    <img class="footer-mark" src="{% static 'img/logo-mark.png' %}" alt="" aria-hidden="true">
+    <span>PATCH · {% trans "Road Inspector & Registry" %}</span>
+  </footer>
   <script>
     // Highlight the nav link for the current page.
     document.querySelectorAll('.nav a, a.account-button').forEach(function (a) {

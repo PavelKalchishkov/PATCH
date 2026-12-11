@@ -223,7 +223,7 @@ def geocode(request):
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
         return JsonResponse({"error": "coordinates out of range"}, status=400)
     point = Point(lng, lat, srid=4326)
-    covering = Zone.objects.filter(boundary_geom__covers=point)
+    covering = Zone.objects.filter(is_active=True, boundary_geom__covers=point)
     zones = list(covering.filter(is_closed=False).order_by("name_bg").values("id", "name_bg"))
     streets = nearby_streets(point, [d["id"] for d in zones])
     return JsonResponse({"zones": zones, "closed": not zones and covering.exists(), "streets": list(streets.values(

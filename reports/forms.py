@@ -104,7 +104,7 @@ class ReportSubmitForm(CameraCaptureMixin, forms.Form):
         data = super().clean()
         if "latitude" in data and "longitude" in data:
             point = Point(float(data["longitude"]), float(data["latitude"]), srid=4326)
-            covering = dict(Zone.objects.filter(boundary_geom__covers=point).values_list("pk", "is_closed"))
+            covering = dict(Zone.objects.filter(is_active=True, boundary_geom__covers=point).values_list("pk", "is_closed"))
             zones = [pk for pk, closed in covering.items() if not closed]
             if not covering:
                 # Outside every zone: accepted, without a zone or street. The page warns first.

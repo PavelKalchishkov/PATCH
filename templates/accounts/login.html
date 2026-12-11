@@ -1,8 +1,14 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load static i18n %}
 {% block title %}{% trans "Sign in" %}{% endblock %}
 {% block content %}
 <section class="card" style="max-width:460px;margin:0 auto;">
+  {% get_current_language as LANGUAGE_CODE %}
+  <div class="auth-brand">
+    <img class="auth-brand-mark" src="{% static 'img/logo-mark.png' %}" alt="" aria-hidden="true">
+    <img class="auth-brand-wordmark" src="{% static 'img/logo-wordmark.png' %}" alt="PATCH">
+    <span class="auth-brand-tagline">{% if LANGUAGE_CODE == "bg" %}СИСТЕМА ЗА ПЪТНИ СИГНАЛИ{% else %}ROAD SIGNAL SYSTEM{% endif %}</span>
+  </div>
   <h2>{% trans "Sign in" %}</h2>
   <p class="muted">{% trans "Use the email address you registered with." %}</p>
   <form method="post">{% csrf_token %}

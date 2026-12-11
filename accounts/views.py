@@ -6,7 +6,7 @@ from django.contrib.auth.views import LoginView, LogoutView
 from django.shortcuts import get_object_or_404, redirect, render
 from django.db import transaction
 from django.db.models import Count
-from registry.models import Contractor
+from registry.models import Contractor, RepairTask
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import pgettext
@@ -23,8 +23,6 @@ from accounts.forms import (
 )
 from accounts.mixins import role_required
 from accounts.models import SPAM_STRIKE_LIMIT, ContractorProfile, User, UserRole
-from repairs.models import CONTRACTOR_STAGES
-from reports.models import ReportStatus
 
 
 class PatchLoginView(LoginView):
@@ -100,21 +98,24 @@ def profile(request):
         user.refresh_from_db()
 
     if user.role == UserRole.CONTRACTOR:
-        repairs_url = reverse("repairs:list")
-        tasks = user.assigned_repair_tasks.all()
+        repairs_url = reverse("repairs:assignments")
+        tasks = list(RepairTask.objects.filter(contract__contractor_id=user.contractor_id)) if user.contractor_id else []
         stats = [
-            (tasks.filter(status__in=CONTRACTOR_STAGES[key]).count(), label, f"{repairs_url}?stage={key}")
-            for key, label in (("reserved", _("Reserved")), ("in_progress", _("In progress")), ("finished", _("Finished")))
+            (sum(1 for task in tasks if task.stage == key), label, f"{repairs_url}?tab={key}")
+            for key, label in (
+                ("reserved", _("Reserved")),
+                ("progress", _("In progress")),
+                ("check", _("Waiting for check")),
+                ("done", _("Finished")),
+            )
         ]
     else:
         reports_url = reverse("reports:mine")
-        reports = user.road_reports.all()
-        registry = user.roadreport_set.all()
+        registry_reports = user.roadreport_set.all()
         stats = [
-            (reports.count() + registry.count(), _("Reports"), reports_url),
-            (reports.exclude(status__in=[ReportStatus.REPAIRED, ReportStatus.REJECTED]).count()
-             + registry.exclude(status__in=["repaired", "rejected", "merged_duplicate"]).count(), _("Open"), reports_url),
-            (reports.filter(status=ReportStatus.REPAIRED).count() + registry.filter(status="repaired").count(), pgettext("count", "Repaired"), reports_url),
+            (registry_reports.count(), _("Reports"), reports_url),
+            (registry_reports.exclude(status__in=["repaired", "rejected", "merged_duplicate"]).count(), _("Open"), reports_url),
+            (registry_reports.filter(status="repaired").count(), pgettext("count", "Repaired"), reports_url),
         ]
     initials = user.initials
     # With no mail server, the link can't reach anyone's inbox, so show it here (development only).
