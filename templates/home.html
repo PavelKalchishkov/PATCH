@@ -40,21 +40,22 @@
 <section class="card section">
   <h2>{% trans "Latest reports" %}</h2>
   <table class="table">
-    <thead><tr><th>{% trans "Street" %}</th><th>{% trans "Zone" %}</th><th>{% trans "Status" %}</th><th>{% trans "When" %}</th></tr></thead>
+    <thead><tr><th>{% trans "Damage" %}</th><th>{% trans "Street" %}</th><th>{% trans "Zone" %}</th><th>{% trans "Status" %}</th><th>{% trans "When" %}</th></tr></thead>
     <tbody>
       {% for report in latest %}
       <tr class="click-row{% if report.status == 'repaired' %} is-repaired{% endif %}">
         <td>
-          <a class="row-cover" href="{% if report.status == 'repaired' %}{% url 'reports:before_after' report.id %}{% else %}{% url 'reports:detail' report.id %}{% endif %}">
-            {{ report.street_name|default:"—" }}
+          <a class="row-cover" href="{% url 'damages:public_report' report.pk %}">
+            {{ report.catalog.name }}
           </a>
         </td>
-        <td>{{ report.zone|default:"—" }}</td>
-        <td><span class="badge {{ report.status }}">{{ report.get_status_display }}</span></td>
+        <td>{% if report.street %}{{ report.street.name_bg }}{% else %}—{% endif %}</td>
+        <td>{{ report.zone_label }}</td>
+        <td><span class="badge {{ report.public_status.0 }}">{{ report.public_status.1 }}</span></td>
         <td>{{ report.created_at|date:"d.m.Y H:i" }}</td>
       </tr>
       {% empty %}
-      <tr><td colspan="4" class="muted">{% trans "No reports yet. Be the first to file one." %}</td></tr>
+      <tr><td colspan="5" class="muted">{% trans "No reports yet. Be the first to file one." %}</td></tr>
       {% endfor %}
     </tbody>
   </table>

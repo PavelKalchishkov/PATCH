@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load static i18n %}
 {% comment %}
   Shared error screen. Context: code, title, message, and optionally
   retry_url / retry_label for a "try again" button and details (a list of problems).
@@ -7,6 +7,9 @@
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
 <section class="card result-card is-bad error-card" role="alert">
+  <div class="error-brand">
+    <img src="{% static 'img/logo-mark.png' %}" alt="PATCH">
+  </div>
   <div class="result-icon" aria-hidden="true">
     {% if code == 404 %}
       <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>

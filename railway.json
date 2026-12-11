@@ -4,7 +4,7 @@
     "builder": "RAILPACK"
   },
   "deploy": {
-    "startCommand": "python manage.py migrate --noinput && python manage.py collectstatic --noinput && python manage.py seed_patch --catalog-only && python manage.py import_prices && python manage.py ensure_superuser && gunicorn PATCH.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 60 --access-logfile -",
+    "startCommand": "python manage.py migrate --noinput && python manage.py collectstatic --noinput && python manage.py seed_patch --catalog-only && python manage.py import_prices && python manage.py import_ruse_geodata --deactivate-demo && python manage.py ensure_superuser && gunicorn PATCH.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 4 --timeout 60 --access-logfile -",
     "healthcheckPath": "/",
     "healthcheckTimeout": 120,
     "restartPolicyType": "ON_FAILURE",
