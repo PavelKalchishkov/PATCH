@@ -250,15 +250,19 @@ class RepairWorkflowTests(TestCase):
         self.assertEqual({pk: count for pk, _, count in index.context["zones"]}, {west.pk: 5, east.pk: 2})
         west_url = reverse("damages:stat_zone", args=[west.pk])
         west_page = self.client.get(west_url)
-        self.assertEqual(west_page.context["streets"][0][2:], (5, 1, 0, Decimal("50.00")))
+        self.assertEqual(west_page.context["streets"][0][2:6], (5, 1, 0, Decimal("50.00")))
         self.assertEqual(sum(count for _, count in west_page.context["categories"]), 5)
         east_page = self.client.get(reverse("damages:stat_zone", args=[east.pk]))
-        self.assertEqual([(row[0], row[2:]) for row in east_page.context["streets"]],
+        self.assertEqual([(row[0], row[2:6]) for row in east_page.context["streets"]],
                          [(east_street.pk, (1, 1, 1, None)), (None, (1, 1, 1, None))])
         street_url = reverse("damages:stat_street", args=[east.pk, east_street.pk])
         self.assertContains(east_page, street_url)
         street = self.client.get(street_url)
         self.assertEqual([row[0] for row in street.context["reports"]], [other.pk])
+        photo = reverse("damages:public_photo", args=[other.pk])
+        self.assertContains(east_page, photo)
+        self.assertContains(street, photo)
+        self.assertEqual([(pin["number"], pin["photo"]) for pin in street.context["snapshot"]["pins"]], [(1, photo)])
         self.assertNotContains(street, str(private.pk)[:8])
         self.assertNotContains(street, other.original_image_url)
         self.assertEqual(self.client.get(reverse("damages:stat_street", args=[west.pk, east_street.pk])).status_code, 404)
@@ -267,7 +271,7 @@ class RepairWorkflowTests(TestCase):
         item = self.open_item()
         attempt = flow.submit_proof(self.worker.pk, item.pk, "https://private.example/after")
         flow.inspect(self.official.pk, attempt.pk, positive=True, photo="https://private.example/control")
-        self.assertEqual(self.client.get(west_url).context["streets"][0][2:], (5, 0, 0, 0))
+        self.assertEqual(self.client.get(west_url).context["streets"][0][2:6], (5, 0, 0, 0))
 
     def test_group_inspection_and_notifications_through_site(self):
         reports = [self.new_report(25.95 + i * .001) for i in range(5)]
