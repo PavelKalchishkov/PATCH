@@ -33,19 +33,11 @@ class RepairWorkflowTests(TestCase):
     def open_item(self):
         return RepairTaskItem.objects.get(task=self.task, active=True)
 
-    def test_public_heatmap_counts_selected_estimates_once(self):
-        private = self.new_report(25.97)
-        known = self.new_report(25.97)
-        flow.moderate(self.official.pk, known.pk, "verified", "Проверено")
-        flow.prioritize(self.official.pk, known.pk, "critical", "Спешно")
-        cells = self.client.get(reverse("damages:heatmap")).context["cells"]
-        rows = [c["properties"] for c in cells]
-        self.assertEqual(sum(r["density"] for r in rows), 6)
-        self.assertEqual(sum(r["estimated"] for r in rows), 5)
-        self.assertEqual(sum(r["cost"] or 0 for r in rows), 250)
-        self.assertIn({"density": 1, "priority": "critical", "estimated": 0, "cost": None}, rows)
-        self.assertTrue(all(c["geometry"]["type"] == "Polygon" for c in cells))
-        self.assertNotContains(self.client.get(reverse("damages:heatmap")), str(private.pk))
+    def test_heatmap_page_uses_only_the_street_layer(self):
+        response = self.client.get(reverse("damages:heatmap"))
+        self.assertContains(response, reverse("damages:heatmap_streets"))
+        self.assertNotContains(response, 'id="heat-cells"')
+        self.assertNotContains(response, 'data-mode="density"')
 
     @patch("damages.statistics._ruse_road_geometries", return_value=(None, "[]"))
     def test_street_heatmap_counts_only_public_unrepaired_reports_by_street(self, _source):

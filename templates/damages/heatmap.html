@@ -7,15 +7,12 @@
          data-streets-url="{% url 'damages:heatmap_streets' %}"
          data-streets-loading="{% trans 'Loading streets…' %}"
          data-streets-error="{% trans 'The street map could not be loaded.' %}"
-         data-no-streets="{% trans 'No street geometry is available. You can still view the map by cells.' %}"
-         data-no-cells="{% trans 'No registered problems on the map yet.' %}"
+         data-no-streets="{% trans 'No street geometry is available.' %}"
          data-active-label="{% trans 'Active damages' %}"
          data-no-active="{% trans 'No active damages reported' %}"
          data-priority-label="{% trans 'Highest priority' %}"
-         data-cost-label="{% trans 'Estimated cost' %}"
          data-repair-cost-label="{% trans 'Estimated repair cost' %}"
          data-no-estimate="{% trans 'Without estimate' %}"
-         data-reports-label="{% trans 'Public reports' %}"
          data-street-statistics="{% trans 'Street statistics' %}"
          data-outside-streets="{% trans 'Streets outside registered zones' %}"
          data-unmatched-reports="{% trans 'Reports without a matched street' %}"
@@ -25,30 +22,19 @@
   <a href="{% url 'damages:map' %}">{% trans "Public map" %}</a> ·
   <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
   <h1>{% trans "Heat map" %}</h1>
-  <div class="map-filters" role="group" aria-label="{% trans 'Map view' %}">
-    <button type="button" class="map-filter is-active" data-heat-view="streets" aria-pressed="true">{% trans "By streets" %}</button>
-    <button type="button" class="map-filter" data-heat-view="cells" aria-pressed="false">{% trans "By cells" %}</button>
-  </div>
-  <p data-heat-only="streets">{% trans "Street colors show confirmed damage that is still open. Dashed lines mark streets outside registered zones. Dots show reports without a matched street." %}</p>
-  <p data-heat-only="cells" hidden>{% trans "Each cell covers 100 × 100 m. Select a cell to inspect its public reports and estimates." %}</p>
+  <p>{% trans "Street colors show confirmed damage that is still open. Dashed lines mark streets outside registered zones. Dots show reports without a matched street." %}</p>
   <div class="map-filters" role="group" aria-label="{% trans 'Color by' %}">
-    <button type="button" class="map-filter is-active" data-mode="active" data-heat-only="streets" aria-pressed="true">{% trans "Active damages" %}</button>
-    <button type="button" class="map-filter" data-mode="density" data-heat-only="cells" aria-pressed="false" hidden>{% trans "Report density" %}</button>
-    <button type="button" class="map-filter" data-mode="priority" aria-pressed="false">
-      <span data-heat-only="streets">{% trans "Priority" %}</span><span data-heat-only="cells" hidden>{% trans "Highest priority" %}</span>
-    </button>
-    <button type="button" class="map-filter" data-mode="cost" aria-pressed="false">
-      <span data-heat-only="streets">{% trans "Estimated repair cost" %}</span><span data-heat-only="cells" hidden>{% trans "Estimated cost" %}</span> (EUR)
-    </button>
+    <button type="button" class="map-filter is-active" data-mode="active" aria-pressed="true">{% trans "Active damages" %}</button>
+    <button type="button" class="map-filter" data-mode="priority" aria-pressed="false">{% trans "Priority" %}</button>
+    <button type="button" class="map-filter" data-mode="cost" aria-pressed="false">{% trans "Estimated repair cost" %} (EUR)</button>
   </div>
   <p class="muted" id="heat-status" role="status" hidden></p>
   <button type="button" class="btn ghost btn-sm" id="heat-retry" hidden>{% trans "Try again" %}</button>
   <div class="map" id="heat-map"></div>
   <div class="map-legend" id="heat-legend" aria-live="polite"></div>
 </section>
-{{ cells|json_script:"heat-cells" }}
 {% endblock %}
 {% block extra_js %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="{% static 'js/heatmap.js' %}?v=outside-streets"></script>
+<script src="{% static 'js/heatmap.js' %}?v=active-damage-ranges"></script>
 {% endblock %}

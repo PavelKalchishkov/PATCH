@@ -1102,8 +1102,6 @@ label.choice input { margin-top: 4px; accent-color: var(--accent); }
 .timeline-change { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .timeline-label { min-width: 72px; font-size: 13px; font-weight: 600; }
 .timeline .timeline-reason { padding: 8px 12px; border-left: 3px solid var(--dot); border-radius: 0 8px 8px 0; background: var(--paper-2); overflow-wrap: anywhere; }
-.map-filter.zone-chip { border-color: var(--accent); color: var(--accent); }
-.map-filter.zone-chip[hidden] { display: none; }
 .decide { margin: 0 0 10px; }
 .decide textarea { width: 100%; margin: 4px 0 10px; }
 .decide-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

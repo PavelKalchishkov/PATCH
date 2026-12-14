@@ -34,14 +34,7 @@ def zones(request):
 
 @require_safe
 def heatmap(request):
-    with connection.cursor() as cursor:
-        cursor.execute("""SELECT ST_AsGeoJSON(geom), reports, highest_priority, estimated_reports, estimated_eur
-                          FROM patch_heat_cells""")
-        cells = [{"type": "Feature", "geometry": json.loads(geometry), "properties": {
-            "density": count, "priority": priority, "estimated": estimated,
-            "cost": float(cost) if cost is not None else None,
-        }} for geometry, count, priority, estimated, cost in cursor]
-    return render(request, "damages/heatmap.html", {"cells": cells})
+    return render(request, "damages/heatmap.html")
 
 
 @never_cache
