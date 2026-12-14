@@ -23,6 +23,14 @@ docker compose run --rm migrate python manage.py seed_geography
 docker compose run --rm migrate python manage.py import_prices
 ```
 
+If you registered your own Ruse zones and the heat map has missing street lines, load
+named and unnamed streets and service roads using the current zone boundaries. Add `--link-missing-reports`
+to associate existing reports with the only active street within 30 metres in their zone:
+
+```sh
+docker compose run --rm migrate python manage.py import_ruse_geodata --streets-only --link-missing-reports
+```
+
 Open <http://localhost:8000/>. To exercise stage 2, sign in as the demo citizen, select a damage type and take a photo. The demo covers two synthetic zones near Ruse. For a desktop walkthrough, set the browser's geolocation override before taking the photo.
 
 | Latitude | Longitude | Expected location |

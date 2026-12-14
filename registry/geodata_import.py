@@ -13,9 +13,11 @@ from django.contrib.gis.geos import GEOSException, GEOSGeometry, MultiPolygon, P
 from django.db import connection, transaction
 from django.utils.dateparse import parse_datetime
 
+from registry.geography import OSM_ROAD_GROUPS
 from registry.models import GeodataVersion, Street, Zone
 
 DEMO_ZONE_CODES = ("DEMO_RUSE", "DEMO_RUSE_EAST")
+GEODATA_IMPORT_LOCK = 784120935
 
 ROAD_CLASS_PRIORITY = {
     "trunk": 1,
@@ -72,6 +74,7 @@ class ImportReport:
     streets_deactivated: int = 0
     unnamed_segments: int = 0
     out_of_zone_segments: int = 0
+    reports_linked: int = 0
 
 
 def parse_bulgarian_street_name(raw_name: str) -> tuple[str, str]:
@@ -208,24 +211,24 @@ def _deactivate_demo_zones() -> int:
 
 
 def _clip_and_merge_streets(segments: list[dict], zone_ids: list[int]) -> tuple[list[tuple], int, int]:
-    """Clip named OSM road segments to imported zones and merge per (zone, type, name)."""
-    named = []
+    """Clip roads to zones, keeping unnamed OSM ways distinct."""
+    roads = []
     unnamed_count = 0
     for seg in segments:
-        if seg.get("group") != "street":
+        group = seg.get("group")
+        if group not in OSM_ROAD_GROUPS:
             continue
-        raw_name = (seg.get("bg") or seg.get("name") or "").strip()
-        if not raw_name:
-            unnamed_count += 1
-            continue
-        stype, clean_name = parse_bulgarian_street_name(raw_name)
+        way_id = int(seg["id"])
+        stype, clean_name = parse_bulgarian_street_name(seg.get("bg") or seg.get("name") or "")
+        if group == "service":
+            stype = "обслужващ път"
         if not clean_name:
             unnamed_count += 1
-            continue
+            clean_name = f"Без име (OSM {way_id})"
         kind = seg.get("kind") or "unclassified"
-        named.append(
+        roads.append(
             {
-                "id": int(seg["id"]),
+                "id": way_id,
                 "stype": stype,
                 "name": clean_name,
                 "kind": kind,
@@ -234,7 +237,7 @@ def _clip_and_merge_streets(segments: list[dict], zone_ids: list[int]) -> tuple[
             }
         )
 
-    if not named or not zone_ids:
+    if not roads or not zone_ids:
         return [], unnamed_count, 0
 
     with connection.cursor() as cur:
@@ -305,11 +308,107 @@ def _clip_and_merge_streets(segments: list[dict], zone_ids: list[int]) -> tuple[
             WHERE NOT ST_IsEmpty(merged_geom) AND ST_Length(merged_geom) > 0
             ORDER BY zone_id, street_type, name_bg
             """,
-            [json.dumps(named, ensure_ascii=False), zone_ids],
+            [json.dumps(roads, ensure_ascii=False), zone_ids],
         )
         rows = cur.fetchall()
-    out_of_zone = rows[0][6] if rows else len(named)
+    out_of_zone = rows[0][6] if rows else len(roads)
     return rows, unnamed_count, int(out_of_zone)
+
+
+def _read_streets(streets_path: Path) -> tuple[bytes, dict]:
+    raw, data = _read_raw_and_json(Path(streets_path))
+    if not isinstance(data, dict) or not isinstance(data.get("segments"), list):
+        raise GeodataImportError("Streets extract must be a JSON object with a 'segments' list.")
+    return raw, data
+
+
+def _street_external_id(way_ids: list[int]) -> str:
+    if len(way_ids) == 1:
+        return f"osm-way:{way_ids[0]}"
+    digest = hashlib.sha256(",".join(map(str, way_ids)).encode("utf-8")).hexdigest()[:12]
+    return f"osm-ways:{way_ids[0]}+{len(way_ids) - 1}:{digest}"
+
+
+def _link_unassigned_reports(zone_ids: list[int]) -> int:
+    """Backfill street links using the same single-candidate rule as report submission."""
+    with connection.cursor() as cur:
+        cur.execute(
+            """
+            WITH matches AS (
+                SELECT r.id AS report_id, candidate.street_id
+                FROM road_reports r
+                JOIN zones z ON z.id = r.zone_id
+                CROSS JOIN LATERAL (
+                    SELECT min(s.id) AS street_id
+                    FROM streets s
+                    WHERE s.zone_id = r.zone_id AND s.is_active
+                      AND ST_DWithin(s.line_geom::geography, r.geom::geography, 30)
+                    HAVING count(*) = 1
+                ) candidate
+                WHERE r.zone_id = ANY(%s) AND z.is_active AND r.street_id IS NULL
+                  AND r.status NOT IN ('rejected', 'merged_duplicate')
+                  AND ST_Covers(z.boundary_geom, r.geom)
+                FOR UPDATE OF r
+            )
+            UPDATE road_reports r
+            SET street_id = matches.street_id
+            FROM matches
+            WHERE r.id = matches.report_id AND r.street_id IS NULL
+            """,
+            [zone_ids],
+        )
+        return cur.rowcount
+
+
+@transaction.atomic
+def import_missing_streets(
+    streets_path: Path, *, dry_run: bool = False, version_name: str | None = None,
+    link_missing_reports: bool = False,
+) -> ImportReport:
+    """Fill in street geometry for existing active zones while preserving their boundaries."""
+    with connection.cursor() as cur:
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", [GEODATA_IMPORT_LOCK])
+    zone_ids = list(Zone.objects.filter(is_active=True).exclude(code__in=DEMO_ZONE_CODES)
+                    .values_list("pk", flat=True))
+    if not zone_ids:
+        raise GeodataImportError("No active Ruse zones. Run the full geodata import to load the reference zones.")
+
+    raw, streets = _read_streets(streets_path)
+    rows, unnamed, outside = _clip_and_merge_streets(streets["segments"], zone_ids)
+    if not rows:
+        raise GeodataImportError("No streets in the extract intersect the active zones.")
+
+    snapshot = hashlib.sha256(b"streets-only|" + raw).hexdigest()
+    source_sha = str(streets.get("source_sha256") or hashlib.sha256(raw).hexdigest())[:64]
+    source_ts = _parse_timestamp(streets.get("osm_timestamp"))
+    name = version_name or (f"Ruse streets {source_ts:%Y-%m-%d}" if source_ts else f"Ruse streets {snapshot[:8]}")
+    version, _ = GeodataVersion.objects.get_or_create(snapshot_sha256=snapshot, defaults={
+        "name": name[:120], "source": "OpenStreetMap / Geofabrik", "license": "ODbL 1.0",
+        "source_sha256": source_sha, "source_timestamp": source_ts,
+    })
+    report = ImportReport(version.name, snapshot, source_sha, dry_run, zones_unchanged=len(zone_ids),
+                          unnamed_segments=unnamed, out_of_zone_segments=outside)
+    for zone_id, stype, name_bg, road_class, way_ids, wkt_geom, _ in rows:
+        geom = GEOSGeometry(wkt_geom, srid=4326)
+        street, created = Street.objects.get_or_create(
+            zone_id=zone_id, street_type=stype, name_bg=name_bg,
+            defaults={"road_class": road_class, "line_geom": geom, "external_id": _street_external_id(way_ids),
+                      "source_version": version},
+        )
+        if created:
+            report.streets_added += 1
+        elif street.is_active and (street.line_geom is None or street.line_geom.empty):
+            street.line_geom = geom
+            street.save(update_fields=["line_geom"])
+            report.streets_updated += 1
+        else:
+            report.streets_unchanged += 1
+
+    if link_missing_reports:
+        report.reports_linked = _link_unassigned_reports(zone_ids)
+    if dry_run:
+        transaction.set_rollback(True)
+    return report
 
 
 @transaction.atomic
@@ -323,7 +422,7 @@ def import_geodata(
 ) -> ImportReport:
     """Validate and apply a versioned zone + street snapshot inside one transaction."""
     with connection.cursor() as cur:
-        cur.execute("SELECT pg_advisory_xact_lock(784120935)")
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", [GEODATA_IMPORT_LOCK])
 
     zones_raw, zones_doc = _read_raw_and_json(Path(zones_path))
     parsed_zones = _parse_zone_features(zones_doc)
@@ -332,9 +431,7 @@ def import_geodata(
     streets_raw = b""
     streets_doc = None
     if streets_path is not None:
-        streets_raw, streets_doc = _read_raw_and_json(Path(streets_path))
-        if not isinstance(streets_doc, dict) or not isinstance(streets_doc.get("segments"), list):
-            raise GeodataImportError("Streets extract must be a JSON object with a 'segments' list.")
+        streets_raw, streets_doc = _read_streets(streets_path)
 
     snapshot_sha256 = hashlib.sha256(zones_raw + b"|" + streets_raw).hexdigest()
     source_sha256 = (
@@ -441,11 +538,7 @@ def import_geodata(
         imported_street_ids: list[int] = []
         for zone_id, stype, name_bg, road_class, way_ids, wkt_geom, _unused in merged_rows:
             geom = GEOSGeometry(wkt_geom, srid=4326)
-            if len(way_ids) == 1:
-                ext_id = f"osm-way:{way_ids[0]}"
-            else:
-                digest = hashlib.sha256(",".join(map(str, way_ids)).encode("utf-8")).hexdigest()[:12]
-                ext_id = f"osm-ways:{way_ids[0]}+{len(way_ids) - 1}:{digest}"
+            ext_id = _street_external_id(way_ids)
 
             existing_street = (
                 Street.objects.filter(zone_id=zone_id, street_type=stype, name_bg=name_bg).first()

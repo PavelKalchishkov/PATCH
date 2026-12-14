@@ -6,7 +6,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from registry.geodata_import import GeodataImportError, import_geodata
+from registry.geodata_import import GeodataImportError, import_geodata, import_missing_streets
 
 DEFAULT_ZONES = Path(settings.BASE_DIR) / "docs/reference/ruse-zones.geojson"
 DEFAULT_STREETS = Path(settings.BASE_DIR) / "docs/reference/ruse-streets.json.gz"
@@ -18,7 +18,11 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--zones", type=Path, default=DEFAULT_ZONES, help="Path to zones GeoJSON")
         parser.add_argument("--streets", type=Path, default=DEFAULT_STREETS, help="Path to streets extract (.json.gz)")
-        parser.add_argument("--zones-only", action="store_true", help="Import only zone polygons, skip streets")
+        scope = parser.add_mutually_exclusive_group()
+        scope.add_argument("--zones-only", action="store_true", help="Import only zone polygons, skip streets")
+        scope.add_argument("--streets-only", action="store_true", help="Fill missing streets in existing active zones")
+        parser.add_argument("--link-missing-reports", action="store_true",
+                            help="With --streets-only, link existing reports with exactly one nearby street")
         parser.add_argument("--dry-run", action="store_true", help="Validate and report changes without committing")
         parser.add_argument(
             "--deactivate-demo",
@@ -28,15 +32,25 @@ class Command(BaseCommand):
         parser.add_argument("--name", type=str, default=None, help="Optional human-readable version label")
 
     def handle(self, *args, **options):
+        if options["link_missing_reports"] and not options["streets_only"]:
+            raise CommandError("--link-missing-reports requires --streets-only.")
         streets_path = None if options["zones_only"] else options["streets"]
         try:
-            report = import_geodata(
-                options["zones"],
-                streets_path,
-                dry_run=options["dry_run"],
-                deactivate_demo=options["deactivate_demo"],
-                version_name=options["name"],
-            )
+            if options["streets_only"]:
+                if options["deactivate_demo"]:
+                    raise CommandError("--streets-only cannot be combined with --deactivate-demo.")
+                report = import_missing_streets(
+                    streets_path, dry_run=options["dry_run"], version_name=options["name"],
+                    link_missing_reports=options["link_missing_reports"],
+                )
+            else:
+                report = import_geodata(
+                    options["zones"],
+                    streets_path,
+                    dry_run=options["dry_run"],
+                    deactivate_demo=options["deactivate_demo"],
+                    version_name=options["name"],
+                )
         except GeodataImportError as exc:
             raise CommandError(str(exc)) from exc
 
@@ -53,7 +67,9 @@ class Command(BaseCommand):
                 f"={report.streets_unchanged} unchanged, -{report.streets_deactivated} deactivated"
             )
             self.stdout.write(
-                f"  Skipped segments: {report.unnamed_segments} unnamed, {report.out_of_zone_segments} outside zones"
+                f"  Source segments: {report.unnamed_segments} unnamed, {report.out_of_zone_segments} outside zones"
             )
+        if options["link_missing_reports"]:
+            self.stdout.write(f"  Reports linked to streets: {report.reports_linked}")
         if report.demo_deactivated:
             self.stdout.write(f"  Demo zones deactivated: {report.demo_deactivated}")

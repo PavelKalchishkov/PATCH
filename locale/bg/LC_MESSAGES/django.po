@@ -1723,6 +1723,58 @@ msgstr "Не е записано. Проверете връзката си и о
 msgid "Heat map"
 msgstr "Топлинна карта"
 
+#: templates/damages/heatmap.html
+msgid "Color by"
+msgstr "Оцветяване по"
+
+#: templates/damages/heatmap.html
+msgid "Active damages"
+msgstr "Активни повреди"
+
+#: templates/damages/heatmap.html
+msgid "No active damages reported"
+msgstr "Няма потвърдени активни повреди"
+
+#: templates/damages/heatmap.html
+msgid "Estimated repair cost"
+msgstr "Прогнозна стойност"
+
+#: templates/damages/heatmap.html
+msgid "Street statistics"
+msgstr "Справка за улицата"
+
+#: templates/damages/heatmap.html
+msgid "Loading streets…"
+msgstr "Зареждане на улиците…"
+
+#: templates/damages/heatmap.html
+msgid "The street map could not be loaded."
+msgstr "Картата по улици не можа да се зареди."
+
+#: templates/damages/heatmap.html
+msgid "No street geometry is available."
+msgstr "Няма налични улични геометрии."
+
+#: templates/damages/heatmap.html
+msgid "Street colors show confirmed damage that is still open. Dashed lines mark streets outside registered zones. Dots show reports without a matched street."
+msgstr "Цветовете показват потвърдените повреди, които още не са отстранени. Пунктираните линии обозначават улиците извън зоните, а точките — сигналите без еднозначно определена улица."
+
+#: templates/damages/heatmap.html
+msgid "Streets outside registered zones"
+msgstr "Улици извън регистрираните зони"
+
+#: templates/damages/heatmap.html
+msgid "Reports without a matched street"
+msgstr "Сигнали без определена улица"
+
+#: templates/damages/heatmap.html
+msgid "View report"
+msgstr "Към сигнала"
+
+#: damages/statistics.py
+msgid "Unnamed street"
+msgstr "Улица без име"
+
 #: templates/damages/heatmap.html:8 templates/damages/map.html:11
 #: templates/damages/register.html:7 templates/damages/report.html:10
 #: templates/damages/stat_street.html:7 templates/damages/stat_zone.html:7
@@ -1730,16 +1782,6 @@ msgstr "Топлинна карта"
 #: templates/damages/stat_zones.html:10
 msgid "Zone statistics"
 msgstr "Справки по зони"
-
-#: templates/damages/heatmap.html:10
-msgid ""
-"Each cell covers 100 × 100 m. Select a cell to inspect its public reports "
-"and estimates."
-msgstr "Всяка клетка покрива 100 × 100 м. Изберете клетка, за да видите броя публични сигнали и стойността на оценките."
-
-#: templates/damages/heatmap.html:12
-msgid "Report density"
-msgstr "Гъстота на повредите"
 
 #: templates/damages/heatmap.html:13 templates/damages/heatmap.html:48
 msgid "Highest priority"
@@ -1777,6 +1819,10 @@ msgid ""
 "Select a marker to see the damage and its location."
 msgstr "Сигнали от регистъра. Сините още чакат проверка от инспектор. Изберете маркер, за да видите повредата и местоположението ѝ."
 
+#: templates/damages/map.html:31
+msgid "Select one or more zones on the map to see the reports in those zones."
+msgstr "Изберете една или повече зони на картата, за да видите сигналите в тях."
+
 #: templates/damages/map.html:14
 msgid "Show on the map"
 msgstr "Покажи на картата"
@@ -1795,9 +1841,21 @@ msgstr "Неремонтирани"
 msgid "Reports no inspector has verified or rejected yet"
 msgstr "Сигнали, които още не са потвърдени или отхвърлени от инспектор"
 
-#: templates/damages/map.html:22
-msgid "Show all zones again"
-msgstr "Покажи отново всички зони"
+#: templates/damages/map.html:25
+msgid "Show zone boundaries"
+msgstr "Показвай границите на зоните"
+
+#: templates/damages/map.html:51
+msgid "Show reports outside registered zones"
+msgstr "Покажи сигналите извън регистрираните зони"
+
+#: templates/damages/map.html:28
+msgid "Clear zone filter"
+msgstr "Изчисти филтъра по зони"
+
+#: templates/damages/map.html:30
+msgid "The zones couldn't be loaded."
+msgstr "Зоните не можаха да се заредят."
 
 #: templates/damages/map.html:29
 msgid "Coloured areas are the registered zones."
@@ -1807,9 +1865,9 @@ msgstr "Оцветените области са регистрираните з
 msgid "Grey zones with a lock are closed."
 msgstr "Сивите зони с катинар са затворени."
 
-#: templates/damages/map.html:29
-msgid "Click a zone to see only its reports."
-msgstr "Натиснете зона, за да видите само нейните сигнали."
+#: templates/damages/map.html:37
+msgid "Select one or more zones on the map. Click a selected zone again to remove it from the filter."
+msgstr "Изберете една или повече зони на картата. Натиснете избрана зона отново, за да я махнете от филтъра."
 
 #: templates/damages/map.html:33
 msgid "Registered problems"
@@ -1859,9 +1917,9 @@ msgstr "Инспектор още не е проверил този сигнал
 msgid "Unnamed location"
 msgstr "Неозначено място"
 
-#: templates/damages/map.html:62
-msgid "No reports like this in the selected zone."
-msgstr "Няма такива сигнали в избраната зона."
+#: templates/damages/map.html:70
+msgid "No reports match the zone filter."
+msgstr "Няма сигнали за избрания филтър по зони."
 
 #: templates/damages/map.html:64
 msgid "No unrepaired road problems right now."
