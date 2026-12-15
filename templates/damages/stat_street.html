@@ -1,6 +1,9 @@
 {% extends "base.html" %}
 {% load i18n %}
 {% block title %}{% trans "Public reports" %}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+{% endblock %}
 {% block content %}
 <nav class="crumbs" aria-label="{% trans 'You are here' %}">
   <a href="{% url 'damages:map' %}">{% trans "Public map" %}</a>
@@ -10,11 +13,60 @@
 </nav>
 <section class="card">
   <h1>{% if street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</h1>
-  <table class="table">
+  {% if snapshot.line or snapshot.pins %}
+    <div id="street-map" class="map street-map"></div>
+    {% if snapshot.pins %}
+    <p class="street-legend"><span class="street-key">{% trans "Not repaired" %}</span><span class="street-key repaired">{% trans "Repaired" %}</span></p>
+    {% endif %}
+  {% endif %}
+  <table class="table street-reports">
     <thead><tr><th>{% trans "Damages" %}</th><th>{% trans "Status" %}</th><th>{% trans "Priority" %}</th><th>{% trans "Submitted" %}</th></tr></thead>
     <tbody>{% for id, name, status, priority, created in reports %}
-      <tr><td><a href="{% url 'damages:public_report' id %}">{{ name }} · {{ id|stringformat:"s"|slice:":8" }}</a></td><td>{{ status }}</td><td>{{ priority }}</td><td>{{ created }}</td></tr>
+      <tr><td><a class="report-cell" href="{% url 'damages:public_report' id %}">
+        <span class="street-pin{% if status.0 == 'repaired' %} repaired{% endif %}">{{ forloop.counter }}</span>
+        <img src="{% url 'damages:public_photo' id %}" alt="{% trans 'Photo of the damage' %}" loading="lazy">
+        <span>{{ name }}</span></a></td>
+        <td>{{ status }}</td><td>{{ priority }}</td><td>{{ created|date:"d.m.Y" }}</td></tr>
     {% empty %}<tr><td colspan="4">{% trans "The register is empty." %}</td></tr>{% endfor %}</tbody>
   </table>
 </section>
+{{ snapshot|json_script:"street-snapshot" }}
+{% endblock %}
+{% block extra_js %}
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+  const box = document.getElementById('street-map');
+  if (!box) return;
+  const data = JSON.parse(document.getElementById('street-snapshot').textContent);
+  const map = L.map(box, {scrollWheelZoom: false});
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19,
+    attribution: '&copy; OpenStreetMap'}).addTo(map);
+  const bounds = L.latLngBounds([]);
+  if (data.line) {
+    const road = L.geoJSON(data.line, {interactive: false, style: {color: '#1d4ed8', weight: 7, opacity: 0.55}}).addTo(map);
+    bounds.extend(road.getBounds());
+  }
+  data.pins.forEach(pin => {
+    const icon = L.divIcon({className: '', iconSize: [28, 28], iconAnchor: [14, 14],
+      html: `<span class="street-pin${pin.repaired ? ' repaired' : ''}">${Number(pin.number)}</span>`});
+    const card = document.createElement('div');
+    card.className = 'street-card';
+    const image = document.createElement('img');
+    image.src = pin.photo;
+    image.alt = '';
+    const title = document.createElement('strong');
+    title.textContent = `${pin.number}. ${pin.name}`;
+    const status = document.createElement('span');
+    status.textContent = pin.status;
+    card.append(image, title, status);
+    L.marker([pin.lat, pin.lng], {icon, title: `${pin.number}. ${pin.name}`})
+      .bindTooltip(card, {direction: 'top', offset: [0, -14]})
+      .on('click', () => { location.href = pin.url; })
+      .addTo(map);
+    bounds.extend([pin.lat, pin.lng]);
+  });
+  map.fitBounds(bounds, {padding: [30, 30], maxZoom: 18});
+})();
+</script>
 {% endblock %}

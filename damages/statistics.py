@@ -167,9 +167,20 @@ def zone(request, zone_id):
             FROM locations l
             LEFT JOIN totals t ON t.street_id IS NOT DISTINCT FROM l.id
             LEFT JOIN patch_street_budget b ON b.zone_id = %s AND b.street_id IS NOT DISTINCT FROM l.id
-            ORDER BY l.name NULLS LAST, l.id
+            ORDER BY COALESCE(t.reports, 0) DESC, l.name NULLS LAST, l.id
         """, [area.pk, area.pk, area.pk])
-        streets = cursor.fetchall()
+        rows = cursor.fetchall()
+        # The three newest reports of each street, shown as small photos.
+        cursor.execute("""
+            SELECT street_id, id FROM (
+                SELECT street_id, id, row_number() OVER (PARTITION BY street_id ORDER BY created_at DESC, id) AS place
+                FROM patch_public_map WHERE zone_id = %s
+            ) newest WHERE place <= 3 ORDER BY street_id, place
+        """, [area.pk])
+        photos = {}
+        for street_id, report_id in cursor.fetchall():
+            photos.setdefault(street_id, []).append(report_id)
+    streets = [(*row, photos.get(row[0], [])) for row in rows]
     return render(request, "damages/stat_zone.html", {
         "zone": area, "streets": streets,
         "categories": [(label, counts.get(code, 0)) for code, label in CATEGORY_NAMES.items()],
@@ -179,14 +190,22 @@ def zone(request, zone_id):
 @require_safe
 def street(request, zone_id, street_id=None):
     area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id)
-    road = get_object_or_404(Street.objects.only("name_bg", "street_type"), pk=street_id,
+    road = get_object_or_404(Street.objects.only("name_bg", "street_type", "line_geom"), pk=street_id,
                              zone=area) if street_id is not None else None
     with connection.cursor() as cursor:
         cursor.execute("""
-            SELECT id, damage_code, name_bg, status, official_priority, created_at FROM patch_public_map
+            SELECT id, damage_code, name_bg, status, official_priority, created_at, ST_Y(geom), ST_X(geom)
+            FROM patch_public_map
             WHERE zone_id = %s AND street_id IS NOT DISTINCT FROM %s
             ORDER BY created_at DESC, id
         """, [area.pk, street_id])
-        reports = [(pk, damage_name(code, name), public_status(status)[1], PRIORITY_LABELS[priority], created)
-                   for pk, code, name, status, priority, created in cursor]
-    return render(request, "damages/stat_street.html", {"zone": area, "street": road, "reports": reports})
+        reports, pins = [], []
+        for pk, code, name, status, priority, created, lat, lng in cursor:
+            damage, label = damage_name(code, name), public_status(status)[1]
+            reports.append((pk, damage, label, PRIORITY_LABELS[priority], created))
+            pins.append({"number": len(reports), "lat": lat, "lng": lng, "name": str(damage), "status": str(label),
+                         "repaired": status == "repaired", "url": reverse("damages:public_report", args=[pk]),
+                         "photo": reverse("damages:public_photo", args=[pk])})
+    line = json.loads(road.line_geom.geojson) if road is not None and road.line_geom else None
+    return render(request, "damages/stat_street.html", {"zone": area, "street": road, "reports": reports,
+                  "snapshot": {"line": line, "pins": pins}})

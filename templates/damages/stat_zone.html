@@ -17,9 +17,10 @@
   {% trans "Without estimate" as missing_label %}{% trans "Estimated cost" as cost_label %}
   <table class="table">
     <thead><tr><th>{% trans "Street" %}</th><th>{% trans "Public reports" %}</th><th>{% trans "Not repaired" context "count" %}</th><th>{% trans "Without estimate" %}</th><th>{% trans "Estimated cost" %} (EUR)</th></tr></thead>
-    <tbody>{% for id, name, count, pending, missing, cost in streets %}
+    <tbody>{% for id, name, count, pending, missing, cost, photos in streets %}
       <tr><td>{% if id %}<a href="{% url 'damages:stat_street' zone.pk id %}">{{ name }}</a>
-        {% else %}<a href="{% url 'damages:stat_without_street' zone.pk %}">{% trans "Without assigned street" %}</a>{% endif %}</td>
+        {% else %}<a href="{% url 'damages:stat_without_street' zone.pk %}">{% trans "Without assigned street" %}</a>{% endif %}
+        {% if photos %}<span class="street-photos">{% for report_id in photos %}<a href="{% url 'damages:public_report' report_id %}"><img src="{% url 'damages:public_photo' report_id %}" alt="{% trans 'Photo of the damage' %}" loading="lazy"></a>{% endfor %}</span>{% endif %}</td>
         <td data-label="{{ reports_label }}">{{ count }}</td><td data-label="{{ pending_label }}">{{ pending }}</td><td data-label="{{ missing_label }}">{{ missing }}</td><td data-label="{{ cost_label }} (EUR)">{% if cost != None %}{{ cost|floatformat:2 }}{% else %}—{% endif %}</td></tr>
     {% empty %}<tr><td colspan="5">{% trans "No streets." %}</td></tr>{% endfor %}</tbody>
   </table>
