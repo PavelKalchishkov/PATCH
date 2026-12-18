@@ -2,14 +2,21 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.views import LoginView, LogoutView
+from django.contrib.auth.views import (
+    LoginView,
+    LogoutView,
+    PasswordResetCompleteView,
+    PasswordResetConfirmView,
+    PasswordResetDoneView,
+    PasswordResetView,
+)
 from django.shortcuts import get_object_or_404, redirect, render
 from django.db import transaction
 from django.db.models import Count
 from django.http import HttpResponseBadRequest
 from django.views.decorators.http import require_POST
 from registry.models import Contractor, RepairTask
-from django.urls import reverse
+from django.urls import reverse, reverse_lazy
 from django.utils.translation import gettext as _
 from django.utils.translation import pgettext
 
@@ -22,6 +29,8 @@ from accounts.forms import (
     RegisterForm,
     RoleChangeForm,
     StyledPasswordChangeForm,
+    StyledPasswordResetForm,
+    StyledSetPasswordForm,
 )
 from accounts.mixins import role_required
 from accounts.models import SPAM_STRIKE_LIMIT, ContractorProfile, User, UserRole
@@ -35,6 +44,28 @@ class PatchLoginView(LoginView):
 
 class PatchLogoutView(LogoutView):
     next_page = "home"
+
+
+class PatchPasswordResetView(PasswordResetView):
+    template_name = "accounts/password_reset_form.html"
+    email_template_name = "accounts/email/password_reset_email.txt"
+    subject_template_name = "accounts/email/password_reset_subject.txt"
+    form_class = StyledPasswordResetForm
+    success_url = reverse_lazy("accounts:password_reset_done")
+
+
+class PatchPasswordResetDoneView(PasswordResetDoneView):
+    template_name = "accounts/password_reset_done.html"
+
+
+class PatchPasswordResetConfirmView(PasswordResetConfirmView):
+    template_name = "accounts/password_reset_confirm.html"
+    form_class = StyledSetPasswordForm
+    success_url = reverse_lazy("accounts:password_reset_complete")
+
+
+class PatchPasswordResetCompleteView(PasswordResetCompleteView):
+    template_name = "accounts/password_reset_complete.html"
 
 
 def register(request):
@@ -209,7 +240,7 @@ def user_reports(request, user_id):
 @transaction.atomic
 def review_role_request(request, user_id, decision):
     if decision not in {"approve", "decline"}:
-        return HttpResponseBadRequest("Invalid decision")
+        return HttpResponseBadRequest(_("Invalid decision"))
     target = get_object_or_404(User.objects.select_for_update(), pk=user_id)
     if not target.has_pending_role_request:
         return redirect("accounts:users")

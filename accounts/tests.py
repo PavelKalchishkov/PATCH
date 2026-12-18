@@ -3,14 +3,18 @@ from io import StringIO
 
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import Point
 from django.core import mail
+from django.core.cache import cache
 from django.core.management import call_command
+from django.db import connection
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts import verification
 from PATCH.errors import csrf_failure
 from registry import workflow as flow
 from registry.models import Contractor, DamageCatalog, Notification, RepairTask, RoadReport
@@ -281,3 +285,54 @@ class AccountSecurityTests(TestCase):
         worker.contractor.refresh_from_db()
         self.assertEqual(worker.contractor.company_name, original_name)
         self.assertEqual(worker.contractor_profile.license_number, "LIC-777")
+
+    @override_settings(MAILERS={"default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}})
+    def test_password_reset_end_to_end_flow(self):
+        login_res = self.client.get(reverse("accounts:login"))
+        self.assertContains(login_res, reverse("accounts:password_reset"))
+
+        mail.outbox.clear()
+        reset_res = self.client.post(
+            reverse("accounts:password_reset"),
+            {"email": self.citizen.email},
+        )
+        self.assertRedirects(reset_res, reverse("accounts:password_reset_done"))
+        self.assertEqual(len(mail.outbox), 1)
+        match = re.search(r"https?://[^\s]+/accounts/password-reset/[^\s]+", mail.outbox[0].body)
+        self.assertIsNotNone(match)
+        reset_url = match.group(0)
+
+        confirm_page = self.client.get(reset_url, follow=True)
+        self.assertEqual(confirm_page.status_code, 200)
+        self.assertTrue(confirm_page.context["validlink"])
+
+        new_password = "New-Strong-PATCH-Password-2026!"
+        set_url = confirm_page.request["PATH_INFO"]
+        done = self.client.post(set_url, {"new_password1": new_password, "new_password2": new_password})
+        self.assertRedirects(done, reverse("accounts:password_reset_complete"))
+
+        self.assertFalse(self.client.login(username=self.citizen.email, password="citizen123"))
+        self.assertTrue(self.client.login(username=self.citizen.email, password=new_password))
+
+        reused = self.client.get(reset_url, follow=True)
+        self.assertFalse(reused.context["validlink"])
+
+    @override_settings(MAILERS={"default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}})
+    def test_shared_database_cache_and_verification_cooldown(self):
+        self.assertEqual(settings.CACHES["default"]["BACKEND"], "django.core.cache.backends.db.DatabaseCache")
+        self.assertEqual(settings.CACHES["default"]["LOCATION"], "patch_cache")
+        with connection.cursor() as cursor:
+            for priv in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                cursor.execute("SELECT has_table_privilege('patch_app', 'patch_cache', %s)", [priv])
+                self.assertTrue(cursor.fetchone()[0], priv)
+
+        cache.clear()
+        rf = RequestFactory()
+        req = rf.get("/", HTTP_HOST="localhost")
+        first = verification.send_verification_email(req, self.citizen)
+        second = verification.send_verification_email(req, self.citizen)
+        self.assertIn(first, (verification.SENT, verification.SAVED_LOCALLY))
+        self.assertEqual(second, verification.TOO_SOON)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT count(*) FROM patch_cache")
+            self.assertGreaterEqual(cursor.fetchone()[0], 1)

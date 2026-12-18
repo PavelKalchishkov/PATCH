@@ -66,6 +66,8 @@
 
 ## Етап 4. „Забравена парола“ и централизиран кеш (`CACHES`)
 
+**Етапът е реализиран и проверен.**
+
 - **Възстановяване на забравена парола:**
   - Добавете стандартния поток за смяна/възстановяване на забравена парола (`PasswordResetView`, `PasswordResetDoneView`, `PasswordResetConfirmView`, `PasswordResetCompleteView`) в [accounts/urls.py](../../accounts/urls.py) със стилизирани шаблони и преводи на BG/EN.
   - Добавете линк „Забравена парола?“ във формата за вход ([login.html](../../templates/accounts/login.html)).

@@ -237,6 +237,22 @@ else:
         },
     }
 
+# Shared cache across Gunicorn workers: Redis when REDIS_URL is set, otherwise PostgreSQL DatabaseCache.
+if os.environ.get("REDIS_URL"):
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": os.environ["REDIS_URL"],
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "patch_cache",
+        }
+    }
+
 # Private originals in the registry. Compose supplies the local TLS trust anchor.
 PATCH_S3_ENDPOINT = os.getenv("PATCH_S3_ENDPOINT", "")
 PATCH_S3_BUCKET = os.getenv("PATCH_S3_BUCKET", "patch-originals")

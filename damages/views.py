@@ -198,9 +198,9 @@ def override_priority(request, detection_id):
         try:
             parsed = int(raw)
         except ValueError:
-            return HttpResponseBadRequest("Priority override must be between 1 and 4.")
+            return HttpResponseBadRequest(_("Priority override must be between 1 and 4."))
         if not 1 <= parsed <= 4:
-            return HttpResponseBadRequest("Priority override must be between 1 and 4.")
+            return HttpResponseBadRequest(_("Priority override must be between 1 and 4."))
     detection.priority_override = parsed
     detection.save(update_fields=["priority_override"])
     messages.success(request, _("Priority override saved."))

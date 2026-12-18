@@ -15,6 +15,7 @@
     {{ form.as_p }}
     <button class="btn" type="submit">{% trans "Continue" %}</button>
   </form>
+  <p class="muted"><a href="{% url 'accounts:password_reset' %}">{% trans "Forgot your password?" %}</a></p>
   <p class="muted">{% trans "No account yet?" %} <a href="{% url 'accounts:register' %}">{% trans "Register" %}</a></p>
 </section>
 {% endblock %}
