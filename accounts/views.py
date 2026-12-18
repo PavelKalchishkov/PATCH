@@ -5,13 +5,15 @@ from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView, LogoutView
 from django.shortcuts import get_object_or_404, redirect, render
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import CharField, Count
+from django.db.models.functions import Cast
 from registry.models import Contractor, RepairTask
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import pgettext
 
 from PATCH.errors import error_page
+from PATCH.pagination import paginate
 from accounts import verification
 from accounts.forms import (
     AccountDetailsForm,
@@ -99,9 +101,13 @@ def profile(request):
 
     if user.role == UserRole.CONTRACTOR:
         repairs_url = reverse("repairs:assignments")
-        tasks = list(RepairTask.objects.filter(contract__contractor_id=user.contractor_id)) if user.contractor_id else []
+        counts = {}
+        if user.contractor_id:
+            tasks = RepairTask.objects.filter(contract__contractor_id=user.contractor_id)
+            counts = dict(tasks.annotate(group=RepairTask.stage_expression()).order_by()
+                          .values_list("group").annotate(total=Count("pk")))
         stats = [
-            (sum(1 for task in tasks if task.stage == key), label, f"{repairs_url}?tab={key}")
+            (counts.get(key, 0), label, f"{repairs_url}?tab={key}")
             for key, label in (
                 ("reserved", _("Reserved")),
                 ("progress", _("In progress")),
@@ -179,12 +185,17 @@ def _report_sending(request, outcome, user):
 
 @role_required(UserRole.ADMIN)
 def user_directory(request):
-    users = User.objects.annotate(report_count=Count("road_reports", distinct=True) + Count("roadreport", distinct=True))
-    pending = [u for u in users if u.has_pending_role_request]
+    order = ("-created_at", "pk")
+    users = User.objects.order_by(*order)
+    pending = paginate(request, users.exclude(requested_role="").exclude(requested_role=Cast("role", CharField())),
+                       parameter="pending_page")
+    page = paginate(request, users)
+    page.object_list = (users.filter(pk__in=page.object_list.values("pk"))
+                        .annotate(report_count=Count("road_reports", distinct=True) + Count("roadreport", distinct=True)))
     return render(
         request,
         "accounts/users.html",
-        {"users": users, "pending": pending, "roles": UserRole.choices, "strike_limit": SPAM_STRIKE_LIMIT},
+        {"users": page, "pending": pending, "roles": UserRole.choices, "strike_limit": SPAM_STRIKE_LIMIT},
     )
 
 
@@ -192,12 +203,13 @@ def user_directory(request):
 def user_reports(request, user_id):
     """Every report one account has sent, whatever its status."""
     account = get_object_or_404(User, pk=user_id)
-    reports = account.road_reports.all()
+    reports = account.road_reports.order_by("-created_at", "pk")
+    registry = account.roadreport_set.select_related("catalog", "zone", "street", "parent_report")
     return render(request, "reports/list.html", {
-        "reports": reports,
+        "reports": paginate(request, reports, parameter="older_page"),
         "title": _("Reports by %(name)s") % {"name": account.full_name},
         "account": account,
-        "registry_reports": account.roadreport_set.select_related("catalog", "zone", "street", "parent_report").order_by("-created_at"),
+        "registry_reports": paginate(request, registry.order_by("-created_at", "pk")),
         "admin_view": True,
     })
 

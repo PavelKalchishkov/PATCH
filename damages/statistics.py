@@ -12,6 +12,7 @@ from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
+from PATCH.pagination import paginate, paginate_sql
 from registry.catalog import CATEGORY_NAMES
 from registry.geography import OSM_ROAD_GROUPS
 from registry.models import Zone, PRIORITY_LABELS, Street, damage_name, public_status
@@ -19,16 +20,19 @@ from registry.models import Zone, PRIORITY_LABELS, Street, damage_name, public_s
 
 @require_safe
 def zones(request):
+    page = paginate(request, Zone.objects.order_by("name_bg", "pk").values_list("pk", "name_bg"))
+    counts = {}
     with connection.cursor() as cursor:
-        cursor.execute("""
-            SELECT d.id, d.name_bg, COALESCE(sum(s.report_count), 0)
-            FROM zones d LEFT JOIN patch_zone_stats s ON s.zone_id = d.id
-            GROUP BY d.id ORDER BY d.name_bg, d.id
-        """)
-        rows = cursor.fetchall()
+        if page:
+            cursor.execute("""
+                SELECT zone_id, sum(report_count) FROM patch_zone_stats
+                WHERE zone_id = ANY(%s) GROUP BY zone_id
+            """, [[pk for pk, _name in page]])
+            counts = dict(cursor.fetchall())
         cursor.execute("SELECT tasks, responded, mean_hours FROM patch_first_response_stats")
         tasks, responded, mean_hours = cursor.fetchone()
-    return render(request, "damages/stat_zones.html", {"zones": rows, "tasks": tasks,
+    page.object_list = [(pk, name, counts.get(pk, 0)) for pk, name in page]
+    return render(request, "damages/stat_zones.html", {"zones": page, "tasks": tasks,
                   "responded": responded, "mean_hours": mean_hours})
 
 
@@ -153,36 +157,53 @@ def zone(request, zone_id):
             WHERE m.zone_id = %s GROUP BY c.category
         """, [area.pk])
         counts = dict(cursor.fetchall())
-        cursor.execute("""
-            WITH totals AS (
-                SELECT street_id, count(*) AS reports FROM patch_public_map
-                WHERE zone_id = %s GROUP BY street_id
-            ), locations AS (
-                SELECT id, street_type || ' ' || name_bg AS name FROM streets WHERE zone_id = %s
-                UNION ALL SELECT NULL, NULL WHERE EXISTS (SELECT FROM totals WHERE street_id IS NULL)
-            )
-            SELECT l.id, l.name, COALESCE(t.reports, 0), COALESCE(b.report_count, 0),
-                   COALESCE(b.report_count - b.estimated_reports, 0),
-                   CASE WHEN b.report_count IS NULL THEN 0 ELSE b.estimated_eur END
-            FROM locations l
-            LEFT JOIN totals t ON t.street_id IS NOT DISTINCT FROM l.id
-            LEFT JOIN patch_street_budget b ON b.zone_id = %s AND b.street_id IS NOT DISTINCT FROM l.id
-            ORDER BY COALESCE(t.reports, 0) DESC, l.name NULLS LAST, l.id
-        """, [area.pk, area.pk, area.pk])
-        rows = cursor.fetchall()
+        page = paginate_sql(
+            request, cursor,
+            count_sql="""
+                SELECT (SELECT count(*) FROM streets WHERE zone_id = %s) + (EXISTS (
+                    SELECT FROM patch_public_map WHERE zone_id = %s AND street_id IS NULL
+                ))::int
+            """,
+            count_params=(area.pk, area.pk),
+            rows_sql="""
+                WITH totals AS (
+                    SELECT street_id, count(*) AS reports FROM patch_public_map
+                    WHERE zone_id = %s GROUP BY street_id
+                ), locations AS (
+                    SELECT id, street_type || ' ' || name_bg AS name FROM streets WHERE zone_id = %s
+                    UNION ALL SELECT NULL, NULL WHERE EXISTS (SELECT FROM totals WHERE street_id IS NULL)
+                )
+                SELECT l.id, l.name, COALESCE(t.reports, 0)
+                FROM locations l
+                LEFT JOIN totals t ON t.street_id IS NOT DISTINCT FROM l.id
+                ORDER BY COALESCE(t.reports, 0) DESC, l.name NULLS LAST, l.id
+            """,
+            rows_params=(area.pk, area.pk),
+        )
         # The three newest reports of each street, shown as small photos.
-        cursor.execute("""
-            SELECT street_id, id FROM (
-                SELECT street_id, id, row_number() OVER (PARTITION BY street_id ORDER BY created_at DESC, id) AS place
-                FROM patch_public_map WHERE zone_id = %s
-            ) newest WHERE place <= 3 ORDER BY street_id, place
-        """, [area.pk])
         photos = {}
-        for street_id, report_id in cursor.fetchall():
-            photos.setdefault(street_id, []).append(report_id)
-    streets = [(*row, photos.get(row[0], [])) for row in rows]
+        budgets = {}
+        if page:
+            ids = [row[0] for row in page]
+            location_params = (area.pk, [pk for pk in ids if pk is not None], None in ids)
+            cursor.execute("""
+                SELECT street_id, report_count, report_count - estimated_reports, estimated_eur
+                FROM patch_street_budget WHERE zone_id = %s
+                  AND (street_id = ANY(%s) OR (street_id IS NULL AND %s))
+            """, location_params)
+            budgets = {pk: (pending, missing, cost) for pk, pending, missing, cost in cursor}
+            cursor.execute("""
+                SELECT street_id, id FROM (
+                    SELECT street_id, id, row_number() OVER (PARTITION BY street_id ORDER BY created_at DESC, id) AS place
+                    FROM patch_public_map WHERE zone_id = %s
+                      AND (street_id = ANY(%s) OR (street_id IS NULL AND %s))
+                ) newest WHERE place <= 3 ORDER BY street_id, place
+            """, location_params)
+            for street_id, report_id in cursor:
+                photos.setdefault(street_id, []).append(report_id)
+    page.object_list = [(*row, *budgets.get(row[0], (0, 0, 0)), photos.get(row[0], [])) for row in page]
     return render(request, "damages/stat_zone.html", {
-        "zone": area, "streets": streets,
+        "zone": area, "streets": page,
         "categories": [(label, counts.get(code, 0)) for code, label in CATEGORY_NAMES.items()],
     })
 
@@ -193,20 +214,27 @@ def street(request, zone_id, street_id=None):
     road = get_object_or_404(Street.objects.only("name_bg", "street_type", "line_geom"), pk=street_id,
                              zone=area) if street_id is not None else None
     with connection.cursor() as cursor:
-        cursor.execute("""
-            SELECT id, damage_code, name_bg, status, official_priority, created_at, ST_Y(geom), ST_X(geom)
-            FROM patch_public_map
-            WHERE zone_id = %s AND street_id IS NOT DISTINCT FROM %s
-            ORDER BY created_at DESC, id
-        """, [area.pk, street_id])
+        page = paginate_sql(
+            request, cursor,
+            count_sql="SELECT count(*) FROM patch_public_map WHERE zone_id = %s AND street_id IS NOT DISTINCT FROM %s",
+            count_params=(area.pk, street_id),
+            rows_sql="""
+                SELECT id, damage_code, name_bg, status, official_priority, created_at, ST_Y(geom), ST_X(geom)
+                FROM patch_public_map
+                WHERE zone_id = %s AND street_id IS NOT DISTINCT FROM %s
+                ORDER BY created_at DESC, id
+            """,
+            rows_params=(area.pk, street_id),
+        )
         reports, pins = [], []
-        for pk, code, name, status, priority, created, lat, lng in cursor:
+        for number, (pk, code, name, status, priority, created, lat, lng) in enumerate(page, page.start_index()):
             damage = damage_name(code, name)
             status_class, label = public_status(status)
             reports.append((pk, damage, label, PRIORITY_LABELS[priority], created, status_class))
-            pins.append({"number": len(reports), "lat": lat, "lng": lng, "name": str(damage), "status": str(label),
+            pins.append({"number": number, "lat": lat, "lng": lng, "name": str(damage), "status": str(label),
                          "repaired": status_class == "repaired", "url": reverse("damages:public_report", args=[pk]),
                          "photo": reverse("damages:public_photo", args=[pk])})
     line = json.loads(road.line_geom.geojson) if road is not None and road.line_geom else None
-    return render(request, "damages/stat_street.html", {"zone": area, "street": road, "reports": reports,
+    page.object_list = reports
+    return render(request, "damages/stat_street.html", {"zone": area, "street": road, "reports": page,
                   "snapshot": {"line": line, "pins": pins}})

@@ -36,6 +36,7 @@
       </a>
     </li>
   {% endfor %}</ul>
+  {% include "pagination.html" with page=registry_reports %}
   {% if not registry_reports and not reports %}<p class="muted">{% trans "No reports to review." %}</p>{% endif %}
   {% if reports %}
   <h3>{% trans "Older reports" %}</h3>
@@ -59,12 +60,13 @@
           {% if report.is_duplicate %}<span class="badge rejected">{% trans "Duplicate" %}</span>{% endif %}
           {% with n=report.spam_flags %}{% if n %}<span class="badge rejected">{% blocktrans count counter=n %}{{ counter }} spam flag{% plural %}{{ counter }} spam flags{% endblocktrans %}</span>{% endif %}{% endwith %}
           {% with n=report.accurate_votes %}{% if n %}<span class="badge verified">👍 {{ n }}</span>{% endif %}{% endwith %}
-          {% with n=report.confirmations.count %}{% if n %}<span class="badge processing">{% blocktrans count counter=n %}+{{ counter }} photo{% plural %}+{{ counter }} photos{% endblocktrans %}</span>{% endif %}{% endwith %}
+          {% with n=report.confirmation_count %}{% if n %}<span class="badge processing">{% blocktrans count counter=n %}+{{ counter }} photo{% plural %}+{{ counter }} photos{% endblocktrans %}</span>{% endif %}{% endwith %}
         </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+  {% include "pagination.html" with page=reports %}
   {% endif %}
   {% else %}
   <p class="muted small tab-help">{% trans "Contractors marked these repairs finished. Check the photos, then approve them or send them back. Oldest first." %}</p>
@@ -83,6 +85,7 @@
       {% endfor %}
     </tbody>
   </table>
+  {% include "pagination.html" with page=repairs %}
   {% endif %}
 </section>
 {% endblock %}

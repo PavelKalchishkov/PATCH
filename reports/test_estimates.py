@@ -89,11 +89,20 @@ class DemoEstimateTests(TestCase):
         self.assertEqual(pothole.custom_price, Decimal("41.00"))
         self.assertEqual(marking.base_price_per_unit, Decimal("24.80"))
         self.client.force_login(self.official)
-        response = self.client.get(reverse("damages:catalog"))
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(len(response.context["entries"]), 34)
-        self.assertContains(response, "№28")
-        self.assertContains(response, "24,80")
+        catalog_url = reverse("damages:catalog")
+        first_page = self.client.get(catalog_url)
+        self.assertContains(first_page, '<span class="tab-count">34</span>', html=True)
+        first_entries = first_page.context["entries"]
+        self.assertEqual(first_entries.paginator.count, 34)
+        self.assertEqual(len(first_entries), 25)
+        self.assertContains(first_page, "№28")
+        self.assertContains(first_page, "24,80")
+
+        second_page = self.client.get(catalog_url, {"tab": "prices", "page": 2})
+        self.assertContains(second_page, '<span class="tab-count">34</span>', html=True)
+        second_entries = second_page.context["entries"]
+        self.assertEqual(second_entries.number, 2)
+        self.assertEqual(len(second_entries), 9)
 
     def test_two_confirmations_share_photo_and_count_each_estimate_once(self):
         self.assertEqual(self.client.get(self.demo).status_code, 405)

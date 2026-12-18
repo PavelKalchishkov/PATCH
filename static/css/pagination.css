@@ -1,0 +1,71 @@
+.pagination {
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) auto;
+  align-items: center;
+  justify-content: start;
+  gap: 4px;
+  margin-top: 16px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 400;
+  container-type: inline-size;
+}
+
+.pagination-numbers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.pagination .pagination-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+}
+
+.pagination a.pagination-control,
+.pagination button.pagination-control:enabled { cursor: pointer; }
+.pagination a.pagination-control:hover,
+.pagination button.pagination-control:enabled:hover { background: var(--accent-soft); }
+.pagination .pagination-control:focus-visible { outline: 2px solid var(--accent-dark); outline-offset: 2px; }
+.pagination .pagination-control[aria-current="page"] {
+  min-width: 32px; background: var(--accent-dark); color: var(--white); font-weight: 600;
+}
+.pagination .pagination-direction { gap: 8px; color: var(--accent-dark); }
+.pagination .pagination-direction:disabled { color: var(--ink-faint); }
+.pagination-gap { padding: 0 3px; color: var(--ink-soft); }
+
+.pagination-chevron {
+  width: 6px;
+  height: 6px;
+  border-top: 1px solid currentColor;
+  border-right: 1px solid currentColor;
+  transform: rotate(45deg);
+}
+.pagination-chevron.points-left { transform: rotate(-135deg); }
+
+@container (max-width: 380px) {
+  .pagination:has(.pagination-numbers > :nth-child(5)) .pagination-direction-text { display: none; }
+  .pagination .pagination-direction { gap: 7px; padding-inline: 4px; }
+  .pagination-numbers { gap: 3px; }
+}
+
+@container (max-width: 300px) {
+  .pagination .pagination-control { min-width: 28px; }
+  .pagination .pagination-direction { gap: 5px; padding-inline: 3px; }
+  .pagination-numbers { gap: 2px; }
+}
+
+@container (max-width: 240px) {
+  .pagination-direction-text { display: none; }
+}

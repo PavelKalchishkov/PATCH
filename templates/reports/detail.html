@@ -34,9 +34,9 @@
       <img class="photo" src="{{ report.original_image.url }}" alt="{% trans 'Original capture' %}">
     {% endif %}
     <div id="mini-map" class="map" style="height:240px;margin-top:12px;"></div>
-    {% with confirmations=report.confirmations.all %}{% if confirmations %}
+    {% if confirmation_count %}
       <div class="section">
-        <h3>{% blocktrans count counter=confirmations|length %}Also reported by {{ counter }} more person{% plural %}Also reported by {{ counter }} more people{% endblocktrans %}</h3>
+        <h3>{% blocktrans count counter=confirmation_count %}Also reported by {{ counter }} more person{% plural %}Also reported by {{ counter }} more people{% endblocktrans %}</h3>
         {% if user.can_moderate %}
           <p class="muted small">{% trans "Their photos were taken within a few metres of this report. Only inspectors and administrators see them." %}</p>
           <div class="confirm-grid">
@@ -47,9 +47,10 @@
               </figure>
             {% endfor %}
           </div>
+          {% include "pagination.html" with page=confirmations %}
         {% endif %}
       </div>
-    {% endif %}{% endwith %}
+    {% endif %}
   </div>
   <div class="stack">
     {% if report.detections.all %}

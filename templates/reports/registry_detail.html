@@ -61,6 +61,7 @@
       </form>
     {% endif %}
   {% endfor %}
+  {% include "pagination.html" with page=findings %}
   <p><strong>{% trans "Confirmed total" %} · {{ confirmed_total|floatformat:2 }} €</strong></p>
   {% endif %}
   {% if report.parent_report_id %}
@@ -111,5 +112,6 @@
       </li>
     {% endfor %}
   </ol>
+  {% include "pagination.html" with page=history %}
 </section>
 {% endblock %}

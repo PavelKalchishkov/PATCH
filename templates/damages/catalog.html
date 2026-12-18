@@ -10,7 +10,7 @@
         {% trans "Damage catalog" %} <span class="tab-count">{{ items|length }}</span>
       </button>
       <button type="button" class="tab" data-tab="prices" role="tab" aria-selected="false">
-        {% trans "Reference price list" %} <span class="tab-count">{{ entries|length }}</span>
+        {% trans "Reference price list" %} <span class="tab-count">{{ entries.paginator.count|default:"0" }}</span>
       </button>
     </div>
   </div>
@@ -63,12 +63,15 @@
           <a href="{% url 'damages:price_source' %}">{{ book.filename }}</a> · {{ book.imported_at|date:"d.m.Y H:i" }} · <code>{{ book.sha256|slice:":12" }}</code> · {{ book.currency }} ({% trans "excluding VAT" %})
         </p>
         {% if entry_categories %}
-          <select id="price-book-filter" class="input price-filter" aria-label="{% trans 'Filter by category' %}">
-            <option value="">{% trans "All categories" %}</option>
-            {% for cat in entry_categories %}
-              <option value="{{ cat }}">{{ cat }}</option>
-            {% endfor %}
-          </select>
+          <form method="get">
+            <input type="hidden" name="tab" value="prices">
+            <select id="price-book-filter" name="category" class="input price-filter" aria-label="{% trans 'Filter by category' %}">
+              <option value="">{% trans "All categories" %}</option>
+              {% for cat in entry_categories %}
+                <option value="{{ cat }}"{% if cat == category %} selected{% endif %}>{{ cat }}</option>
+              {% endfor %}
+            </select>
+          </form>
         {% endif %}
       </div>
       {% trans "Category" as cat_label %}{% trans "Item" as item_label %}{% trans "Unit" as unit_label %}
@@ -92,7 +95,7 @@
           </thead>
           <tbody>
             {% for entry in entries %}
-            <tr data-category="{{ entry.category }}">
+            <tr>
               <td class="num">{{ entry.number }}</td>
               <td data-label="{{ cat_label }}">{{ entry.category }}</td>
               <td data-label="{{ item_label }}">{{ entry.name }}</td>
@@ -108,6 +111,7 @@
           </tbody>
         </table>
       </div>
+      {% include "pagination.html" with page=entries %}
     {% else %}
       <p class="muted">{% trans "Import a price book before calculating." %}</p>
     {% endif %}
@@ -199,10 +203,7 @@
   })();
 
   document.getElementById('price-book-filter')?.addEventListener('change', (event) => {
-    const selected = event.target.value;
-    document.querySelectorAll('.price-book-table tbody tr').forEach((tr) => {
-      tr.hidden = Boolean(selected && tr.dataset.category !== selected);
-    });
+    event.target.form.requestSubmit();
   });
 
   (function () {

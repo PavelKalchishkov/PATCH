@@ -12,6 +12,10 @@
     </div>
   {% endif %}
   <form method="post">{% csrf_token %}
+    {# Keep Enter submitting the task even when the page buttons come first visually. #}
+    <input type="submit" hidden>
+    <input type="hidden" name="page" value="{{ reports.number }}">
+    {% if selected_on_other_page %}<input type="hidden" name="report" value="{{ selected_on_other_page }}">{% endif %}
     <label>{% trans "Report" %}</label>
     {% for report in reports %}
       <label class="choice">
@@ -24,6 +28,7 @@
     {% empty %}
       <p class="muted">{% trans "No verified reports are waiting for a repair. Verify a report first." %}</p>
     {% endfor %}
+    {% include "pagination.html" with page=reports submit_name="reports_page" %}
     <label for="team">{% trans "Contractor team" %}</label>
     <select class="input" name="team" id="team">
       <option value="">—</option>

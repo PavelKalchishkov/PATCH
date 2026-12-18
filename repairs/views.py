@@ -1,9 +1,11 @@
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext as _
 
+from PATCH.pagination import paginate
 from accounts.mixins import role_required
 from accounts.models import ContractorTeam, UserRole
 from registry import workflow
@@ -24,21 +26,23 @@ from reports.photo_quality import validate_photo
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN, UserRole.CONTRACTOR)
 def task_list(request):
-    tasks = RepairTask.objects.select_related("team", "assigned_to")
+    tasks = RepairTask.objects.select_related("team", "assigned_to").order_by(*RepairTask._meta.ordering, "pk")
     if request.user.role != UserRole.CONTRACTOR:
-        return render(request, "repairs/list.html", {"tasks": tasks})
+        return render(request, "repairs/list.html", {"tasks": paginate(request, tasks)})
 
-    own = list(tasks.filter(assigned_to=request.user).prefetch_related("damages__report", "damages__catalog"))
+    own = tasks.filter(assigned_to=request.user).prefetch_related("damages__report", "damages__catalog")
+    counts = dict(own.order_by().values_list("status").annotate(total=Count("pk")))
     labels = {"reserved": _("Reserved"), "in_progress": _("In progress"), "finished": _("Finished")}
     stages = [
-        {"key": key, "label": labels[key], "tasks": [t for t in own if t.status in statuses]}
+        {"key": key, "label": labels[key], "count": sum(counts.get(status, 0) for status in statuses)}
         for key, statuses in CONTRACTOR_STAGES.items()
     ]
     active = request.GET.get("stage")
     if active not in labels:
         # Open the first stage that has work in it.
-        active = next((s["key"] for s in stages if s["tasks"]), "reserved")
-    return render(request, "repairs/board.html", {"stages": stages, "active": active})
+        active = next((stage["key"] for stage in stages if stage["count"]), "reserved")
+    page = paginate(request, own.filter(status__in=CONTRACTOR_STAGES[active]), query_params={"stage": active})
+    return render(request, "repairs/board.html", {"stages": stages, "active": active, "tasks": page})
 
 
 @role_required(UserRole.CONTRACTOR)
@@ -47,7 +51,7 @@ def available_work(request):
     open_reports = (workflow.reservable(request.user).select_related("catalog", "zone", "street")
                     .order_by("-official_priority", "created_at", "pk"))
     return render(request, "repairs/available.html", {
-        "open_reports": open_reports, "priorities": PRIORITY_LABELS})
+        "open_reports": paginate(request, open_reports), "priorities": PRIORITY_LABELS})
 
 
 @role_required(UserRole.CONTRACTOR)
@@ -66,10 +70,11 @@ def reserve(request, report_id):
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def create_task(request):
-    reports = reservable_reports().order_by("created_at")
+    reports = reservable_reports().order_by("created_at", "pk")
     teams = ContractorTeam.objects.filter(is_active=True).select_related("contractor__user")
     errors = []
-    if request.method == "POST":
+    navigating = request.POST.get("reports_page")
+    if request.method == "POST" and not navigating:
         report_id = request.POST.get("report")
         team = teams.filter(pk=request.POST.get("team") or None).first()
         override = request.POST.get("priority_override")
@@ -95,7 +100,12 @@ def create_task(request):
             else:
                 messages.success(request, _("Repair task created."))
                 return redirect("repairs:detail", task_id=task.id)
-    return render(request, "repairs/create.html", {"reports": reports, "teams": teams, "errors": errors})
+    page = paginate(request, reports, number=navigating or request.POST.get("page"))
+    selected = request.POST.get("report")
+    on_other_page = selected and not any(str(report.pk) == selected for report in page)
+    return render(request, "repairs/create.html", {
+        "reports": page, "teams": teams, "errors": errors, "selected_on_other_page": selected if on_other_page else "",
+    })
 
 
 @login_required

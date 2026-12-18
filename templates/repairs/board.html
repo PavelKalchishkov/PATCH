@@ -15,7 +15,7 @@
     {% for stage in stages %}
       <a class="tab {% if stage.key == active %}is-active{% endif %}" href="?stage={{ stage.key }}" role="tab"
          aria-selected="{% if stage.key == active %}true{% else %}false{% endif %}">
-        {{ stage.label }} <span class="tab-count">{{ stage.tasks|length }}</span>
+        {{ stage.label }} <span class="tab-count">{{ stage.count }}</span>
       </a>
     {% endfor %}
   </nav>
@@ -24,7 +24,7 @@
   <table class="table">
     <thead><tr><th>{% trans "Task" %}</th><th>{% trans "Street" %}</th><th>{% trans "Status" %}</th><th>{% trans "Priority" %}</th><th>{% trans "Updated" %}</th></tr></thead>
     <tbody>
-      {% for task in stage.tasks %}
+      {% for task in tasks %}
       <tr class="click-row{% if task.status == 'approved' %} is-repaired{% endif %}">
         <td><a class="row-cover" href="{% url 'repairs:detail' task.id %}">{{ task.title }}</a></td>
         <td>{% with det=task.damages.all|first %}{{ det.report.street_name|default:det.report.zone|default:"—" }}{% endwith %}</td>
@@ -46,5 +46,6 @@
     </tbody>
   </table>
   {% endif %}{% endfor %}
+  {% include "pagination.html" with page=tasks %}
 </section>
 {% endblock %}
