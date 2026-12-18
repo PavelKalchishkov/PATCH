@@ -114,6 +114,11 @@ def reservable(user):
     return RoadReport.objects.filter(status="verified")
 
 
+def _require_active_contractor(actor):
+    if not actor.contractor_id or not actor.contractor.is_active:
+        raise PermissionError("No active firm")
+
+
 def _contract_for(contractor, category):
     """The database ties every task to a contract. A firm without a fitting one gets an open contract."""
     fitting = contracts_in_force(contractor.pk).filter(contractcategory__category=category)
@@ -122,12 +127,19 @@ def _contract_for(contractor, category):
         return contract
     today = timezone.localdate()
     far = today.replace(year=today.year + 10, day=min(today.day, 28))
-    contract, made = Contract.objects.get_or_create(
-        contract_number=f"PATCH-OPEN-{contractor.pk.hex[:12].upper()}",
-        defaults={"contractor": contractor, "valid_from": today, "valid_until": far})
-    if not made and (contract.valid_until < today or not contract.is_active):
-        contract.valid_until, contract.is_active = far, True
-        contract.save(update_fields=["valid_until", "is_active"])
+    open_number = f"PATCH-OPEN-{contractor.pk.hex[:12].upper()}"
+    contract = Contract.objects.select_for_update().filter(
+        contractor=contractor, contract_number=open_number
+    ).first()
+    if contract is None:
+        contract, _made = Contract.objects.get_or_create(
+            contract_number=open_number,
+            defaults={"contractor": contractor, "valid_from": today, "valid_until": far},
+        )
+    if contract.contractor_id != contractor.pk:
+        raise PermissionError("Contract belongs to another firm")
+    if not contract.is_active or contract.valid_from > today or contract.valid_until < today:
+        raise PermissionError("Open contract is inactive or outside its validity dates")
     contract.contractcategory_set.get_or_create(category=category)
     return contract
 
@@ -138,8 +150,7 @@ def reserve(user_id, report_id, finish_from, finish_to):
         report = RoadReport.objects.select_for_update(of=("self",)).select_related("catalog").get(pk=report_id)
         if report.status != "verified":
             raise ValueError("Report is no longer available")
-        if not actor.contractor_id or not actor.contractor.is_active:
-            raise PermissionError("No active firm")
+        _require_active_contractor(actor)
         contract = _contract_for(actor.contractor, report.catalog.category)
         officials = User.objects.filter(role="municipal_official", is_active=True)
         official = officials.filter(pk=report.moderated_by_user_id).first() or officials.order_by("pk").first()
@@ -153,6 +164,7 @@ def reserve(user_id, report_id, finish_from, finish_to):
 
 
 def _own_task(actor, task_id):
+    _require_active_contractor(actor)
     task = RepairTask.objects.select_for_update().get(pk=task_id)
     if actor.contractor_id != task.contract.contractor_id:
         raise PermissionError("Task belongs to another firm")
@@ -216,6 +228,7 @@ def respond(user_id, task_id, decision, explanation="", team=""):
     if decision not in {"accepted", "postpone_requested", "declined"}:
         raise ValueError("Invalid contractor response")
     with acting(user_id, {"contractor"}, explanation or "Приемане на задача") as actor:
+        _require_active_contractor(actor)
         task = RepairTask.objects.select_for_update().get(pk=task_id)
         if actor.contractor_id != task.contract.contractor_id:
             raise PermissionError("Task belongs to another firm")
@@ -261,7 +274,8 @@ def cancel(user_id, task_id, reason):
 
 
 def submit_proof(user_id, item_id, photo_url, notes=""):
-    with acting(user_id, {"contractor"}, "Отчет от изпълнител"):
+    with acting(user_id, {"contractor"}, "Отчет от изпълнител") as actor:
+        _require_active_contractor(actor)
         attempt = TaskInspection.objects.create(item_id=item_id, contractor_user_id=user_id,
                    contractor_proof_image_url=photo_url, contractor_notes=notes)
         task = attempt.item.task

@@ -51,6 +51,8 @@
 
 ## Етап 3. Защита на фирмите и договорите
 
+**Етапът е реализиран и проверен.**
+
 - **Блокиране на деактивирани фирми (`Contractor.is_active=False`):**
   - Проверявайте `actor.contractor.is_active` и `task.contract.is_active` (или съответно деактивираната фирма да губи достъп до текущи операции) в `visible_tasks()`, `own_task()`, `start()`, `release()`, `change_dates()` ([repairs/assignments.py](../../repairs/assignments.py)), `submit()` и `photo()` ([repairs/proofs.py](../../repairs/proofs.py)), както и в `_own_task()`, `respond()` и `submit_proof()` ([registry/workflow.py](../../registry/workflow.py)).
   - Добавете същата проверка за `contractors.is_active` в PostgreSQL тригера `patch_guard_inspection` ([0004_up.sql](../../registry/migrations/sql/0004_up.sql)).

@@ -262,3 +262,22 @@ class AccountSecurityTests(TestCase):
         res_int = csrf_failure(internal)
         self.assertEqual(res_int.status_code, 403)
         self.assertContains(res_int, "http://localhost/reports/submit/", status_code=403)
+
+    def test_contractor_profile_form_does_not_rename_shared_firm(self):
+        worker = User.objects.get(email="contractor@patch.local")
+        original_name = worker.contractor.company_name
+        self.client.force_login(worker)
+        res = self.client.post(
+            reverse("accounts:profile"),
+            {
+                "form": "contractor",
+                "company_name": "Hijacked Firm Name",
+                "license_number": "LIC-777",
+                "address": "Ruse Center",
+                "notes": "Crew A",
+            },
+        )
+        self.assertRedirects(res, reverse("accounts:profile"))
+        worker.contractor.refresh_from_db()
+        self.assertEqual(worker.contractor.company_name, original_name)
+        self.assertEqual(worker.contractor_profile.license_number, "LIC-777")

@@ -28,7 +28,7 @@ class ProofForm(forms.Form):
 @login_required
 @require_http_methods(["GET", "POST"])
 def submit(request, task_id, item_id):
-    if not request.user.is_contractor:
+    if not request.user.is_contractor or not request.user.contractor_id or not request.user.contractor.is_active:
         raise PermissionDenied
     posting = request.method == "POST"
     url = None
@@ -73,6 +73,8 @@ def submit(request, task_id, item_id):
 def photo(request, attempt_id, control=False):
     attempts = TaskInspection.objects.all()
     if request.user.is_contractor:
+        if not request.user.contractor_id or not request.user.contractor.is_active:
+            raise PermissionDenied
         attempts = attempts.filter(item__task__contract__contractor_id=request.user.contractor_id)
     elif not (request.user.is_inspector or request.user.is_admin_role):
         raise PermissionDenied

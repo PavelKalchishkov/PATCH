@@ -57,6 +57,9 @@ class ContractAdmin(admin.ModelAdmin):
     search_fields = ("contract_number", "contractor__company_name")
     inlines = [ContractCategoryInline]
 
+    def get_readonly_fields(self, request, obj=None):
+        return ("contractor",) if obj is not None else ()
+
 
 class DamageCatalogAdminForm(forms.ModelForm):
     category = forms.ChoiceField(choices=list(CATEGORY_NAMES.items()))

@@ -65,6 +65,7 @@ class ContractForm(forms.ModelForm):
         if self.instance._state.adding:
             self.initial.setdefault("is_active", True)
         else:
+            self.fields["contractor"].disabled = True
             self.initial.setdefault(
                 "categories", list(self.instance.contractcategory_set.values_list("category", flat=True))
             )

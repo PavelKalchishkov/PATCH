@@ -1181,4 +1181,5 @@ BG = {
     "The photo file is too large (maximum 10 MB). Please take it again.": "Файлът със снимката е твърде голям (максимум 10 MB). Направете нова снимка.",
     "Only JPEG, PNG and WebP photos are supported.": "Поддържат се само снимки във формат JPEG, PNG и WebP.",
     "The photo resolution is too large. Please take it with the camera on this page.": "Резолюцията на снимката е твърде висока. Направете я с камерата на тази страница.",
+    "Company name is managed by municipal administrators.": "Името на фирмата се управлява от общинските администратори.",
 }

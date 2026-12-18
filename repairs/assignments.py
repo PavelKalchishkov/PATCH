@@ -94,6 +94,8 @@ def visible_tasks(user):
         "repairtaskitem_set__report__zone",
     ).order_by("-created_at")
     if user.is_contractor:
+        if not user.contractor_id or not user.contractor.is_active:
+            raise PermissionDenied
         tasks = tasks.filter(contract__contractor_id=user.contractor_id)
     elif not (user.is_inspector or user.is_admin_role):
         raise PermissionDenied
@@ -153,7 +155,7 @@ def suggested_dates():
 @login_required
 @require_http_methods(["GET", "POST"])
 def reserve(request, report_id):
-    if not request.user.is_contractor:
+    if not request.user.is_contractor or not request.user.contractor_id or not request.user.contractor.is_active:
         raise PermissionDenied
     report = workflow.reservable(request.user).select_related("catalog", "zone", "street").filter(pk=report_id).first()
     if not report:
