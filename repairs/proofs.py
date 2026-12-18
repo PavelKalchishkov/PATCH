@@ -74,7 +74,7 @@ def photo(request, attempt_id, control=False):
     attempts = TaskInspection.objects.all()
     if request.user.is_contractor:
         attempts = attempts.filter(item__task__contract__contractor_id=request.user.contractor_id)
-    elif not (request.user.is_inspector or request.user.role == "admin"):
+    elif not (request.user.is_inspector or request.user.is_admin_role):
         raise PermissionDenied
     attempt = get_object_or_404(attempts, pk=attempt_id)
     url = attempt.inspection_image_url if control else attempt.contractor_proof_image_url

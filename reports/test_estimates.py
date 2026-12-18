@@ -6,7 +6,7 @@ from unittest.mock import patch
 from django.contrib.gis.geos import Point
 from django.core.management import call_command
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from accounts.models import User
@@ -95,6 +95,7 @@ class DemoEstimateTests(TestCase):
         self.assertContains(response, "№28")
         self.assertContains(response, "24,80")
 
+    @override_settings(DEBUG=True)
     def test_two_confirmations_share_photo_and_count_each_estimate_once(self):
         self.assertEqual(self.client.get(self.demo).status_code, 405)
         self.client.post(self.demo)
@@ -128,6 +129,7 @@ class DemoEstimateTests(TestCase):
             cursor.execute("SELECT report_count, estimated_eur FROM patch_street_budget")
             self.assertEqual(cursor.fetchall(), [(2, Decimal("129.21"))])
 
+    @override_settings(DEBUG=True)
     def test_failed_demo_rolls_back_findings_and_leaves_original_private(self):
         with patch.object(BOQItem.objects, "create", side_effect=RuntimeError("storage failure")):
             with self.assertRaises(RuntimeError):
@@ -137,6 +139,14 @@ class DemoEstimateTests(TestCase):
         self.assertFalse(self.source.damagedetection_set.exists())
         self.assertTrue(all(f["properties"]["review"]
                             for f in self.client.get(reverse("damages:map_geojson")).json()["features"]))
+
+    @override_settings(DEBUG=False)
+    def test_demo_analysis_returns_404_when_debug_is_false(self):
+        response = self.client.post(self.demo)
+        self.assertEqual(response.status_code, 404)
+        self.source.refresh_from_db()
+        self.assertEqual(self.source.status, "submitted")
+        self.assertFalse(self.source.damagedetection_set.exists())
 
     def test_universal_quick_estimate_uses_custom_base_and_manual_rates(self):
         lamp = DamageCatalog.objects.get(damage_code="STREETLIGHT_OUT")

@@ -38,7 +38,7 @@ class PatchForm(forms.Form):
 @never_cache
 @require_http_methods(["GET", "POST"])
 def measured_estimate(request, report_id):
-    if request.user.role not in REVIEWERS:
+    if not request.user.can_moderate:
         raise PermissionDenied
     report = get_object_or_404(RoadReport.objects.select_related("catalog"), pk=report_id)
     if (report.catalog.damage_code != "POTHOLE" or report.source_report_id or report.damagedetection_set.exists()

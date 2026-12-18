@@ -115,7 +115,7 @@ def _raw_boq_rows(post):
 @never_cache
 @require_http_methods(["GET", "POST"])
 def universal_estimate(request, report_id):
-    if request.user.role not in REVIEWERS:
+    if not request.user.can_moderate:
         raise PermissionDenied
     report = get_object_or_404(RoadReport.objects.select_related("catalog", "zone", "street"), pk=report_id)
     if (report.source_report_id or report.damagedetection_set.exists()

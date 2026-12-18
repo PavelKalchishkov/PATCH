@@ -3,6 +3,7 @@ import logging
 from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 from django.contrib.gis.geos import Point
@@ -250,11 +251,11 @@ def private_report(request, report_id):
 @never_cache
 def registry_detail(request, report_id, *, verify_only=False):
     report = private_report(request, report_id)
-    can_review = request.user.role in {UserRole.ADMIN, UserRole.MUNICIPAL_OFFICIAL}
+    can_review = request.user.can_moderate
     form = None
     if request.method == "POST":
         if not can_review:
-            return HttpResponseForbidden()
+            raise PermissionDenied
         with transaction.atomic():
             report = RegistryReport.objects.select_for_update().get(pk=report.pk)
             data = request.POST
@@ -296,8 +297,8 @@ def registry_detail(request, report_id, *, verify_only=False):
 @require_POST
 def decide_report(request, report_id):
     """The Approve and Reject buttons on the map and on the report page."""
-    if request.user.role not in estimates.REVIEWERS:
-        return HttpResponseForbidden()
+    if not request.user.can_moderate:
+        raise PermissionDenied
     action = request.POST.get("action")
     reason = request.POST.get("reason", "").strip()[:2000]
     page = redirect("damages:public_report", report_id=report_id)
@@ -324,9 +325,11 @@ def decide_report(request, report_id):
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 @require_POST
 def review_estimate(request, report_id, finding_id=None):
+    if finding_id is None and not settings.DEBUG:
+        raise Http404
     report = get_object_or_404(RegistryReport, pk=report_id)
-    if request.user.role not in estimates.REVIEWERS:
-        return HttpResponseForbidden()
+    if not request.user.can_moderate:
+        raise PermissionDenied
     try:
         if finding_id is None:
             estimates.prepare_demo(request.user.pk, report.pk)
@@ -341,8 +344,8 @@ def review_estimate(request, report_id, finding_id=None):
 @require_POST
 def confirm_duplicate(request, report_id):
     report = get_object_or_404(RegistryReport, pk=report_id)
-    if request.user.role not in {UserRole.ADMIN, UserRole.MUNICIPAL_OFFICIAL}:
-        return HttpResponseForbidden()
+    if not request.user.can_moderate:
+        raise PermissionDenied
     form = DuplicateConfirmationForm(request.POST)
     if form.is_valid():
         try:

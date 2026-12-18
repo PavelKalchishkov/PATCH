@@ -14,7 +14,7 @@ from .models import Contract, Notification, RepairTask, RepairTaskItem, RoadRepo
 def acting(user_id, roles, reason):
     with transaction.atomic():
         actor = User.objects.get(pk=user_id, is_active=True)
-        if actor.role not in roles:
+        if actor.role not in roles and not (actor.is_superuser and "admin" in roles):
             raise PermissionError("Insufficient role")
         with connection.cursor() as cursor:
             cursor.execute("SELECT current_setting('patch.actor', true), current_setting('patch.reason', true)")

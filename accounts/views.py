@@ -6,6 +6,8 @@ from django.contrib.auth.views import LoginView, LogoutView
 from django.shortcuts import get_object_or_404, redirect, render
 from django.db import transaction
 from django.db.models import Count
+from django.http import HttpResponseBadRequest
+from django.views.decorators.http import require_POST
 from registry.models import Contractor, RepairTask
 from django.urls import reverse
 from django.utils.translation import gettext as _
@@ -203,20 +205,28 @@ def user_reports(request, user_id):
 
 
 @role_required(UserRole.ADMIN)
+@require_POST
+@transaction.atomic
 def review_role_request(request, user_id, decision):
-    target = get_object_or_404(User, pk=user_id)
-    if request.method != "POST" or not target.has_pending_role_request:
+    if decision not in {"approve", "decline"}:
+        return HttpResponseBadRequest("Invalid decision")
+    target = get_object_or_404(User.objects.select_for_update(), pk=user_id)
+    if not target.has_pending_role_request:
         return redirect("accounts:users")
     requested = target.get_requested_role_display()
     if decision == "approve":
         target.role = target.requested_role
+        if target.is_contractor and not target.contractor_id:
+            target.contractor = Contractor.objects.create(company_name=target.full_name)
+        elif not target.is_contractor:
+            target.contractor = None
         messages.success(request, _("Approved: %(name)s is now %(role)s.") % {"name": target.full_name, "role": requested})
     else:
         messages.success(
             request, _("Declined %(name)s's request to become %(role)s.") % {"name": target.full_name, "role": requested}
         )
     target.requested_role = ""
-    target.save(update_fields=["role", "requested_role", "updated_at"])
+    target.save(update_fields=["role", "contractor", "requested_role", "updated_at"])
     return redirect("accounts:users")
 
 
@@ -255,6 +265,7 @@ def reset_strikes(request, user_id):
 
 
 @role_required(UserRole.ADMIN)
+@require_POST
 def toggle_block(request, user_id):
     target = get_object_or_404(User, pk=user_id)
     if target == request.user:

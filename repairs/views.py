@@ -98,7 +98,7 @@ def create_task(request):
     return render(request, "repairs/create.html", {"reports": reports, "teams": teams, "errors": errors})
 
 
-@login_required
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN, UserRole.CONTRACTOR)
 def task_detail(request, task_id):
     task = get_object_or_404(
         RepairTask.objects.prefetch_related("damages__catalog", "history", "photos"),

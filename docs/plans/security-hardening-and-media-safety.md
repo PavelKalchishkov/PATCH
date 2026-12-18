@@ -34,6 +34,8 @@
 
 ## Етап 2. Затваряне на HTTP, Auth и продукционни пробиви
 
+**Етапът е реализиран и проверен.**
+
 - **Защита на администраторски и модерационни действия:**
   - Добавете `@require_POST` (или явна проверка `request.method == "POST"`) в `toggle_block()` ([accounts/views.py](../../accounts/views.py)). В `review_role_request()` валидирайте `decision in {"approve", "decline"}` и поддържайте консистентност на полето `contractor` при смяна на роля.
   - В `override_priority()` ([damages/views.py](../../damages/views.py)) добавете `@require_POST`, `try/except ValueError` и проверка за диапазон `1 <= value <= 4` (HTTP `400` при невалидни данни).

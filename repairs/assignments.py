@@ -95,7 +95,7 @@ def visible_tasks(user):
     ).order_by("-created_at")
     if user.is_contractor:
         tasks = tasks.filter(contract__contractor_id=user.contractor_id)
-    elif not (user.is_inspector or user.role == "admin"):
+    elif not (user.is_inspector or user.is_admin_role):
         raise PermissionDenied
     return tasks
 
@@ -109,7 +109,7 @@ def listing(request):
     for stage in RepairTask.STAGE_LABELS:
         groups[stage] = [task for task in tasks if task.stage == stage]
     labels = {"all": _("All"), **RepairTask.STAGE_LABELS}
-    if request.user.role == "admin":
+    if request.user.is_admin_role:
         groups["dates"] = [task for task in tasks if task.requested_to and task.stage != "closed"]
         labels["dates"] = _("Date requests")
     tab = request.GET.get("tab")
@@ -231,7 +231,7 @@ def change_dates(request, task_id):
 @login_required
 @require_POST
 def decide_dates(request, task_id):
-    if request.user.role != "admin" or request.POST.get("decision") not in {"approve", "reject"}:
+    if not request.user.is_admin_role or request.POST.get("decision") not in {"approve", "reject"}:
         raise PermissionDenied
     task = get_object_or_404(RepairTask, pk=task_id)
     try:

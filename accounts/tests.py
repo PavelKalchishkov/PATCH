@@ -7,10 +7,11 @@ from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import Point
 from django.core import mail
 from django.core.management import call_command
-from django.test import TestCase, override_settings
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from PATCH.errors import csrf_failure
 from registry import workflow as flow
 from registry.models import Contractor, DamageCatalog, Notification, RepairTask, RoadReport
 from .models import UserRole
@@ -214,3 +215,50 @@ class RegistryHomeAndProfileTests(TestCase):
         self.client.force_login(self.admin)
         admin_home = self.client.get(reverse("home"))
         self.assertNotContains(admin_home, reverse("vision:jobs"))
+
+
+class AccountSecurityTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_patch", stdout=StringIO())
+        cls.admin = User.objects.get(email="admin@patch.local")
+        cls.citizen = User.objects.get(email="citizen@patch.local")
+
+    def test_toggle_block_and_review_request_require_post_and_validate_decision(self):
+        self.client.force_login(self.admin)
+        toggle_url = reverse("accounts:toggle_block", args=[self.citizen.pk])
+        self.assertEqual(self.client.get(toggle_url).status_code, 405)
+        self.citizen.refresh_from_db()
+        self.assertTrue(self.citizen.is_active)
+
+        self.assertRedirects(self.client.post(toggle_url), reverse("accounts:users"))
+        self.citizen.refresh_from_db()
+        self.assertFalse(self.citizen.is_active)
+
+        self.citizen.requested_role = UserRole.MUNICIPAL_OFFICIAL
+        self.citizen.save(update_fields=["requested_role"])
+        approve_url = reverse("accounts:review_request", args=[self.citizen.pk, "approve"])
+        self.assertEqual(self.client.get(approve_url).status_code, 405)
+        bad_url = reverse("accounts:review_request", args=[self.citizen.pk, "invalid"])
+        self.assertEqual(self.client.post(bad_url).status_code, 400)
+
+        self.assertRedirects(self.client.post(approve_url), reverse("accounts:users"))
+        self.citizen.refresh_from_db()
+        self.assertEqual(self.citizen.role, UserRole.MUNICIPAL_OFFICIAL)
+        self.assertEqual(self.citizen.requested_role, "")
+
+    def test_csrf_failure_drops_external_referer_and_keeps_same_host(self):
+        rf = RequestFactory()
+        external = rf.post("/reports/submit/", HTTP_HOST="localhost", HTTP_REFERER="https://evil.example/phish")
+        res_ext = csrf_failure(external)
+        self.assertEqual(res_ext.status_code, 403)
+        self.assertNotContains(res_ext, "https://evil.example/phish", status_code=403)
+
+        internal = rf.post(
+            "/reports/submit/",
+            HTTP_HOST="localhost",
+            HTTP_REFERER="http://localhost/reports/submit/",
+        )
+        res_int = csrf_failure(internal)
+        self.assertEqual(res_int.status_code, 403)
+        self.assertContains(res_int, "http://localhost/reports/submit/", status_code=403)

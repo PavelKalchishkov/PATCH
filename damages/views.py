@@ -13,12 +13,12 @@ from registry.estimates import REVIEWERS
 from registry.models import DamageCatalog, PRIORITY_LABELS, PriceBook, damage_name, public_status
 from registry.models import DamageDetection as RegistryDetection
 from registry.models import RoadReport as RegistryReport
-from django.http import FileResponse, JsonResponse
+from django.http import FileResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_safe
+from django.views.decorators.http import require_POST, require_safe
 
 from accounts.mixins import role_required
 from accounts.models import UserRole
@@ -35,7 +35,7 @@ def _awaiting_review(user):
     reports = (RegistryReport.objects.filter(status__in=("submitted", "processing", "pending_manual_review"))
                .select_related("catalog", "zone", "street").order_by("-created_at", "pk"))
     for report in reports:
-        reviewer = user.is_authenticated and user.role in REVIEWERS
+        reviewer = user.is_authenticated and user.can_moderate
         can_open = user.is_authenticated and (user.can_moderate or report.user_id == user.pk)
         page = "damages:public_report" if reviewer else "reports:registry_detail"
         yield {"type": "Feature", "geometry": {"type": "Point", "coordinates": [report.geom.x, report.geom.y]},
@@ -96,7 +96,7 @@ def _published_report(report_id):
 @require_safe
 def public_report(request, report_id):
     user = request.user
-    reviewer = user.is_authenticated and user.role in REVIEWERS
+    reviewer = user.is_authenticated and user.can_moderate
     report = None
     if reviewer:
         # Inspectors see the same page before approval, with the buttons to decide.
@@ -188,11 +188,20 @@ def _save_prices(request, items):
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+@require_POST
 def override_priority(request, detection_id):
     detection = get_object_or_404(DamageDetection, pk=detection_id)
-    if request.method == "POST":
-        value = request.POST.get("priority_override")
-        detection.priority_override = int(value) if value else None
-        detection.save(update_fields=["priority_override"])
-        messages.success(request, _("Priority override saved."))
+    raw = (request.POST.get("priority_override") or "").strip()
+    if raw == "":
+        parsed = None
+    else:
+        try:
+            parsed = int(raw)
+        except ValueError:
+            return HttpResponseBadRequest("Priority override must be between 1 and 4.")
+        if not 1 <= parsed <= 4:
+            return HttpResponseBadRequest("Priority override must be between 1 and 4.")
+    detection.priority_override = parsed
+    detection.save(update_fields=["priority_override"])
+    messages.success(request, _("Priority override saved."))
     return redirect("reports:detail", report_id=detection.report_id)
