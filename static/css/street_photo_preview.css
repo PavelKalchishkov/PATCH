@@ -1,0 +1,32 @@
+.street-photo-link { display: inline-flex; cursor: zoom-in; }
+.street-photo-preview {
+  --preview-gutter: 16px;
+  --preview-padding: 8px;
+  --preview-inset: calc(2 * (var(--preview-gutter) + var(--preview-padding) + 1px));
+  --preview-viewport-height: 100vh;
+  width: fit-content;
+  max-width: calc(100vw - 2 * var(--preview-gutter));
+  max-height: calc(100% - 2 * var(--preview-gutter));
+  padding: 0; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--white); color: var(--ink);
+}
+@supports (height: 100dvh) {
+  .street-photo-preview { --preview-viewport-height: 100dvh; }
+}
+.street-photo-preview::backdrop { background: rgba(14, 23, 34, 0.72); }
+.street-photo-content { display: grid; justify-items: center; gap: 8px; padding: var(--preview-padding); }
+.street-photo-content form { display: flex; justify-self: end; }
+.street-photo-content form .btn { margin-top: 0; }
+.street-photo-content img {
+  --preview-photo-scale: 1;
+  /* Leave room for the close button and the gap above the photo. */
+  --preview-photo-height: calc((var(--preview-viewport-height) - var(--preview-inset) - 3rem) * var(--preview-photo-scale));
+  display: block;
+  width: calc(var(--preview-photo-height) * var(--preview-photo-ratio));
+  max-width: calc((100vw - var(--preview-inset)) * var(--preview-photo-scale));
+  max-height: var(--preview-photo-height);
+  object-fit: contain;
+}
+@media (min-width: 861px) {
+  .street-photo-content img { --preview-photo-scale: 0.85; }
+}

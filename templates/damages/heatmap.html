@@ -13,7 +13,7 @@
          data-priority-label="{% trans 'Highest priority' %}"
          data-repair-cost-label="{% trans 'Estimated repair cost' %}"
          data-no-estimate="{% trans 'Without estimate' %}"
-         data-street-statistics="{% trans 'Street statistics' %}"
+         data-street-statistics="{% trans 'Street segment statistics' %}"
          data-outside-streets="{% trans 'Streets outside registered zones' %}"
          data-unmatched-reports="{% trans 'Reports without a matched street' %}"
          data-report-details="{% trans 'View report' %}"
@@ -36,5 +36,5 @@
 {% endblock %}
 {% block extra_js %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="{% static 'js/heatmap.js' %}?v=active-damage-ranges"></script>
+<script src="{% static 'js/heatmap.js' %}?v=street-hover"></script>
 {% endblock %}

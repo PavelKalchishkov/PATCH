@@ -12,12 +12,40 @@
   .map-control-group + .map-control-group { background: var(--line); }
   .map-control-label { color: var(--ink); font-size: 13px; font-weight: 650; }
   .map-control-group .map-filters { margin: 0; padding: 4px; }
-  .map-zone-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-  #map-zone-outside { max-width: 100%; }
-  .map-zone-option { display: flex; align-items: center; gap: 7px; min-height: 32px; margin: 0; cursor: pointer; }
-  .map-zone-option input { flex: none; margin: 0; accent-color: var(--accent); }
+  .map-zone-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .map-zone-toggle, .map-zone-reset {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 40px; max-width: 100%;
+    margin: 0; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 999px;
+    background: var(--white); color: var(--ink); font: inherit; font-size: 13px;
+    font-weight: 600; line-height: 1.35; text-align: left; cursor: pointer;
+  }
+  .map-zone-toggle:focus-visible, .map-zone-toggle:has(input:focus-visible), .map-zone-reset:focus-visible {
+    outline: 2px solid var(--accent-dark); outline-offset: 2px;
+  }
+  .map-zone-toggle:hover, .map-zone-reset:hover { border-color: var(--ink-faint); }
+  .map-zone-toggle.is-active, .map-zone-toggle:has(input:checked:not(:disabled)) {
+    border-color: var(--accent-dark); background: var(--accent-soft); color: var(--accent-dark);
+  }
+  .map-zone-toggle:has(input:disabled) { opacity: 0.65; cursor: default; }
+  .map-zone-toggle input { position: absolute; width: 1px; height: 1px; margin: 0; clip-path: inset(50%); }
+  .map-zone-switch {
+    flex: none; display: flex; align-items: center; width: 30px; height: 18px; padding: 2px;
+    border: 1px solid var(--ink-soft); border-radius: 999px; background: var(--ink-soft);
+  }
+  .map-zone-switch::after {
+    content: ""; width: 12px; height: 12px; border: 1px solid transparent;
+    border-radius: 50%; background: var(--white);
+  }
+  .map-zone-toggle input:checked + .map-zone-switch,
+  .map-zone-toggle.is-active .map-zone-switch {
+    justify-content: flex-end; border-color: var(--accent-dark); background: var(--accent-dark);
+  }
+  .map-zone-reset { border-color: transparent; background: transparent; color: var(--ink-soft); }
+  .map-zone-reset:hover { background: var(--white); color: var(--ink); }
+  .map-zone-reset .tab-count { background: var(--line-strong); }
   @media (max-width: 640px) {
     .map-control-group { grid-template-columns: minmax(0, 1fr); }
+    .map-zone-toggle { width: 100%; min-height: 44px; }
   }
 </style>
 {% endblock %}
@@ -44,14 +72,16 @@
       <div class="map-control-group" role="group" aria-labelledby="map-zones-label">
         <span class="map-control-label" id="map-zones-label">{% trans "Zones" %}</span>
         <div class="map-zone-controls">
-          <label class="map-zone-option">
+          <label class="map-zone-toggle">
             <input type="checkbox" id="show-zone-boundaries" checked disabled>
-            {% trans "Show zone boundaries" %}
+            <span class="map-zone-switch" aria-hidden="true"></span>
+            <span>{% trans "Show zone boundaries" %}</span>
           </label>
-          <button type="button" class="map-filter" id="map-zone-outside" aria-pressed="false">
-            {% trans "Show reports outside registered zones" %}
+          <button type="button" class="map-zone-toggle" id="map-zone-outside" aria-pressed="false">
+            <span class="map-zone-switch" aria-hidden="true"></span>
+            <span>{% trans "Show reports outside registered zones" %}</span>
           </button>
-          <button type="button" class="map-filter" id="map-zone-reset" hidden>
+          <button type="button" class="map-zone-reset" id="map-zone-reset" hidden>
             {% trans "Clear zone filter" %} <span class="tab-count" id="map-zone-count"></span>
           </button>
           <span class="muted small" id="map-zone-error" role="status" hidden>{% trans "The zones couldn't be loaded." %}</span>

@@ -14,8 +14,10 @@
   const noEstimate = '#41648a';
   const pointColor = '#563286';
   const outsideDash = '6 5';
+  const hoverStroke = {weight: 7, opacity: 1};
   let mode = 'active';
   let streets = null;
+  let hoveredStreet = null;
 
   const map = L.map('heat-map', {preferCanvas: true}).setView([43.84, 25.96], 13);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -88,6 +90,10 @@
     return node;
   }
 
+  function streetStroke(active) {
+    return {weight: active ? 4 : 2, opacity: active ? 0.95 : 0.6};
+  }
+
   function makeLayer(features, kind) {
     return L.geoJSON(features, {
       pointToLayer(_feature, latlng) {
@@ -98,6 +104,14 @@
         shape.options.bubblingMouseEvents = false;
         shape.bindPopup(() => popup(feature.properties, kind));
         if (kind === 'street' || kind === 'outside_street') {
+          shape.on('mouseover', () => {
+            hoveredStreet = shape;
+            shape.setStyle(hoverStroke);
+          });
+          shape.on('mouseout', () => {
+            hoveredStreet = null;
+            shape.setStyle(streetStroke(feature.properties.active));
+          });
           shape.on('click', () => selectStreet(shape, feature.geometry.type));
         }
       },
@@ -200,9 +214,10 @@
     streets.layer.setStyle(({properties: p}) => {
       if (p.kind === 'unmatched_report') return {fillColor: pointColor};
       const color = bands.find(band => band.matches(p))?.color || neutral;
-      return {color, weight: p.active ? 4 : 2, opacity: p.active ? 0.95 : 0.6,
+      return {color, ...streetStroke(p.active),
               dashArray: p.kind === 'outside_street' ? outsideDash : null};
     });
+    hoveredStreet?.setStyle(hoverStroke);
     if (selectedStroke) selectedStroke.setStyle({color: selectedStreet.options.color});
   }
 

@@ -1,6 +1,28 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n static %}
 {% block title %}{{ zone.name_bg }}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/street_photo_preview.css' %}">
+<style>
+  .zone-streets.table th, .zone-streets.table td { padding: 10px 12px; }
+  .zone-streets.table th {
+    color: var(--ink-soft); background: var(--paper-2); white-space: normal;
+    font-size: 13px; font-weight: 700; text-transform: none; letter-spacing: 0;
+  }
+  .zone-streets th:first-child { width: 44%; }
+  .zone-streets tbody tr:nth-child(even) { background: var(--paper); }
+  .zone-street-name { font-weight: 650; overflow-wrap: anywhere; }
+  .zone-streets .street-photos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .zone-streets .street-photos img {
+    display: block; width: 52px; height: 38px; object-fit: cover; border-radius: 6px; background: var(--paper-2);
+  }
+  @media (max-width: 640px) {
+    .zone-streets.table tbody tr { gap: 8px 12px; padding: 12px 10px; }
+    .zone-streets.table td { padding: 0; text-align: left; white-space: normal; }
+    .zone-streets td[data-label]::before { font-weight: 650; }
+  }
+</style>
+{% endblock %}
 {% block content %}
 <nav class="crumbs" aria-label="{% trans 'You are here' %}">
   <a href="{% url 'damages:map' %}">{% trans "Public map" %}</a>
@@ -15,14 +37,47 @@
   <p>{% trans "The amount sums available estimates for unfinished repairs. Reports awaiting an estimate are counted separately." %}</p>
   {% trans "Public reports" as reports_label %}{% trans "Not repaired" context "count" as pending_label %}
   {% trans "Without estimate" as missing_label %}{% trans "Estimated cost" as cost_label %}
-  <table class="table">
-    <thead><tr><th>{% trans "Street" %}</th><th>{% trans "Public reports" %}</th><th>{% trans "Not repaired" context "count" %}</th><th>{% trans "Without estimate" %}</th><th>{% trans "Estimated cost" %} (EUR)</th></tr></thead>
-    <tbody>{% for id, name, count, pending, missing, cost, photos in streets %}
-      <tr><td>{% if id %}<a href="{% url 'damages:stat_street' zone.pk id %}">{{ name }}</a>
-        {% else %}<a href="{% url 'damages:stat_without_street' zone.pk %}">{% trans "Without assigned street" %}</a>{% endif %}
-        {% if photos %}<span class="street-photos">{% for report_id in photos %}<a href="{% url 'damages:public_report' report_id %}"><img src="{% url 'damages:public_photo' report_id %}" alt="{% trans 'Photo of the damage' %}" loading="lazy"></a>{% endfor %}</span>{% endif %}</td>
-        <td data-label="{{ reports_label }}">{{ count }}</td><td data-label="{{ pending_label }}">{{ pending }}</td><td data-label="{{ missing_label }}">{{ missing }}</td><td data-label="{{ cost_label }} (EUR)">{% if cost != None %}{{ cost|floatformat:2 }}{% else %}—{% endif %}</td></tr>
-    {% empty %}<tr><td colspan="5">{% trans "No streets." %}</td></tr>{% endfor %}</tbody>
+  <table class="table zone-streets">
+    <thead>
+      <tr>
+        <th scope="col">{% trans "Street" %}</th>
+        <th scope="col" class="num">{{ reports_label }}</th>
+        <th scope="col" class="num">{{ pending_label }}</th>
+        <th scope="col" class="num">{{ missing_label }}</th>
+        <th scope="col" class="num">{{ cost_label }} (EUR)</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for id, name, count, pending, missing, cost, photos in streets %}
+      <tr>
+        <td>
+          {% if id %}
+            <a class="zone-street-name" href="{% url 'damages:stat_street' zone.pk id %}">{{ name }}</a>
+          {% else %}
+            <a class="zone-street-name" href="{% url 'damages:stat_without_street' zone.pk %}">{% trans "Without assigned street" %}</a>
+          {% endif %}
+          {% if photos %}
+            <div class="street-photos">
+            {% for report_id in photos %}
+              {% url 'damages:public_photo' report_id as photo_url %}
+              <a class="street-photo-link" href="{{ photo_url }}" aria-haspopup="dialog">
+                <img src="{{ photo_url }}" alt="{% trans 'Photo of the damage' %}"
+                     width="52" height="38" loading="lazy">
+              </a>
+            {% endfor %}
+            </div>
+          {% endif %}
+        </td>
+        <td class="num" data-label="{{ reports_label }}">{{ count }}</td>
+        <td class="num" data-label="{{ pending_label }}">{{ pending }}</td>
+        <td class="num" data-label="{{ missing_label }}">{{ missing }}</td>
+        <td class="num" data-label="{{ cost_label }} (EUR)">{% if cost != None %}{{ cost|floatformat:2 }}{% else %}—{% endif %}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="5">{% trans "No streets." %}</td></tr>
+    {% endfor %}
+    </tbody>
   </table>
 </section>
+{% include 'damages/_street_photo_preview.html' %}
 {% endblock %}
