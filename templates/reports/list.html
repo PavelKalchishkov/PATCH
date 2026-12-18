@@ -27,6 +27,7 @@
       </a>
     </li>
   {% endfor %}</ul>
+  {% include "pagination.html" with page=registry_reports %}
   {% if not registry_reports and not reports %}
     <p class="muted">{% if admin_view %}{% trans "This account hasn't sent any reports." %}{% else %}{% trans "No reports yet." %}{% endif %}</p>
   {% endif %}
@@ -65,6 +66,7 @@
       {% endfor %}
     </tbody>
   </table>
+  {% include "pagination.html" with page=reports %}
   {% endif %}
 </section>
 {% endblock %}

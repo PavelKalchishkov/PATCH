@@ -1,11 +1,11 @@
 from django.contrib.auth.decorators import login_required
-from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST, require_safe
 
+from PATCH.pagination import paginate
 from registry.models import Notification, RepairTask, REPORT_STATUS_LABELS
 
 SUBJECTS = {
@@ -20,7 +20,9 @@ def _target(notice):
     back = "?from=notifications"  # that page then offers the way back
     if notice.related_task_id:
         url = reverse("repairs:assignment", args=[notice.related_task_id]) + back
-        return f"{url}#report-{notice.related_report_id}" if notice.related_report_id else url
+        if notice.related_report_id:
+            return f"{url}&report={notice.related_report_id}#report-{notice.related_report_id}"
+        return url
     if notice.related_report_id:
         return reverse("reports:registry_detail", args=[notice.related_report_id]) + back
     return ""
@@ -36,7 +38,7 @@ def inbox(request):
         "related_report__street").prefetch_related(
         "related_task__repairtaskitem_set__report__catalog", "related_task__repairtaskitem_set__report__zone",
         "related_task__repairtaskitem_set__report__street").order_by("-created_at", "-pk")
-    page = Paginator(notices, 30).get_page(request.GET.get("page"))
+    page = paginate(request, notices, per_page=30)
     labels = {**RepairTask.STATUS_LABELS, **REPORT_STATUS_LABELS, "visit_accepted": _("Visit accepted"),
               "visit_declined": _("Visit declined"), "inspection_passed": _("Inspection passed"),
               "assigned": _("Reserved"), "accepted": _("Work started"),

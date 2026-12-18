@@ -6,8 +6,29 @@
   <p class="muted"><a href="{% url 'repairs:contracts' %}">{% trans "Manage contracts" %}</a></p>
   <form method="post">
     {% csrf_token %}
-    {{ form.as_p }}
-    {% if not form.reports.field.queryset %}<p>{% trans "No verified reports available." %}</p>{% endif %}
+    {# Keep Enter submitting the assignment even when the page buttons come first visually. #}
+    <input type="submit" hidden>
+    <input type="hidden" name="page" value="{{ report_page.number }}">
+    {% for report_id in selected_on_other_pages %}
+      <input type="hidden" name="reports" value="{{ report_id }}">
+    {% endfor %}
+    {{ form.non_field_errors }}
+    {% for field in form.hidden_fields %}{{ field }}{% endfor %}
+    {% for field in form.visible_fields %}
+      <div>
+        {{ field.errors }}
+        {{ field.label_tag }}
+        {{ field }}
+        {% if field.help_text %}<span class="helptext" id="{{ field.auto_id }}_helptext">{{ field.help_text|safe }}</span>{% endif %}
+      </div>
+      {% if field.name == "reports" %}
+        {% include "pagination.html" with page=report_page submit_name="reports_page" %}
+        {% if not report_page %}<p>{% trans "No verified reports available." %}</p>{% endif %}
+        {% if selected_on_other_pages %}
+          <p class="muted">{% blocktrans with count=selected_on_other_pages|length %}Reports selected on other pages: {{ count }}{% endblocktrans %}</p>
+        {% endif %}
+      {% endif %}
+    {% endfor %}
     <button class="btn" type="submit">{% trans "Assign repair" %}</button>
   </form>
 </section>

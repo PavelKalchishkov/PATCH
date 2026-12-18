@@ -6,7 +6,7 @@ from django.conf import settings
 from django.utils.translation import gettext_lazy as _
 from django.db.models.functions import Now
 from django.contrib.postgres.functions import RandomUUID
-from django.db.models import F, Q
+from django.db.models import Case, F, Q, Value, When
 
 from registry.catalog import BASE_PRICES, CATEGORY_NAMES, DAMAGE_NAMES, DEFAULT_METHOD_BG, REPAIR_METHODS
 from .fields import EnumField
@@ -351,17 +351,31 @@ class RepairTask(UUIDRecord):
         "reserved": _("Reserved"), "progress": _("In progress"), "check": _("Waiting for check"),
         "done": _("Finished"), "closed": _("Cancelled"),
     }
+    CLOSED_STATUSES = ("declined", "cancelled")
+    DONE_STATUSES = ("approved", "inspection_accepted")
+    CHECK_STATUS = "completed_pending_inspection"
+    PROGRESS_STATUSES = ("rework_required", "inspection_declined")
+
+    @classmethod
+    def stage_expression(cls):
+        return Case(
+            When(status__in=cls.CLOSED_STATUSES, then=Value("closed")),
+            When(status__in=cls.DONE_STATUSES, then=Value("done")),
+            When(status=cls.CHECK_STATUS, then=Value("check")),
+            When(Q(started_at__isnull=False) | Q(status__in=cls.PROGRESS_STATUSES), then=Value("progress")),
+            default=Value("reserved"),
+        )
 
     @property
     def stage(self):
         """The few steps people care about, whatever the exact database status."""
-        if self.status in {"declined", "cancelled"}:
+        if self.status in self.CLOSED_STATUSES:
             return "closed"
-        if self.status in {"approved", "inspection_accepted"}:
+        if self.status in self.DONE_STATUSES:
             return "done"
-        if self.status == "completed_pending_inspection":
+        if self.status == self.CHECK_STATUS:
             return "check"
-        if self.started_at or self.status in {"rework_required", "inspection_declined"}:
+        if self.started_at or self.status in self.PROGRESS_STATUSES:
             return "progress"
         return "reserved"
 
@@ -373,11 +387,14 @@ class RepairTask(UUIDRecord):
     def name(self):
         """Place, problem and a running number, such as "Zone 4 · Pothole #12"."""
         items = sorted(self.repairtaskitem_set.all(), key=lambda item: (item.added_at, str(item.pk)))
-        if not items:
+        return self.name_with_items(items[0] if items else None, len(items))
+
+    def name_with_items(self, first, count):
+        if first is None:
             return f"#{self.serial}"
-        report = items[0].report
+        report = first.report
         street = f"{report.street.street_type} {report.street.name_bg}, " if report.street else ""
-        more = f" +{len(items) - 1}" if len(items) > 1 else ""
+        more = f" +{count - 1}" if count > 1 else ""
         return f"{street}{report.zone_label} · {report.catalog.name}{more} #{self.serial}"
 
     task_number = models.CharField(max_length=50, unique=True)

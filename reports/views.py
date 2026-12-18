@@ -4,7 +4,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Count, Q, Sum
 from django.contrib.gis.geos import Point
 from django.http import FileResponse, Http404, HttpResponseForbidden, JsonResponse
 from django.views.decorators.cache import never_cache
@@ -17,6 +17,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext as _
 
 from PATCH.errors import error_page
+from PATCH.pagination import paginate
 from accounts.mixins import role_required
 from accounts.models import SPAM_STRIKE_LIMIT, User, UserRole
 from reports import antispam
@@ -230,13 +231,16 @@ def geocode(request):
 
 @login_required
 def my_reports(request):
-    qs = RoadReport.objects.filter(user=request.user)
-    return render(request, "reports/list.html", {"reports": qs, "title": _("My reports"),
-                                                "registry_reports": registry_reports().filter(user=request.user)})
+    older = RoadReport.objects.filter(user=request.user).order_by("-created_at", "pk")
+    reports = registry_reports().filter(user=request.user)
+    return render(request, "reports/list.html", {
+        "reports": paginate(request, older, parameter="older_page"), "title": _("My reports"),
+        "registry_reports": paginate(request, reports),
+    })
 
 
 def registry_reports():
-    return RegistryReport.objects.select_related("catalog", "zone", "street", "parent_report").order_by("-created_at")
+    return RegistryReport.objects.select_related("catalog", "zone", "street", "parent_report").order_by("-created_at", "pk")
 
 
 def private_report(request, report_id):
@@ -283,10 +287,11 @@ def registry_detail(request, report_id, *, verify_only=False):
     findings = RegistryDetection.objects.filter(
         Q(report=report) | Q(report__source_report=report)
     ).select_related("catalog", "report").prefetch_related("boqitem_set").order_by("created_at", "pk")
-    confirmed_total = sum(item.estimated_repair_cost for item in findings if item.is_selected)
+    confirmed_total = findings.filter(is_selected=True).aggregate(total=Sum("estimated_repair_cost", default=0))["total"]
     return render(request, "reports/registry_detail.html",
-                  {"report": report, "form": form, "history": history, "candidates": candidates,
-                   "findings": findings, "confirmed_total": confirmed_total, "manual_threshold": estimates.MANUAL_THRESHOLD,
+                  {"report": report, "form": form, "history": paginate(request, history), "candidates": candidates,
+                   "findings": paginate(request, findings, parameter="estimates_page"),
+                   "confirmed_total": confirmed_total, "manual_threshold": estimates.MANUAL_THRESHOLD,
                    "show_demo_analysis": settings.DEBUG,
                    "can_estimate": can_review and not report.source_report_id and (report.awaiting_review or report.status == "verified")},
                   status=400 if request.method == "POST" else 200)
@@ -387,7 +392,7 @@ def verify_registry_report(request, report_id):
 
 def report_detail(request, report_id):
     report = get_object_or_404(
-        RoadReport.objects.prefetch_related("detections__catalog", "detections__boq_items", "history"),
+        RoadReport.objects.prefetch_related("detections__catalog", "detections__boq_items"),
         pk=report_id,
     )
     is_public = report.status != ReportStatus.REJECTED and not report.is_spam
@@ -414,6 +419,8 @@ def report_detail(request, report_id):
             .select_related("changed_by")
             .first()
         )
+    confirmations = report.confirmations.order_by("-created_at", "pk")
+    confirmation_page = paginate(request, confirmations.select_related("user")) if can_moderate else None
     return render(
         request,
         "reports/detail.html",
@@ -424,6 +431,8 @@ def report_detail(request, report_id):
             "awaiting_review": awaiting_review,
             "decision": decision,
             "vision_job": vision_job,
+            "confirmations": confirmation_page,
+            "confirmation_count": confirmation_page.paginator.count if can_moderate else confirmations.count(),
             "can_vote": report.can_vote(request.user),
             "my_vote": (
                 ReportVote.objects.filter(report=report, user=request.user).values_list("kind", flat=True).first()
@@ -463,28 +472,24 @@ def admin_delete_report(request, report_id):
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def moderation_queue(request):
-    reports = RoadReport.objects.exclude(status=ReportStatus.REJECTED).select_related("user")
-    repairs = (
-        RepairTask.objects.filter(status=TaskStatus.COMPLETED)
-        .select_related("assigned_to", "team")
-        .prefetch_related("damages__report")
-        .order_by("updated_at")
-    )
-    waiting = (registry_reports().select_related("user")
-               .filter(status__in=REGISTRY_AWAITING_REVIEW))
     tab = request.GET.get("tab")
-    if tab not in ("damages", "repairs"):
-        tab = "damages"
-    return render(
-        request,
-        "reports/moderate.html",
-        {
-            "tab": tab,
-            "reports": reports,
-            "repairs": repairs,
-            "registry_reports": waiting,
-        },
-    )
+    if tab == "repairs":
+        repairs = (RepairTask.objects.filter(status=TaskStatus.COMPLETED)
+                   .select_related("assigned_to", "team").prefetch_related("damages__report")
+                   .order_by("updated_at", "pk"))
+        context = {"tab": tab, "repairs": paginate(request, repairs)}
+    else:
+        older = (RoadReport.objects.exclude(status=ReportStatus.REJECTED).select_related("user")
+                 .order_by("-created_at", "pk"))
+        waiting = registry_reports().select_related("user").filter(status__in=REGISTRY_AWAITING_REVIEW)
+        older_page = paginate(request, older, parameter="older_page")
+        older_page.object_list = (older.filter(pk__in=older_page.object_list.values("pk"))
+                                  .annotate(confirmation_count=Count("confirmations")))
+        context = {
+            "tab": "damages", "reports": older_page,
+            "registry_reports": paginate(request, waiting),
+        }
+    return render(request, "reports/moderate.html", context)
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)

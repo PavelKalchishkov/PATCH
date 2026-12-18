@@ -7,7 +7,7 @@
   {% endif %}
   <a href="{% url 'repairs:assignments' %}">‹ {% if user.is_contractor %}{% trans "My work" %}{% else %}{% trans "Repair tasks" %}{% endif %}</a>
   <div class="task-head">
-    <h1>{{ task.name }}</h1>
+    <h1>{{ task_name }}</h1>
     <span class="badge stage-{{ task.stage }}">{{ task.stage_label }}</span>
   </div>
   <p class="muted task-meta">{{ task.contract.contractor.company_name }} · {{ task.contract.contract_number }}</p>
@@ -16,8 +16,8 @@
   {% if task.contractor_explanation %}<p>{% trans "Contractor response" %} · {{ task.contractor_explanation|app_text }}</p>{% endif %}
   {% if task.revision_reason %}<p>{% trans "Latest revision" %} · {{ task.revision_reason|app_text }}</p>{% endif %}
   {% if task.cancellation_reason %}<p>{% trans "Cancellation reason" %} · {{ task.cancellation_reason|app_text }}</p>{% endif %}
-  {% include "repairs/_task_actions.html" %}
-  {% for item in task.repairtaskitem_set.all %}
+  {% include "repairs/_task_actions.html" with task_items=items task_item_count=items.paginator.count %}
+  {% for item in items %}
     <article class="task-card" id="report-{{ item.report_id }}">
       <div class="task-head">
         <h2>{{ item.report.catalog.name }}</h2>
@@ -43,6 +43,7 @@
       {% endfor %}
     </article>
   {% endfor %}
+  {% include "pagination.html" with page=items %}
   {% if form %}
     <h2>{{ action_label }}</h2>
     <form method="post">

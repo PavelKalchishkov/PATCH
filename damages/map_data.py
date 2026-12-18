@@ -1,0 +1,145 @@
+import re
+from math import isfinite
+from uuid import UUID
+
+from django.contrib.gis.geos import Polygon
+from django.db.models import Case, Count, Exists, OuterRef, Q, Value, When
+from django.http import JsonResponse
+from django.template.loader import render_to_string
+from django.urls import reverse
+from django.utils.translation import gettext as _
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_safe
+
+from PATCH.pagination import paginate
+from registry import workflow
+from registry.estimates import REVIEWERS
+from registry.models import AWAITING_REVIEW, RoadReport, public_status
+
+
+# The public statuses match patch_public_map. Pending reports only expose their location publicly.
+STATUS_FILTERS = {
+    "review": AWAITING_REVIEW,
+    "open": ("verified", "assigned_to_task", "repaired_by_contractor", "awaiting_inspection"),
+    "fixed": ("repaired",),
+}
+MAP_STATUSES = tuple(status for group in STATUS_FILTERS.values() for status in group)
+
+
+def _reports(request):
+    zones = request.GET.getlist("zone")
+    ids = {int(zone) for zone in zones if re.fullmatch(r"[1-9][0-9]{0,9}", zone)}
+    reports = RoadReport.objects.filter(status__in=MAP_STATUSES)
+    if ids or "outside" in zones:
+        selected = Q(zone_id__in=ids)
+        if "outside" in zones:
+            selected |= Q(zone_id__isnull=True)
+        reports = reports.filter(selected)
+    return reports
+
+
+def _apply_status(request, reports):
+    statuses = STATUS_FILTERS.get(request.GET.get("show"))
+    return reports.filter(status__in=statuses) if statuses else reports
+
+
+def _viewport(value):
+    west, south, east, north = map(float, value.split(","))
+    if not all(map(isfinite, (west, south, east, north))) or not (-90 <= south < north <= 90 and west < east):
+        raise ValueError("Invalid bounds")
+    width = east - west
+    if width >= 360:
+        west, east = -180, 180
+    elif west < -180 or east > 180:
+        west = (west + 180) % 360 - 180
+        east = west + width
+    first = Polygon.from_bbox((west, south, min(east, 180), north))
+    first.srid = 4326
+    bounds = Q(geom__bboverlaps=first)
+    if east > 180:
+        second = Polygon.from_bbox((-180, south, east - 360, north))
+        second.srid = 4326
+        bounds |= Q(geom__bboverlaps=second)
+    return bounds
+
+
+def _with_details(user, reports):
+    return reports.select_related("catalog", "zone", "street").only(
+        "geom", "status", "user_id", "citizen_description", "created_at",
+        "catalog__damage_code", "catalog__name_bg", "zone__name_bg",
+        "street__name_bg", "street__zone_id",
+    ).annotate(
+        can_reserve=Exists(workflow.reservable(user).filter(pk=OuterRef("pk"))),
+    ).order_by(Case(When(status__in=AWAITING_REVIEW, then=Value(0)), default=Value(1)), "-created_at", "pk")
+
+
+def taken_note(user, status):
+    """Tell a contractor why there is no Reserve button."""
+    if user.is_authenticated and user.is_contractor:
+        if status == "assigned_to_task":
+            return _("Already reserved.")
+        if status in ("repaired_by_contractor", "awaiting_inspection"):
+            return _("Repaired, waiting for the inspector's check.")
+    return ""
+
+
+def _feature(user, report):
+    review = report.awaiting_review
+    reviewer = user.is_authenticated and user.role in REVIEWERS
+    can_open = not review or (user.is_authenticated and (user.can_moderate or report.user_id == user.pk))
+    status, label = (report.status, _("Awaiting review")) if review else public_status(report.status)
+    url_name = "reports:registry_detail" if review and not reviewer else "damages:public_report"
+    photo_name = "reports:original" if review else "damages:public_photo"
+    args = [report.pk]
+    street = report.street
+    return {
+        "type": "Feature",
+        "geometry": {"type": "Point", "coordinates": [report.geom.x, report.geom.y]},
+        "properties": {
+            "id": report.pk, "status": status, "status_label": label, "repaired": status == "repaired",
+            "review": review, "damage": report.catalog.name, "zone": report.zone_label, "zone_id": report.zone_id,
+            "street_name": street.name_bg if street and street.zone_id == report.zone_id else "",
+            "url": reverse(url_name, args=args) if can_open else "",
+            "photo": reverse(photo_name, args=args) if can_open else "",
+            "description": (report.citizen_description or "") if review and can_open else "",
+            "decide": reverse("reports:decide", args=args) if review and reviewer else "",
+            "reserve": reverse("repairs:reserve_report", args=args) if report.can_reserve else "",
+            "note": taken_note(user, report.status),
+        },
+    }
+
+
+@never_cache
+@require_safe
+def map_geojson(request):
+    reports = _apply_status(request, _reports(request))
+    try:
+        if "bbox" in request.GET:
+            reports = reports.filter(_viewport(request.GET["bbox"]))
+        if "report" in request.GET:
+            reports = reports.filter(pk=UUID(request.GET["report"]))
+    except ValueError:
+        return JsonResponse({"type": "FeatureCollection", "features": []}, status=400)
+    rows = _with_details(request.user, reports)
+    return JsonResponse({"type": "FeatureCollection", "features": [_feature(request.user, row) for row in rows]})
+
+
+@never_cache
+@require_safe
+def report_list(request):
+    reports = _reports(request)
+    totals = dict(reports.order_by().values_list("status").annotate(total=Count("pk")))
+    counts = {name: sum(totals.get(status, 0) for status in statuses)
+              for name, statuses in STATUS_FILTERS.items()}
+    counts["all"] = sum(counts.values())
+    filtered = _apply_status(request, reports)
+    count = counts.get(request.GET.get("show"), counts["all"])
+    page = paginate(request, range(count))
+    offset = (page.number - 1) * page.paginator.per_page
+    rows = _with_details(request.user, filtered)[offset:offset + page.paginator.per_page]
+    pager = render_to_string("pagination.html", {"page": page, "async_controls": True}) if page.has_other_pages() else ""
+    return JsonResponse({
+        "features": [_feature(request.user, row) for row in rows],
+        "page": page.number, "pages": page.paginator.num_pages, "counts": counts,
+        "pagination": pager,
+    })

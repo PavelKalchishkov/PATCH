@@ -10,8 +10,8 @@
         <button class="btn" type="submit">{% trans "Start work" %}</button>
       </form>
     {% elif task.stage == "progress" %}
-      {% for item in task.repairtaskitem_set.all %}{% if item.can_submit_proof %}
-        <a class="btn" href="{% url 'repairs:submit_proof' task.pk item.pk %}">{% trans "Finish" %}{% if task.repairtaskitem_set.all|length > 1 %}: {{ item.report.catalog.name }}{% endif %}</a>
+      {% for item in task_items %}{% if item.can_submit_proof %}
+        <a class="btn" href="{% url 'repairs:submit_proof' task.pk item.pk %}">{% trans "Finish" %}{% if task_item_count > 1 %}: {{ item.report.catalog.name }}{% endif %}</a>
       {% endif %}{% endfor %}
     {% endif %}
     {% if task.stage == "reserved" or task.stage == "progress" %}

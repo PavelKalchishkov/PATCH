@@ -4061,6 +4061,36 @@ msgstr "Изпълнява се"
 msgid "Failed"
 msgstr "Неуспешна"
 
+#: templates/pagination.html:3
+msgid "Pagination"
+msgstr "Странициране"
+
+#: templates/pagination.html:4
+msgid "Previous"
+msgstr "Предишна"
+
+#: templates/pagination.html:5
+msgid "Next"
+msgstr "Следваща"
+
+#: templates/pagination.html:6 templates/pagination.html:8
+msgid "Previous page"
+msgstr "Предишна страница"
+
+#: templates/pagination.html:14 templates/pagination.html:16
+msgid "Next page"
+msgstr "Следваща страница"
+
+#: templates/pagination.html:11
+#, python-format
+msgid "Page %(number)s of %(total)s"
+msgstr "Страница %(number)s от %(total)s"
+
+#: templates/repairs/assignment_form.html:16
+#, python-format
+msgid "Reports selected on other pages: %(count)s"
+msgstr "Избрани сигнали на други страници: %(count)s"
+
 #~ msgid "Changes save automatically."
 #~ msgstr "Промените се записват автоматично."
 
@@ -4376,4 +4406,3 @@ msgstr "Неуспешна"
 
 #~ msgid "Point"
 #~ msgstr "Точка"
-

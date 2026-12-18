@@ -83,7 +83,7 @@
       <tr>
         <td>
           <div class="street-report-cell">
-            <span class="street-pin {{ status_class }}">{{ forloop.counter }}</span>
+            <span class="street-pin {{ status_class }}">{{ reports.start_index|add:forloop.counter0 }}</span>
             {% url 'damages:public_photo' id as photo_url %}
             <a class="street-photo-link" href="{{ photo_url }}" aria-haspopup="dialog">
               <img src="{{ photo_url }}" alt="{% trans 'Photo of the damage' %}"
@@ -101,6 +101,7 @@
     {% endfor %}
     </tbody>
   </table>
+  {% include "pagination.html" with page=reports %}
 </section>
 {{ snapshot|json_script:"street-snapshot" }}
 {% include 'damages/_street_photo_preview.html' %}

@@ -32,10 +32,11 @@
             </span>
           </li>
         {% endfor %}</ul>
-        {% include "repairs/_task_actions.html" %}
+        {% include "repairs/_task_actions.html" with task_items=task.repairtaskitem_set.all task_item_count=task.repairtaskitem_set.all|length %}
       </li>
     {% empty %}<li class="inbox-empty">{% trans "Nothing here." %}</li>{% endfor %}
   </ul>
+  {% include "pagination.html" with page=tasks %}
   {% if not user.is_contractor %}<a class="muted small" href="{% url 'repairs:list' %}">{% trans "Prototype repair tasks" %}</a>{% endif %}
 </section>
 {% endblock %}

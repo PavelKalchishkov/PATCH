@@ -1,17 +1,18 @@
 from datetime import timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import DatabaseError, transaction
-from django.db.models import Prefetch
+from django.db.models import Count, Prefetch, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
+from PATCH import pagination
 from registry import workflow
 from registry.catalog import CATEGORY_NAMES
 from registry.models import Contract, RepairTask, RepairTaskItem, RoadReport, TaskInspection
@@ -72,7 +73,13 @@ class AssignmentForm(forms.Form):
 def create(request):
     if not request.user.is_inspector:
         raise PermissionDenied
-    form = AssignmentForm(request.POST if request.method == "POST" else None)
+    navigating = request.POST.get("reports_page")
+    if navigating:
+        initial = {key: request.POST.get(key) for key in ("contract", "deadline", "instructions")}
+        initial["reports"] = request.POST.getlist("reports")
+        form = AssignmentForm(initial=initial)
+    else:
+        form = AssignmentForm(request.POST if request.method == "POST" else None)
     if form.is_valid():
         data = form.cleaned_data
         try:
@@ -84,15 +91,31 @@ def create(request):
             form.add_error(None, _("Assignment changed. Check the contract and available reports."))
         else:
             return redirect("repairs:assignments")
-    return render(request, "repairs/assignment_form.html", {"form": form},
-                  status=400 if form.errors else 200)
+    field = form.fields["reports"]
+    report_page = pagination.paginate(request, field.queryset, number=navigating or request.POST.get("page"))
+    field.widget.choices = [(str(report.pk), field.label_from_instance(report)) for report in report_page]
+    visible_ids = {value for value, _label in field.widget.choices}
+    selected_on_other_pages = [pk for pk in form["reports"].value() or [] if str(pk) not in visible_ids]
+    if selected_on_other_pages and form.errors:
+        # A report may have been reserved while the inspector was on another page.
+        selected_ids = []
+        for pk in selected_on_other_pages:
+            try:
+                selected_ids.append(UUID(str(pk)))
+            except ValueError:
+                continue
+        available = set(field.queryset.filter(pk__in=selected_ids).values_list("pk", flat=True))
+        selected_on_other_pages = [str(pk) for pk in selected_ids if pk in available]
+    return render(request, "repairs/assignment_form.html", {
+        "form": form, "report_page": report_page, "selected_on_other_pages": selected_on_other_pages,
+    }, status=400 if form.errors else 200)
 
 
 def visible_tasks(user):
     tasks = RepairTask.objects.select_related("contract__contractor").prefetch_related(
         "repairtaskitem_set__report__catalog", "repairtaskitem_set__report__street",
         "repairtaskitem_set__report__zone",
-    ).order_by("-created_at")
+    ).order_by("-created_at", "pk")
     if user.is_contractor:
         tasks = tasks.filter(contract__contractor_id=user.contractor_id)
     elif not (user.is_inspector or user.role == "admin"):
@@ -103,20 +126,31 @@ def visible_tasks(user):
 @login_required
 @require_safe
 def listing(request):
-    tasks = list(visible_tasks(request.user))
+    tasks = visible_tasks(request.user).annotate(listing_stage=RepairTask.stage_expression())
+    counts = list(tasks.order_by().values("listing_stage").annotate(
+        total=Count("pk"), dates=Count("pk", filter=Q(requested_to__isnull=False)),
+    ))
+    by_stage = {row["listing_stage"]: row["total"] for row in counts}
+    open_tasks = tasks.exclude(status__in=RepairTask.CLOSED_STATUSES)
     # A cancelled reservation is only listed under its own tab.
-    groups = {"all": [task for task in tasks if task.stage != "closed"]}
-    for stage in RepairTask.STAGE_LABELS:
-        groups[stage] = [task for task in tasks if task.stage == stage]
+    by_stage["all"] = sum(row["total"] for row in counts if row["listing_stage"] != "closed")
     labels = {"all": _("All"), **RepairTask.STAGE_LABELS}
     if request.user.role == "admin":
-        groups["dates"] = [task for task in tasks if task.requested_to and task.stage != "closed"]
+        by_stage["dates"] = sum(row["dates"] for row in counts if row["listing_stage"] != "closed")
         labels["dates"] = _("Date requests")
     tab = request.GET.get("tab")
-    if tab not in groups:
+    if tab not in labels:
         tab = "all"
-    tabs = [(key, labels[key], len(group)) for key, group in groups.items()]
-    return render(request, "repairs/assignments.html", {"tasks": groups[tab], "tabs": tabs, "tab": tab})
+    if tab == "all":
+        rows = open_tasks
+    elif tab == "dates":
+        rows = open_tasks.filter(requested_to__isnull=False)
+    else:
+        rows = tasks.filter(listing_stage=tab)
+    tabs = [(key, label, by_stage.get(key, 0)) for key, label in labels.items()]
+    return render(request, "repairs/assignments.html", {
+        "tasks": pagination.paginate(request, rows), "tabs": tabs, "tab": tab,
+    })
 
 
 class DatesForm(forms.Form):
@@ -278,11 +312,7 @@ def detail(request, task_id):
     posting = request.method == "POST"
     if posting:
         tasks = tasks.select_for_update(of=("self",))
-    items = RepairTaskItem.objects.select_related("report__catalog", "report__street", "report__zone").prefetch_related(
-        Prefetch("taskinspection_set", queryset=TaskInspection.objects.order_by("submitted_at", "pk"))
-    ).order_by("added_at", "pk")
-    task = get_object_or_404(tasks.prefetch_related(None).prefetch_related(Prefetch("repairtaskitem_set", queryset=items)),
-                             pk=task_id)
+    task = get_object_or_404(tasks.prefetch_related(None), pk=task_id)
     actions = available_actions(request.user, task)
     action = request.POST.get("action") if posting else request.GET.get("action")
     form = None
@@ -304,7 +334,24 @@ def detail(request, task_id):
                 return redirect("repairs:assignment", task.pk)
         elif posting:
             status = 400
+    items = task.repairtaskitem_set.select_related("report__catalog", "report__street", "report__zone").order_by("added_at", "pk")
+    number = request.GET.get("page")
+    if number is None and request.GET.get("report"):
+        try:
+            report_id = UUID(request.GET["report"])
+        except ValueError:
+            report_id = None
+        target = items.filter(report_id=report_id).values("added_at", "pk").first() if report_id else None
+        if target:
+            before = items.filter(Q(added_at__lt=target["added_at"])
+                                  | Q(added_at=target["added_at"], pk__lt=target["pk"])).count()
+            number = before // pagination.PAGE_SIZE + 1
+    page = pagination.paginate(request, items.prefetch_related(
+        Prefetch("taskinspection_set", queryset=TaskInspection.objects.order_by("submitted_at", "pk")),
+    ), number=number)
+    first = next(iter(page), None) if page.number == 1 else items.first()
     return render(request, "repairs/assignment_detail.html", {
-        "task": task, "actions": [(key, ACTION_LABELS[key]) for key in actions], "form": form,
+        "task": task, "items": page, "task_name": task.name_with_items(first, page.paginator.count),
+        "actions": [(key, ACTION_LABELS[key]) for key in actions], "form": form,
         "action": action, "action_label": ACTION_LABELS.get(action),
     }, status=status)

@@ -6,6 +6,15 @@ Plural entries map to a (one, many) tuple.
 """
 
 BG = {
+    # Pagination
+    "Pagination": "Странициране",
+    "Previous": "Предишна",
+    "Next": "Следваща",
+    "Previous page": "Предишна страница",
+    "Next page": "Следваща страница",
+    "Page %(number)s of %(total)s": "Страница %(number)s от %(total)s",
+    "Reports selected on other pages: %(count)s": "Избрани сигнали на други страници: %(count)s",
+
     # Accounts & roles
     "Email": "Имейл",
     "Full name": "Име и фамилия",
