@@ -4,7 +4,7 @@ from django.db.models.deletion import ProtectedError
 from django.test import SimpleTestCase, TestCase
 from django.utils import translation
 
-from .models import Zone, Street
+from .models import DamageCatalog, RoadReport, Street, Zone
 from .templatetags.app_text import app_text
 
 
@@ -45,3 +45,25 @@ class AppTextTests(SimpleTestCase):
             self.assertEqual(app_text("Дупка пред входа"), "Дупка пред входа")
         with translation.override("bg"):
             self.assertEqual(app_text("Approved after review"), "Одобрен след преглед")
+
+
+class AnnotatedPhotoConstraintTests(TestCase):
+    def test_annotated_image_url_requires_https_when_set(self):
+        catalog = DamageCatalog.objects.create(damage_code="TEST_PHOTO", name_bg="Тест", category="road_surface")
+        point = Point(25.95, 43.84, srid=4326)
+        base = {
+            "catalog": catalog,
+            "geom": point,
+            "original_image_url": "https://storage.example/patch-originals/originals/" + ("a" * 32),
+        }
+        r_none = RoadReport.objects.create(**base, annotated_image_url=None)
+        r_empty = RoadReport.objects.create(**base, annotated_image_url="")
+        r_https = RoadReport.objects.create(**base, annotated_image_url="https://storage.example/safe.jpg")
+        self.assertIsNone(r_none.annotated_image_url)
+        self.assertEqual(r_empty.annotated_image_url, "")
+        self.assertTrue(r_https.annotated_image_url.startswith("https://"))
+
+        for bad_url in ("http://storage.example/insecure.jpg", "javascript:alert(1)"):
+            with self.subTest(bad_url=bad_url):
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    RoadReport.objects.create(**base, annotated_image_url=bad_url)

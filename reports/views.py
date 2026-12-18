@@ -376,7 +376,19 @@ def private_photo_response(request, url):
     except BotoCoreError:
         logger.exception("Could not reach photo storage")
         return error_page(request, None, _("Photo unavailable"), _("Please try again."), status=503)
-    return FileResponse(obj["Body"], content_type=obj["ContentType"])
+    raw_type = (obj.get("ContentType") or "").split(";", 1)[0].strip().lower()
+    if raw_type in photos.ALLOWED_SERVED_MIME_TYPES:
+        content_type = raw_type
+        disposition = "inline"
+    else:
+        logger.warning("Unexpected photo Content-Type %r for %s; serving as attachment", raw_type, url)
+        content_type = "application/octet-stream"
+        disposition = 'attachment; filename="photo.bin"'
+    response = FileResponse(obj["Body"], content_type=content_type)
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Content-Disposition"] = disposition
+    response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    return response
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
@@ -549,7 +561,7 @@ def moderation_result(request, report_id):
 
 def before_after(request, report_id):
     report = get_object_or_404(RoadReport.objects.prefetch_related("detections__catalog"), pk=report_id)
-    if report.status != ReportStatus.REPAIRED:
+    if report.status != ReportStatus.REPAIRED or report.is_spam:
         return redirect("reports:detail", report_id=report.id)
     repairs = list(report.approved_repairs())
     photos = [p for task in repairs for p in task.photos.all()]
@@ -557,7 +569,7 @@ def before_after(request, report_id):
     after_photo = next((p for p in photos if p.kind == PhotoKind.AFTER), None) or (photos[0] if photos else None)
     repaired_on = report.history.filter(new_status=ReportStatus.REPAIRED).first()
     # The annotated image has faces and plates blurred, so it is the one safe to show publicly.
-    before_image = report.annotated_image or report.original_image
+    before_image = report.annotated_image or None
     return render(
         request,
         "reports/before_after.html",

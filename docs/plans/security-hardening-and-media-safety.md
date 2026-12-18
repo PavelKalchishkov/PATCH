@@ -16,6 +16,8 @@
 
 ## Етап 1. Безопасна обработка и сервиране на снимки
 
+**Етапът е реализиран и проверен.**
+
 - **Сървърно прекодиране и чистене на EXIF ([registry/photos.py](../../registry/photos.py), [reports/photo_quality.py](../../reports/photo_quality.py)):**
   - При качване на снимка (оригинал, доказателство за ремонт, контролна снимка) прекодирайте изображението с Pillow (`ImageOps.exif_transpose`, конвертиране към `RGB` и запис като каноничен JPEG или WebP), за да се премахнат напълно EXIF/GPS/камера метаданните и да се елиминира клиентският `Content-Type`.
   - Подавайте към `put_object` изрично сървърно определения `ContentType` (`image/jpeg` или `image/webp`), вместо `upload.content_type`.

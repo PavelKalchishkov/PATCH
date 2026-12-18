@@ -1,17 +1,20 @@
 import time
 from io import BytesIO, StringIO
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import connection
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from PIL import Image
 
 from accounts.models import User
+from registry import photos, workflow
 from registry.models import Zone, DamageCatalog, DamageDetection, RoadReport, Street
-from reports.models import SubmissionLog
+from reports.models import ReportStatus, RoadReport as PrototypeReport, SubmissionLog
+from reports.photo_quality import validate_photo
 
 
 class RegistrySubmissionTests(TestCase):
@@ -225,3 +228,129 @@ class RegistrySubmissionTests(TestCase):
             self.assertEqual(self.submit().status_code, 503)
         self.assertFalse(RoadReport.objects.exists())
         delete.assert_called_once_with(self.save.return_value)
+
+
+class PhotoSecurityTests(SimpleTestCase):
+    def _make_jpeg_with_exif(self):
+        img = Image.effect_noise((320, 320), 60).convert("RGB")
+        exif = img.getexif()
+        exif[0x010F] = "SecretCam"
+        buf = BytesIO()
+        img.save(buf, format="JPEG", exif=exif)
+        return buf.getvalue()
+
+    def test_sanitize_image_strips_exif_and_ignores_spoofed_content_type(self):
+        raw_with_exif = self._make_jpeg_with_exif()
+        upload = SimpleUploadedFile("evil.jpg", raw_with_exif, content_type="text/html")
+
+        fake_client = MagicMock()
+        with override_settings(PATCH_S3_ENDPOINT="https://storage.example", PATCH_S3_BUCKET="patch-originals"):
+            with patch("registry.photos.client", return_value=fake_client):
+                photos.save(upload)
+
+        fake_client.put_object.assert_called_once()
+        kwargs = fake_client.put_object.call_args.kwargs
+        self.assertEqual(kwargs["ContentType"], "image/jpeg")
+        with Image.open(BytesIO(kwargs["Body"])) as stored:
+            self.assertEqual(stored.format, "JPEG")
+            self.assertEqual(len(stored.getexif()), 0)
+
+    def test_sanitize_image_rejects_unsupported_format_oversize_and_dimensions(self):
+        bmp_buf = BytesIO()
+        Image.new("RGB", (320, 320), (120, 120, 120)).save(bmp_buf, format="BMP")
+        with self.assertRaises(ValueError):
+            photos.sanitize_image(SimpleUploadedFile("bad.bmp", bmp_buf.getvalue(), content_type="image/bmp"))
+
+        huge_file = BytesIO(b"\x00" * (photos.MAX_PHOTO_BYTES + 1))
+        huge_file.size = photos.MAX_PHOTO_BYTES + 1
+        with self.assertRaises(ValueError):
+            photos.sanitize_image(huge_file)
+
+        wide_buf = BytesIO()
+        Image.new("RGB", (photos.MAX_IMAGE_SIDE_PX + 1, 10)).save(wide_buf, format="PNG")
+        with self.assertRaises(ValueError):
+            photos.sanitize_image(SimpleUploadedFile("wide.png", wide_buf.getvalue(), content_type="image/png"))
+
+    def test_validate_photo_rejects_bad_size_format_resolution_bomb_and_restores_cursor(self):
+        oversize = BytesIO(b"x")
+        oversize.size = photos.MAX_PHOTO_BYTES + 1
+        with self.assertRaises(ValidationError) as ctx:
+            validate_photo(oversize)
+        self.assertEqual(ctx.exception.code, "file_too_large")
+
+        bmp_buf = BytesIO()
+        Image.new("RGB", (320, 320)).save(bmp_buf, format="BMP")
+        with self.assertRaises(ValidationError) as ctx:
+            validate_photo(SimpleUploadedFile("a.bmp", bmp_buf.getvalue(), content_type="image/bmp"))
+        self.assertEqual(ctx.exception.code, "unsupported_format")
+
+        wide_buf = BytesIO()
+        Image.new("RGB", (photos.MAX_IMAGE_SIDE_PX + 1, 10)).save(wide_buf, format="PNG")
+        with self.assertRaises(ValidationError) as ctx:
+            validate_photo(SimpleUploadedFile("w.png", wide_buf.getvalue(), content_type="image/png"))
+        self.assertEqual(ctx.exception.code, "image_too_large")
+
+        valid_buf = BytesIO()
+        Image.effect_noise((320, 320), 60).save(valid_buf, format="JPEG")
+        valid_buf.seek(12)
+        with patch("reports.photo_quality.Image.open", side_effect=Image.DecompressionBombError("bomb")):
+            with self.assertRaises(ValidationError) as ctx:
+                validate_photo(valid_buf)
+            self.assertEqual(ctx.exception.code, "invalid_image")
+        self.assertEqual(valid_buf.tell(), 12)
+
+
+class PhotoResponseAndBeforeAfterTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_geography", stdout=StringIO())
+        cls.citizen = User.objects.create_user(email="photo_c@example.test", full_name="Citizen", role="citizen")
+        cls.official = User.objects.create_user(email="photo_m@example.test", full_name="Official", role="municipal_official")
+        cls.damage = DamageCatalog.objects.get(damage_code="POTHOLE")
+        cls.zone = Zone.objects.get(code="DEMO_RUSE")
+        cls.report = workflow.submit(
+            cls.citizen.pk,
+            cls.damage.pk,
+            "POINT(25.95 43.84)",
+            "https://storage.example/patch-originals/originals/" + ("a" * 32),
+            "Test photo security",
+            zone_id=cls.zone.pk,
+        )
+        workflow.moderate(cls.official.pk, cls.report.pk, "verified", "Approved")
+
+    def test_public_and_private_photo_headers_and_mime_neutralization(self):
+        url = reverse("damages:public_photo", args=[self.report.pk])
+        with patch("registry.photos.open_original", return_value={"Body": BytesIO(b"img"), "ContentType": "image/jpeg"}):
+            ok = self.client.get(url)
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok["Content-Type"], "image/jpeg")
+        self.assertEqual(ok["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(ok["Content-Disposition"], "inline")
+        self.assertEqual(ok["Content-Security-Policy"], "default-src 'none'; sandbox")
+
+        with patch("registry.photos.open_original", return_value={"Body": BytesIO(b"<script>"), "ContentType": "text/html"}):
+            with self.assertLogs("reports.views", level="WARNING"):
+                bad = self.client.get(url)
+        self.assertEqual(bad.status_code, 200)
+        self.assertEqual(bad["Content-Type"], "application/octet-stream")
+        self.assertEqual(bad["Content-Disposition"], 'attachment; filename="photo.bin"')
+        self.assertEqual(bad["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(bad["Content-Security-Policy"], "default-src 'none'; sandbox")
+
+    def test_before_after_never_falls_back_to_original_and_blocks_spam(self):
+        proto = PrototypeReport.objects.create(
+            user=self.citizen,
+            status=ReportStatus.REPAIRED,
+            latitude=43.84,
+            longitude=25.95,
+            original_image="reports/original/secret.jpg",
+        )
+        res = self.client.get(reverse("reports:before_after", args=[proto.pk]))
+        self.assertEqual(res.status_code, 200)
+        self.assertIsNone(res.context["before_image"])
+        self.assertNotContains(res, "secret.jpg")
+
+        proto.is_spam = True
+        proto.save(update_fields=["is_spam"])
+        spam_res = self.client.get(reverse("reports:before_after", args=[proto.pk]))
+        self.assertEqual(spam_res.status_code, 302)

@@ -120,7 +120,8 @@ def public_report(request, report_id):
 @require_safe
 @never_cache
 def public_photo(request, report_id):
-    return private_photo_response(request, _published_report(report_id).original_image_url)
+    report = _published_report(report_id)
+    return private_photo_response(request, report.annotated_image_url or report.original_image_url)
 
 
 def public_register(request):

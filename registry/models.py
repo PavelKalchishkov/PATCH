@@ -236,6 +236,10 @@ class RoadReport(UUIDRecord):
         ]
         constraints = [
             models.CheckConstraint(condition=Q(original_image_url__regex=r"^https://[^/\s]+"), name="report_photo_https"),
+            models.CheckConstraint(
+                condition=Q(annotated_image_url__isnull=True) | Q(annotated_image_url="") | Q(annotated_image_url__regex=r"^https://[^/\s]+"),
+                name="report_annotated_photo_https",
+            ),
             models.CheckConstraint(condition=(Q(status="merged_duplicate") & Q(parent_report__isnull=False)) |
                                    (~Q(status="merged_duplicate") & Q(parent_report__isnull=True)), name="report_merge_link"),
             models.CheckConstraint(condition=~Q(id=F("parent_report")), name="report_not_own_parent"),
