@@ -1,8 +1,57 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n static %}
 {% block title %}{% trans "Public reports" %}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="{% static 'css/street_photo_preview.css' %}">
+<style>
+  .street-report-page { --street-open: #963b1b; --street-repaired: #17613f; }
+  .street-report-page .street-map { height: clamp(280px, 44vh, 420px); }
+  .street-legend {
+    display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 10px 0 16px;
+    color: var(--ink); font-size: 13px; font-weight: 600;
+  }
+  .street-key, .street-pin { --pin-color: var(--street-open); }
+  .street-key.repaired, .street-pin.repaired { --pin-color: var(--street-repaired); }
+  .street-key { display: inline-flex; align-items: center; gap: 7px; }
+  .street-key::before {
+    content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--pin-color);
+  }
+  .street-report-page .street-pin {
+    display: inline-flex; flex: none; align-items: center; justify-content: center;
+    min-width: 30px; height: 30px; padding: 0 5px; border: 2px solid #fff; border-radius: 999px;
+    background: var(--pin-color); color: #fff; font-size: 13px; font-weight: 750;
+    font-variant-numeric: tabular-nums; line-height: 1;
+  }
+  .street-marker .street-pin {
+    width: 100%; height: 100%; border-width: 3px; font-size: 15px;
+    box-shadow: 0 0 0 1px #172432, 0 2px 6px rgba(14, 23, 34, 0.4);
+  }
+  .street-card { display: grid; gap: 4px; width: 168px; white-space: normal; }
+  .street-card img { object-fit: cover; border-radius: 8px; background: var(--paper-2); }
+  .street-reports.table th, .street-reports.table td { padding: 10px 12px; }
+  .street-reports.table th {
+    color: var(--ink-soft); background: var(--paper-2);
+    font-size: 13px; font-weight: 700; text-transform: none; letter-spacing: 0;
+  }
+  .street-reports th:first-child { width: 52%; }
+  .street-reports tbody tr:nth-child(even) { background: var(--paper); }
+  .street-reports tbody tr:hover { background: var(--accent-soft); }
+  .street-report-cell { display: flex; align-items: center; gap: 10px; }
+  .street-report-cell .street-photo-link { flex: none; }
+  .street-report-name { min-width: 0; overflow-wrap: anywhere; font-weight: 650; }
+  .street-report-name:hover { text-decoration: underline; }
+  .street-report-cell img {
+    display: block; flex: none; object-fit: cover; border-radius: 8px; background: var(--paper-2);
+  }
+  .street-reports time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  @media (max-width: 640px) {
+    .street-reports.table tbody tr { gap: 8px 12px; padding: 12px 10px; }
+    .street-reports.table td { padding: 0; }
+    .street-reports td[data-label]::before { font-weight: 650; }
+    .street-report-cell img { width: 64px; height: 48px; }
+  }
+</style>
 {% endblock %}
 {% block content %}
 <nav class="crumbs" aria-label="{% trans 'You are here' %}">
@@ -11,7 +60,7 @@
   <a href="{% url 'damages:stat_zone' zone.pk %}">{{ zone.name_bg }}</a>
   <span aria-current="page">{% if street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</span>
 </nav>
-<section class="card">
+<section class="card street-report-page">
   <h1>{% if street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</h1>
   {% if snapshot.line or snapshot.pins %}
     <div id="street-map" class="map street-map"></div>
@@ -19,18 +68,42 @@
     <p class="street-legend"><span class="street-key">{% trans "Not repaired" %}</span><span class="street-key repaired">{% trans "Repaired" %}</span></p>
     {% endif %}
   {% endif %}
+  {% trans "Status" as status_label %}{% trans "Priority" as priority_label %}{% trans "Submitted" as submitted_label %}
   <table class="table street-reports">
-    <thead><tr><th>{% trans "Damages" %}</th><th>{% trans "Status" %}</th><th>{% trans "Priority" %}</th><th>{% trans "Submitted" %}</th></tr></thead>
-    <tbody>{% for id, name, status, priority, created in reports %}
-      <tr><td><a class="report-cell" href="{% url 'damages:public_report' id %}">
-        <span class="street-pin{% if status.0 == 'repaired' %} repaired{% endif %}">{{ forloop.counter }}</span>
-        <img src="{% url 'damages:public_photo' id %}" alt="{% trans 'Photo of the damage' %}" loading="lazy">
-        <span>{{ name }}</span></a></td>
-        <td>{{ status }}</td><td>{{ priority }}</td><td>{{ created|date:"d.m.Y" }}</td></tr>
-    {% empty %}<tr><td colspan="4">{% trans "The register is empty." %}</td></tr>{% endfor %}</tbody>
+    <thead>
+      <tr>
+        <th scope="col">{% trans "Damages" %}</th>
+        <th scope="col">{{ status_label }}</th>
+        <th scope="col">{{ priority_label }}</th>
+        <th scope="col">{{ submitted_label }}</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% for id, name, status, priority, created, status_class in reports %}
+      <tr>
+        <td>
+          <div class="street-report-cell">
+            <span class="street-pin {{ status_class }}">{{ forloop.counter }}</span>
+            {% url 'damages:public_photo' id as photo_url %}
+            <a class="street-photo-link" href="{{ photo_url }}" aria-haspopup="dialog">
+              <img src="{{ photo_url }}" alt="{% trans 'Photo of the damage' %}"
+                   width="76" height="56" loading="lazy">
+            </a>
+            <a class="street-report-name" href="{% url 'damages:public_report' id %}">{{ name }}</a>
+          </div>
+        </td>
+        <td data-label="{{ status_label }}"><span class="badge {{ status_class }}">{{ status }}</span></td>
+        <td data-label="{{ priority_label }}">{{ priority }}</td>
+        <td data-label="{{ submitted_label }}"><time datetime="{{ created|date:'Y-m-d' }}">{{ created|date:"d.m.Y" }}</time></td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="4">{% trans "The register is empty." %}</td></tr>
+    {% endfor %}
+    </tbody>
   </table>
 </section>
 {{ snapshot|json_script:"street-snapshot" }}
+{% include 'damages/_street_photo_preview.html' %}
 {% endblock %}
 {% block extra_js %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -48,20 +121,30 @@
     bounds.extend(road.getBounds());
   }
   data.pins.forEach(pin => {
-    const icon = L.divIcon({className: '', iconSize: [28, 28], iconAnchor: [14, 14],
-      html: `<span class="street-pin${pin.repaired ? ' repaired' : ''}">${Number(pin.number)}</span>`});
+    const number = Number(pin.number);
+    const height = 36;
+    const width = Math.max(height, 18 + String(number).length * 9);
+    const icon = L.divIcon({
+      className: 'street-marker',
+      iconSize: [width, height],
+      iconAnchor: [width / 2, height / 2],
+      html: `<span class="street-pin ${pin.repaired ? 'repaired' : 'unrepaired'}">${number}</span>`,
+    });
     const card = document.createElement('div');
     card.className = 'street-card';
     const image = document.createElement('img');
     image.src = pin.photo;
     image.alt = '';
+    image.width = 168;
+    image.height = 112;
+    image.loading = 'lazy';
     const title = document.createElement('strong');
     title.textContent = `${pin.number}. ${pin.name}`;
     const status = document.createElement('span');
     status.textContent = pin.status;
     card.append(image, title, status);
-    L.marker([pin.lat, pin.lng], {icon, title: `${pin.number}. ${pin.name}`})
-      .bindTooltip(card, {direction: 'top', offset: [0, -14]})
+    L.marker([pin.lat, pin.lng], {icon, title: `${number}. ${pin.name}`, riseOnHover: true})
+      .bindTooltip(card, {direction: 'top', offset: [0, -height / 2]})
       .on('click', () => { location.href = pin.url; })
       .addTo(map);
     bounds.extend([pin.lat, pin.lng]);

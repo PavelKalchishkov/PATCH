@@ -2043,8 +2043,8 @@ msgid "Without estimate"
 msgstr "Без оценка"
 
 #: templates/damages/heatmap.html:16
-msgid "Street statistics"
-msgstr "Справка за улицата"
+msgid "Street segment statistics"
+msgstr "Справка за отсечка"
 
 #: templates/damages/heatmap.html:17
 msgid "Streets outside registered zones"
@@ -2166,6 +2166,10 @@ msgstr "Вижте целия сигнал"
 #: templates/reports/registry_detail.html:14
 msgid "Photo of the damage"
 msgstr "Снимка на повредата"
+
+#: templates/damages/_street_photo_preview.html:5
+msgid "Close"
+msgstr "Затвори"
 
 #: templates/damages/map.html:94 templates/damages/report.html:45
 #: templates/repairs/available.html:19 templates/repairs/reserve.html:3

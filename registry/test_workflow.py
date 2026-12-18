@@ -262,6 +262,7 @@ class RepairWorkflowTests(TestCase):
         photo = reverse("damages:public_photo", args=[other.pk])
         self.assertContains(east_page, photo)
         self.assertContains(street, photo)
+        self.assertContains(street, 'class="street-pin unrepaired"')
         self.assertEqual([(pin["number"], pin["photo"]) for pin in street.context["snapshot"]["pins"]], [(1, photo)])
         self.assertNotContains(street, str(private.pk)[:8])
         self.assertNotContains(street, other.original_image_url)
@@ -272,6 +273,11 @@ class RepairWorkflowTests(TestCase):
         attempt = flow.submit_proof(self.worker.pk, item.pk, "https://private.example/after")
         flow.inspect(self.official.pk, attempt.pk, positive=True, photo="https://private.example/control")
         self.assertEqual(self.client.get(west_url).context["streets"][0][2:6], (5, 0, 0, 0))
+        repaired_street = self.client.get(reverse("damages:stat_street", args=[west.pk, west_street.pk]))
+        repaired_url = reverse("damages:public_report", args=[item.report_id])
+        pin = next(pin for pin in repaired_street.context["snapshot"]["pins"] if pin["url"] == repaired_url)
+        self.assertTrue(pin["repaired"])
+        self.assertContains(repaired_street, f'<span class="street-pin repaired">{pin["number"]}</span>', html=True)
 
     def test_group_inspection_and_notifications_through_site(self):
         reports = [self.new_report(25.95 + i * .001) for i in range(5)]
