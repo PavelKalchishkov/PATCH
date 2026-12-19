@@ -53,6 +53,8 @@
 
 ## Етап 3. КСС изчисления и точност на данните
 
+**Етапът е реализиран и проверен.**
+
 - **Защита от препълване и невалидни числа ([registry/universal_cost.py](../../registry/universal_cost.py), [registry/patch_cost.py](../../registry/patch_cost.py), [registry/models.py](../../registry/models.py)):**
   - В `calculate_quick()` и `calculate_boq()` проверявайте `0 <= rate < MAX_TOTAL` *след* `quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)` и отхвърляйте `NaN`/`Infinity`.
   - В `patch_cost.confirm()` и `universal_cost.confirm()` забранете потвърждаване на празен списък `lines` и проверявайте общата сума `< MAX_TOTAL`.

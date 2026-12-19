@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 def _unconfirmed_estimate(report):
     """An analysis proposed a cost for this damage and nobody has chosen one yet."""
     findings = report.damagedetection_set
-    return (findings.filter(catalog_id=report.catalog_id, is_selected=False, boqitem__isnull=False).exists()
+    return (findings.filter(is_selected=False, boqitem__isnull=False).exists()
             and not findings.filter(is_selected=True).exists())
 
 
@@ -281,15 +281,23 @@ def registry_detail(request, report_id, *, verify_only=False):
         distances = workflow.nearby(report.pk)
         matches = registry_reports().in_bulk([pk for pk, _ in distances])
         candidates = [(matches[pk], distance) for pk, distance in distances if pk in matches]
-    findings = RegistryDetection.objects.filter(
+    findings = list(RegistryDetection.objects.filter(
         Q(report=report) | Q(report__source_report=report)
-    ).select_related("catalog", "report").prefetch_related("boqitem_set").order_by("created_at", "pk")
+    ).select_related("catalog", "report").prefetch_related("boqitem_set").order_by("created_at", "pk"))
     confirmed_total = sum(item.estimated_repair_cost for item in findings if item.is_selected)
+    can_estimate = can_review and not report.source_report_id and (report.awaiting_review or report.status == "verified")
+    can_confirm_secondary = can_review and not report.source_report_id and report.status not in {"rejected", "merged_duplicate"}
+    has_selected_finding = any(item.is_selected and item.report_id == report.pk for item in findings)
+    for item in findings:
+        is_secondary = item.catalog_id != report.catalog_id or has_selected_finding
+        item.can_confirm = not (item.is_selected and item.is_confirmed_by_human) and (
+            can_confirm_secondary if is_secondary else can_estimate
+        )
     return render(request, "reports/registry_detail.html",
                   {"report": report, "form": form, "history": history, "candidates": candidates,
                    "findings": findings, "confirmed_total": confirmed_total, "manual_threshold": estimates.MANUAL_THRESHOLD,
                    "show_demo_analysis": settings.DEBUG,
-                   "can_estimate": can_review and not report.source_report_id and (report.awaiting_review or report.status == "verified")},
+                   "can_estimate": can_estimate},
                   status=400 if request.method == "POST" else 200)
 
 

@@ -2,12 +2,12 @@
 # Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
 # This file is distributed under the same license as the PACKAGE package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
-# 
+#
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-19 15:37+0200\n"
+"POT-Creation-Date: 2026-12-19 15:57+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -191,22 +191,22 @@ msgstr "Паролата е сменена."
 msgid "Contractor profile updated."
 msgstr "Профилът на изпълнителя е обновен."
 
-#: accounts/views.py:139 registry/models.py:175 registry/models.py:355
+#: accounts/views.py:139 registry/models.py:175 registry/models.py:359
 #: repairs/models.py:14 repairs/notifications.py:42 repairs/views.py:32
 #: templates/repairs/detail.html:42
 msgid "Reserved"
 msgstr "Резервирано"
 
-#: accounts/views.py:140 registry/models.py:355 repairs/models.py:17
+#: accounts/views.py:140 registry/models.py:359 repairs/models.py:17
 #: repairs/views.py:32 templates/repairs/detail.html:43
 msgid "In progress"
 msgstr "В процес"
 
-#: accounts/views.py:141 registry/models.py:355
+#: accounts/views.py:141 registry/models.py:359
 msgid "Waiting for check"
 msgstr "Чака проверка"
 
-#: accounts/views.py:142 registry/models.py:356 repairs/views.py:32
+#: accounts/views.py:142 registry/models.py:360 repairs/views.py:32
 #: templates/repairs/detail.html:44 templates/reports/moderate.html:72
 msgid "Finished"
 msgstr "Завършено"
@@ -572,12 +572,12 @@ msgstr "Повредата и КСС са потвърдени след прег
 msgid "This finding does not belong to this submission."
 msgstr "Резултатът не принадлежи към това подаване."
 
-#: registry/estimates.py:69 reports/views.py:308 reports/views.py:513
-#: templates/reports/detail.html:172
+#: registry/estimates.py:71 registry/estimates.py:73 reports/views.py:316
+#: reports/views.py:521 templates/reports/detail.html:172
 msgid "This report has already been reviewed."
 msgstr "Този сигнал вече е прегледан."
 
-#: registry/estimates.py:71
+#: registry/estimates.py:75
 msgid "An estimate is required for confirmation."
 msgstr "За потвърждение е нужна КСС."
 
@@ -620,7 +620,7 @@ msgstr "Дубликат"
 msgid "Repaired by contractor"
 msgstr "Ремонтиран от изпълнителя"
 
-#: registry/models.py:176 registry/models.py:346
+#: registry/models.py:176 registry/models.py:350
 msgid "Awaiting inspection"
 msgstr "Очаква инспекция"
 
@@ -637,80 +637,91 @@ msgstr "Отхвърлен"
 msgid "Not repaired"
 msgstr "Неремонтиран"
 
-#: registry/models.py:344 repairs/models.py:15
+#: registry/models.py:348 repairs/models.py:15
 msgid "Assigned"
 msgstr "Възложена"
 
-#: registry/models.py:344 repairs/models.py:16
+#: registry/models.py:348 repairs/models.py:16
 msgid "Accepted"
 msgstr "Приета"
 
-#: registry/models.py:344
+#: registry/models.py:348
 msgid "Postponement requested"
 msgstr "Поискано отлагане"
 
-#: registry/models.py:345
+#: registry/models.py:349
 msgid "Task declined"
 msgstr "Отказана задача"
 
-#: registry/models.py:345 repairs/notifications.py:13
+#: registry/models.py:349 repairs/notifications.py:13
 msgid "Task cancelled"
 msgstr "Прекратена задача"
 
-#: registry/models.py:345 repairs/models.py:19
+#: registry/models.py:349 repairs/models.py:19
 #: templates/repairs/approval_result.html:25
 msgid "Approved"
 msgstr "Одобрена"
 
-#: registry/models.py:346 repairs/notifications.py:40
+#: registry/models.py:350 repairs/notifications.py:40
 #: templates/repairs/assignment_detail.html:36
 msgid "Visit accepted"
 msgstr "Приет оглед"
 
-#: registry/models.py:347
+#: registry/models.py:351
 msgid "Inspection failed"
 msgstr "Отхвърлена при оглед"
 
-#: registry/models.py:347 repairs/inspections.py:34
+#: registry/models.py:351 repairs/inspections.py:34
 #: templates/repairs/assignment_detail.html:34
 msgid "Rework required"
 msgstr "За доработка"
 
-#: registry/models.py:356
+#: registry/models.py:360
 msgid "Cancelled"
 msgstr "Отказани"
 
-#: registry/patch_cost.py:30 registry/patch_cost.py:52
-#: registry/universal_cost.py:55 registry/universal_cost.py:100
-#: registry/universal_cost.py:119 registry/universal_cost.py:124
+#: registry/patch_cost.py:32
+msgid "Enter valid numeric measurements."
+msgstr "Въведете валидни числови измервания."
+
+#: registry/patch_cost.py:39 registry/patch_cost.py:43
+#: registry/patch_cost.py:66 registry/patch_cost.py:75
+#: registry/universal_cost.py:70 registry/universal_cost.py:117
+#: registry/universal_cost.py:136 registry/universal_cost.py:141
+#: registry/universal_cost.py:154 registry/universal_cost.py:157
 msgid "Total exceeds the supported estimate amount."
 msgstr "Сумата надвишава допустимата стойност на сметката."
 
-#: registry/patch_cost.py:33 registry/universal_cost.py:87
+#: registry/patch_cost.py:47 registry/universal_cost.py:102
 #: templates/damages/catalog.html:112
 #: templates/reports/measured_estimate.html:28
 msgid "Import a price book before calculating."
 msgstr "Заредете ценоразпис преди изчислението."
 
-#: registry/patch_cost.py:40
+#: registry/patch_cost.py:54
 #, python-format
 msgid "Missing compatible net rate for %(item)s."
 msgstr "Липсва съвместима цена без ДДС за „%(item)s“."
 
-#: registry/patch_cost.py:44
+#: registry/patch_cost.py:58
 msgid "Asphalt quantity must fit the estimate precision (0.001–99999.999 t)."
 msgstr "Изчисленото количество асфалт трябва да бъде между 0,001 и 99 999,999 т."
 
-#: registry/patch_cost.py:48
+#: registry/patch_cost.py:62
 msgid "Asphalt placement labor (excluding rolling)"
 msgstr "Труд за полагане на асфалт без валиране"
 
-#: registry/patch_cost.py:57 registry/templatetags/app_text.py:21
+#: registry/patch_cost.py:72 registry/universal_cost.py:139
+#: registry/universal_cost.py:150
+msgid "Add at least one estimate line."
+msgstr "Добавете поне един ред към сметката."
+
+#: registry/patch_cost.py:76 registry/templatetags/app_text.py:21
 msgid "Measured asphalt repair estimate confirmed."
 msgstr "Потвърдена КСС за асфалтова кръпка по измервания."
 
-#: registry/patch_cost.py:62 registry/universal_cost.py:138
-#: reports/measured_estimate.py:46 reports/universal_estimate.py:123
+#: registry/patch_cost.py:81 registry/universal_cost.py:164
+#: reports/measured_estimate.py:55 reports/universal_estimate.py:123
 msgid "This report already has an analysis or is closed."
 msgstr "Сигналът не е подходящ за нова КСС за асфалтова кръпка."
 
@@ -742,11 +753,11 @@ msgstr "Общинска инспекция"
 msgid "Report update"
 msgstr "Промяна по сигнал"
 
-#: registry/templatetags/app_text.py:20 reports/views.py:317
+#: registry/templatetags/app_text.py:20 reports/views.py:325
 msgid "Approved after review"
 msgstr "Одобрен след преглед"
 
-#: registry/templatetags/app_text.py:21 registry/universal_cost.py:132
+#: registry/templatetags/app_text.py:21 registry/universal_cost.py:158
 msgid "Repair estimate confirmed."
 msgstr "Потвърдена КСС за ремонт."
 
@@ -822,45 +833,42 @@ msgstr "Плътен асфалтобетон (материал)"
 msgid "Vibratory roller compaction (labour)"
 msgstr "Уплътняване с вибрационен валяк (труд)"
 
-#: registry/universal_cost.py:36
-msgid "Enter a whole number of items between 1 and 99999."
-msgstr "Въведете цяло число бройки между 1 и 99999."
-
-#: registry/universal_cost.py:41
+#: registry/universal_cost.py:39 registry/universal_cost.py:47
 msgid "Quantity must be greater than 0 and fit the estimate precision."
 msgstr "Количеството трябва да е по-голямо от 0 и да отговаря на точността на сметката."
 
-#: registry/universal_cost.py:50 registry/universal_cost.py:115
+#: registry/universal_cost.py:42
+msgid "Enter a whole number of items between 1 and 99999."
+msgstr "Въведете цяло число бройки между 1 и 99999."
+
+#: registry/universal_cost.py:53 registry/universal_cost.py:56
 msgid "Enter a valid unit rate of 0 or more."
 msgstr "Въведете валидна единична цена от 0 или повече."
 
-#: registry/universal_cost.py:83
+#: registry/universal_cost.py:98
 msgid "Select a valid price level."
 msgstr "Изберете валидно ценово ниво."
 
-#: registry/universal_cost.py:93
+#: registry/universal_cost.py:108
 msgid "Selected price list item was not found in the active price book."
 msgstr "Избраната позиция от ценоразписа не беше намерена в активния ценоразпис."
 
-#: registry/universal_cost.py:96 registry/universal_cost.py:113
+#: registry/universal_cost.py:110 registry/universal_cost.py:113
+#: registry/universal_cost.py:129 registry/universal_cost.py:132
 msgid "Quantity must be between 0.001 and 99999.999."
 msgstr "Количеството трябва да е между 0,001 и 99 999,999."
 
-#: registry/universal_cost.py:104
+#: registry/universal_cost.py:121
 msgid "Select a valid line type."
 msgstr "Изберете валиден вид ред."
 
-#: registry/universal_cost.py:108
+#: registry/universal_cost.py:125
 msgid "Enter a description of up to 150 characters."
 msgstr "Въведете описание до 150 знака."
 
-#: registry/universal_cost.py:110
+#: registry/universal_cost.py:127
 msgid "Enter a unit of up to 20 characters."
 msgstr "Въведете мерна единица до 20 знака."
-
-#: registry/universal_cost.py:122
-msgid "Add at least one estimate line."
-msgstr "Добавете поне един ред към сметката."
 
 #: repairs/assignments.py:38
 msgid "Contract"
@@ -1068,14 +1076,14 @@ msgid "Control photo"
 msgstr "Контролна снимка"
 
 #: repairs/inspections.py:74 repairs/proofs.py:61 repairs/proofs.py:92
-#: repairs/proofs.py:95 reports/views.py:378 reports/views.py:381
+#: repairs/proofs.py:95 reports/views.py:386 reports/views.py:389
 msgid "Photo unavailable"
 msgstr "Снимката е недостъпна"
 
 #: repairs/inspections.py:74 repairs/inspections.py:103
 #: repairs/inspections.py:106 repairs/proofs.py:61 repairs/proofs.py:92
-#: repairs/proofs.py:95 reports/views.py:118 reports/views.py:378
-#: reports/views.py:381
+#: repairs/proofs.py:95 reports/views.py:118 reports/views.py:386
+#: reports/views.py:389
 msgid "Please try again."
 msgstr "Опитайте отново."
 
@@ -1276,27 +1284,27 @@ msgstr "Изберете близка улица в избраната зона.
 msgid "Choose the street where the damage is located."
 msgstr "Изберете улицата, на която е повредата."
 
-#: reports/measured_estimate.py:20
+#: reports/measured_estimate.py:29
 msgid "Repair area (m²)"
 msgstr "Площ за ремонт (м²)"
 
-#: reports/measured_estimate.py:21 templates/reports/registry_detail.html:38
+#: reports/measured_estimate.py:30 templates/reports/registry_detail.html:38
 msgid "Layer thickness (cm)"
 msgstr "Дебелина на ремонтния слой (см)"
 
-#: reports/measured_estimate.py:22 templates/reports/registry_detail.html:38
+#: reports/measured_estimate.py:31 templates/reports/registry_detail.html:38
 msgid "Asphalt density (t/m³)"
 msgstr "Плътност на асфалта (т/м³)"
 
-#: reports/measured_estimate.py:24
+#: reports/measured_estimate.py:33
 msgid "Placement labor (hours, excluding rolling)"
 msgstr "Труд за полагане без валиране (часове)"
 
-#: reports/measured_estimate.py:26
+#: reports/measured_estimate.py:35
 msgid "Placement labor rate (EUR/hour excl. VAT)"
 msgstr "Ставка за труд при полагане (EUR/час без ДДС)"
 
-#: reports/measured_estimate.py:63 reports/universal_estimate.py:199
+#: reports/measured_estimate.py:72 reports/universal_estimate.py:199
 msgid "The estimate changed. Review the new amounts before confirming."
 msgstr "Сметката е променена. Прегледайте новите стойности преди потвърждение."
 
@@ -1438,7 +1446,7 @@ msgstr "Изпълнителите не подават сигнали за по�
 msgid "Your report wasn't submitted"
 msgstr "Сигналът ви не беше изпратен"
 
-#: reports/views.py:133 reports/views.py:470 templates/damages/map.html:119
+#: reports/views.py:133 reports/views.py:478 templates/damages/map.html:119
 #: templates/reports/before_after.html:12 templates/reports/detail.html:17
 #: templates/reports/moderation_result.html:30
 msgid "Road report"
@@ -1486,53 +1494,53 @@ msgstr "Благодарим ви, че потвърдихте, че сигна�
 msgid "My reports"
 msgstr "Моите сигнали"
 
-#: reports/views.py:266 reports/views.py:314
+#: reports/views.py:266 reports/views.py:322
 msgid "Confirm the damage estimate below."
 msgstr "Потвърдете повредата чрез нейната КСС."
 
-#: reports/views.py:311
+#: reports/views.py:319
 msgid "Write why you are rejecting the report."
 msgstr "Напишете защо отхвърляте сигнала."
 
-#: reports/views.py:318
+#: reports/views.py:326
 msgid "Report approved. It is now public."
 msgstr "Сигналът е одобрен и вече е публичен."
 
-#: reports/views.py:321
+#: reports/views.py:329
 msgid "Report rejected."
 msgstr "Сигналът е отхвърлен."
 
-#: reports/views.py:354
+#: reports/views.py:362
 msgid "This pair of reports can no longer be linked."
 msgstr "Тези два сигнала вече не могат да бъдат свързани."
 
-#: reports/views.py:356
+#: reports/views.py:364
 msgid "Duplicate confirmed."
 msgstr "Дубликатът е потвърден."
 
-#: reports/views.py:358
+#: reports/views.py:366
 msgid "Select a report and enter a reason of up to 2000 characters."
 msgstr "Изберете сигнал и въведете мотив до 2000 знака."
 
-#: reports/views.py:414
+#: reports/views.py:422
 msgid "You can only view your own reports."
 msgstr "Можете да преглеждате само собствените си сигнали."
 
-#: reports/views.py:457
+#: reports/views.py:465
 msgid ""
 "This report is already in the repair workflow and can no longer be deleted."
 msgstr "Този сигнал вече е в процес на ремонт и не може да бъде изтрит."
 
-#: reports/views.py:460
+#: reports/views.py:468
 msgid "Report deleted."
 msgstr "Сигналът е изтрит."
 
-#: reports/views.py:472
+#: reports/views.py:480
 #, python-format
 msgid "The report \"%(title)s\" and everything attached to it were deleted."
 msgstr "Сигналът „%(title)s“ и всичко свързано с него бяха изтрити."
 
-#: reports/views.py:536
+#: reports/views.py:544
 msgid "Moderation flags saved."
 msgstr "Маркировките са запазени."
 

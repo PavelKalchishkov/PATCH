@@ -30,7 +30,13 @@ def infer_item_type(entry):
     return "material"
 
 
+def _is_finite_decimal(value):
+    return isinstance(value, Decimal) and value.is_finite()
+
+
 def _quantize_quantity(quantity, unit):
+    if not _is_finite_decimal(quantity):
+        raise ValueError(_("Quantity must be greater than 0 and fit the estimate precision."))
     if unit == "бр.":
         if quantity != quantity.to_integral_value() or not 1 <= quantity <= 99999:
             raise ValueError(_("Enter a whole number of items between 1 and 99999."))
@@ -42,13 +48,22 @@ def _quantize_quantity(quantity, unit):
     return qty
 
 
+def _validate_rate(raw_rate):
+    if not _is_finite_decimal(raw_rate):
+        raise ValueError(_("Enter a valid unit rate of 0 or more."))
+    rate = raw_rate.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if not Decimal("0") <= rate < MAX_TOTAL:
+        raise ValueError(_("Enter a valid unit rate of 0 or more."))
+    return rate
+
+
 def calculate_quick(catalog, quantity, manual_rate=None, book=None):
     qty = _quantize_quantity(quantity, catalog.unit_of_measure)
     rate, rate_source = effective_catalog_rate(catalog)
     if rate is None:
-        if manual_rate is None or not Decimal("0") <= manual_rate < MAX_TOTAL:
-            raise ValueError(_("Enter a valid unit rate of 0 or more."))
-        rate = manual_rate.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        rate = _validate_rate(manual_rate)
+    else:
+        rate = _validate_rate(rate)
     name = CUSTOM_LINE if rate_source == "custom" else catalog.name_bg
     line = CostLine("material", name, qty, catalog.unit_of_measure, rate, entry_id=None)
     if line.amount >= MAX_TOTAL:
@@ -91,6 +106,8 @@ def calculate_boq(book, price_level, entry_rows, custom_rows):
             entry = entries.get(entry_id)
             if entry is None:
                 raise ValueError(_("Selected price list item was not found in the active price book."))
+            if not _is_finite_decimal(qty):
+                raise ValueError(_("Quantity must be between 0.001 and 99999.999."))
             q = qty.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
             if not Decimal("0.001") <= q < Decimal("100000"):
                 raise ValueError(_("Quantity must be between 0.001 and 99999.999."))
@@ -108,12 +125,12 @@ def calculate_boq(book, price_level, entry_rows, custom_rows):
             raise ValueError(_("Enter a description of up to 150 characters."))
         if not clean_unit or len(clean_unit) > 20:
             raise ValueError(_("Enter a unit of up to 20 characters."))
+        if not _is_finite_decimal(qty):
+            raise ValueError(_("Quantity must be between 0.001 and 99999.999."))
         q = qty.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
         if not Decimal("0.001") <= q < Decimal("100000"):
             raise ValueError(_("Quantity must be between 0.001 and 99999.999."))
-        if not Decimal("0") <= rate < MAX_TOTAL:
-            raise ValueError(_("Enter a valid unit rate of 0 or more."))
-        r = rate.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        r = _validate_rate(rate)
         line = CostLine(item_type, clean_name, q, clean_unit, r, entry_id=None)
         if line.amount >= MAX_TOTAL:
             raise ValueError(_("Total exceeds the supported estimate amount."))
@@ -129,6 +146,15 @@ def calculate_boq(book, price_level, entry_rows, custom_rows):
 
 
 def confirm(actor_id, report_id, lines, analysis_source, snapshot, measurements):
+    if not lines:
+        raise ValueError(_("Add at least one estimate line."))
+    for line in lines:
+        if (not _is_finite_decimal(line.rate) or not Decimal("0") <= line.rate < MAX_TOTAL
+                or not _is_finite_decimal(line.amount) or not Decimal("0") <= line.amount < MAX_TOTAL):
+            raise ValueError(_("Total exceeds the supported estimate amount."))
+    total = sum((line.amount for line in lines), Decimal("0.00"))
+    if not total.is_finite() or not Decimal("0") <= total < MAX_TOTAL:
+        raise ValueError(_("Total exceeds the supported estimate amount."))
     reason = _("Repair estimate confirmed.")
     with workflow.acting(actor_id, REVIEWERS, reason):
         report = RoadReport.objects.select_for_update().get(pk=report_id)
@@ -145,7 +171,7 @@ def confirm(actor_id, report_id, lines, analysis_source, snapshot, measurements)
             confidence=1,
             is_selected=True,
             is_confirmed_by_human=True,
-            estimated_repair_cost=sum(line.amount for line in lines),
+            estimated_repair_cost=total,
             **measurements,
         )
         BOQItem.objects.bulk_create([

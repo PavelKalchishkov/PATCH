@@ -891,6 +891,7 @@ BG = {
     "Asphalt quantity must fit the estimate precision (0.001–99999.999 t).": "Изчисленото количество асфалт трябва да бъде между 0,001 и 99 999,999 т.",
     "Asphalt placement labor (excluding rolling)": "Труд за полагане на асфалт без валиране",
     "Total exceeds the supported estimate amount.": "Сумата надвишава допустимата стойност на сметката.",
+    "Enter valid numeric measurements.": "Въведете валидни числови измервания.",
     "Measured asphalt repair estimate confirmed.": "Потвърдена КСС за асфалтова кръпка по измервания.",
     "This report already has an analysis or is closed.": "Сигналът не е подходящ за нова КСС за асфалтова кръпка.",
     "Repair area (m²)": "Площ за ремонт (м²)",

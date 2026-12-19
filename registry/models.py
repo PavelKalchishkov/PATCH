@@ -318,6 +318,10 @@ class DamageDetection(UUIDRecord):
             models.CheckConstraint(condition=Q(confidence__range=(0, 1), detected_items_count__gt=0,
                                              estimated_repair_cost__gte=0, estimated_area_sqm__gte=0,
                                              estimated_depth_cm__gte=0), name="valid_detection_measurements"),
+            models.CheckConstraint(
+                condition=Q(estimated_length_m__isnull=True) | Q(estimated_length_m__gte=0),
+                name="detection_length_nonnegative",
+            ),
         ]
 
 
