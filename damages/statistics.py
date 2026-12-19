@@ -1,20 +1,209 @@
 import gzip
+import hashlib
 import json
 from functools import lru_cache
 from pathlib import Path
 
 from django.conf import settings
-from django.db import connection
-from django.http import JsonResponse
+from django.core.cache import cache
+from django.db import connection, transaction
+from django.http import HttpResponse, HttpResponseNotModified, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
+from django.utils import translation
 from django.utils.translation import gettext as _
-from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from registry.catalog import CATEGORY_NAMES
 from registry.geography import OSM_ROAD_GROUPS
 from registry.models import Zone, PRIORITY_LABELS, Street, damage_name, public_status
+
+OUTSIDE_STREETS_LOCK = 784120936
+HEATMAP_CACHE_TTL = 300
+HEATMAP_SIMPLIFY_TOLERANCE = 0.00001
+
+HEATMAP_QUERY = """
+    WITH registered AS MATERIALIZED (
+        SELECT s.id, s.street_type || ' ' || s.name_bg AS name, z.id AS zone_id, z.name_bg AS zone_name,
+               s.line_geom AS geom
+        FROM streets s JOIN zones z ON z.id = s.zone_id
+        WHERE s.is_active AND z.is_active AND s.line_geom IS NOT NULL AND NOT ST_IsEmpty(s.line_geom)
+    ),
+    active_reports AS MATERIALIZED (
+        SELECT m.id, m.street_id, m.geom, m.damage_code, m.name_bg,
+               m.official_priority, d.estimated_repair_cost AS cost
+        FROM patch_public_map m
+        LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
+        WHERE m.status <> 'repaired'
+    ),
+    outside_candidates AS (
+        SELECT r.id, r.geom
+        FROM active_reports r
+        JOIN outside_streets_state b ON b.id = 1
+        WHERE b.city_boundary IS NOT NULL
+          AND ST_Covers(b.city_boundary, r.geom)
+          AND (b.zones_union IS NULL OR NOT ST_Covers(b.zones_union, r.geom))
+          AND NOT EXISTS (SELECT FROM registered s WHERE s.id = r.street_id)
+    ),
+    links AS MATERIALIZED (
+        SELECT r.id AS report_id, 'street' AS kind, s.id::text AS street_id
+        FROM active_reports r JOIN registered s ON s.id = r.street_id
+        UNION ALL
+        SELECT r.id, 'outside_street', candidate.street_id
+        FROM outside_candidates r
+        CROSS JOIN LATERAL (
+            SELECT s.id AS street_id
+            FROM outside_streets s
+            WHERE ST_DWithin(s.geom::geography, r.geom::geography, 30)
+            ORDER BY ST_Distance(s.geom::geography, r.geom::geography), s.id
+            LIMIT 1
+        ) candidate
+    ),
+    totals AS (
+        SELECT l.kind, l.street_id, count(*) AS active, max(r.official_priority) AS priority,
+               count(r.cost) AS estimated, sum(r.cost) AS cost
+        FROM links l JOIN active_reports r ON r.id = l.report_id
+        GROUP BY l.kind, l.street_id
+    ),
+    lines AS (
+        SELECT 'street' AS kind, id::text AS id, name, zone_id, zone_name, geom FROM registered
+        UNION ALL
+        SELECT 'outside_street', id, name, NULL, NULL, geom FROM outside_streets
+    )
+    SELECT s.kind, s.id, s.name, s.zone_id, s.zone_name,
+           ST_AsGeoJSON(
+               CASE WHEN s.kind = 'street'
+                    THEN ST_Multi(ST_SimplifyPreserveTopology(s.geom, %s))
+                    ELSE ST_SimplifyPreserveTopology(s.geom, %s)
+               END, 6
+           ),
+           COALESCE(a.active, 0) AS active, a.priority, COALESCE(a.estimated, 0), a.cost, NULL
+    FROM lines s LEFT JOIN totals a ON a.kind = s.kind AND a.street_id = s.id
+    UNION ALL
+    SELECT 'unmatched_report', r.id::text, r.name_bg, NULL, NULL, ST_AsGeoJSON(r.geom, 6),
+           1, r.official_priority, CASE WHEN r.cost IS NULL THEN 0 ELSE 1 END, r.cost, r.damage_code
+    FROM active_reports r WHERE NOT EXISTS (SELECT FROM links l WHERE l.report_id = r.id)
+    ORDER BY kind, active, id
+"""
+
+
+def etag_matches(header_value, etag):
+    if not header_value:
+        return False
+    target = etag.removeprefix("W/").strip()
+    for raw in header_value.split(","):
+        token = raw.strip()
+        if token == "*" or token.removeprefix("W/").strip() == target:
+            return True
+    return False
+
+
+@lru_cache(maxsize=4)
+def _hash_road_source(city_json, roads_json):
+    digest = hashlib.sha256()
+    digest.update((city_json or "").encode("utf-8"))
+    digest.update(b"|")
+    digest.update((roads_json or "[]").encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _active_zones_hash(cursor):
+    cursor.execute("""
+        SELECT md5(COALESCE(string_agg(id::text || ':' || md5(ST_AsBinary(boundary_geom)), '|' ORDER BY id), ''))
+        FROM zones WHERE is_active
+    """)
+    return cursor.fetchone()[0]
+
+
+def _heatmap_fingerprint(cursor, source_hash):
+    cursor.execute("""
+        SELECT
+            (SELECT md5(COALESCE(string_agg(
+                id::text || ':' || name_bg || ':' || md5(ST_AsBinary(boundary_geom)), '|' ORDER BY id
+             ), '')) FROM zones WHERE is_active),
+            (SELECT md5(COALESCE(string_agg(
+                id::text || ':' || zone_id::text || ':' || street_type || ':' || name_bg || ':' ||
+                COALESCE(md5(ST_AsBinary(line_geom)), ''), '|' ORDER BY id
+             ), '')) FROM streets WHERE is_active),
+            (SELECT md5(COALESCE(string_agg(
+                m.id::text || ':' || COALESCE(m.street_id::text, '') || ':' || m.damage_code || ':' ||
+                m.name_bg || ':' || m.official_priority::text || ':' || COALESCE(d.estimated_repair_cost::text, '') || ':' ||
+                md5(ST_AsBinary(m.geom)), '|' ORDER BY m.id
+             ), '')) FROM patch_public_map m
+             LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
+             WHERE m.status <> 'repaired')
+    """)
+    zones_hash, streets_hash, reports_hash = cursor.fetchone()
+    lang = translation.get_language() or settings.LANGUAGE_CODE
+    raw = f"{source_hash}|{zones_hash}|{streets_hash}|{reports_hash}|{lang}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+def refresh_outside_streets(base_dir=None, *, force=False):
+    """Materialize OSM road pieces clipped outside active zones into outside_streets."""
+    city_json, roads_json = _ruse_road_geometries(base_dir or settings.BASE_DIR)
+    source_hash = _hash_road_source(city_json, roads_json)
+
+    with connection.cursor() as cursor:
+        zones_hash = _active_zones_hash(cursor)
+        if not force:
+            cursor.execute("SELECT source_hash, zones_hash FROM outside_streets_state WHERE id = 1")
+            state = cursor.fetchone()
+            if state and state[0] == source_hash and state[1] == zones_hash:
+                return False
+
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s)", [OUTSIDE_STREETS_LOCK])
+            zones_hash = _active_zones_hash(cursor)
+            if not force:
+                cursor.execute("SELECT source_hash, zones_hash FROM outside_streets_state WHERE id = 1")
+                state = cursor.fetchone()
+                if state and state[0] == source_hash and state[1] == zones_hash:
+                    return False
+
+            cursor.execute("DELETE FROM outside_streets")
+            cursor.execute("""
+                INSERT INTO outside_streets_state (id, source_hash, zones_hash, city_boundary, zones_union, updated_at)
+                SELECT
+                    1,
+                    %s,
+                    %s,
+                    CASE WHEN %s::text IS NULL THEN NULL ELSE ST_SetSRID(ST_GeomFromGeoJSON(%s::jsonb), 4326) END,
+                    (SELECT ST_Union(boundary_geom) FROM zones WHERE is_active),
+                    statement_timestamp()
+                ON CONFLICT (id) DO UPDATE SET
+                    source_hash = EXCLUDED.source_hash,
+                    zones_hash = EXCLUDED.zones_hash,
+                    city_boundary = EXCLUDED.city_boundary,
+                    zones_union = EXCLUDED.zones_union,
+                    updated_at = EXCLUDED.updated_at
+            """, [source_hash, zones_hash, city_json, city_json])
+
+            if city_json is not None and roads_json and roads_json != "[]":
+                cursor.execute("""
+                    WITH boundaries AS (
+                        SELECT city_boundary AS city,
+                               COALESCE(zones_union, ST_GeomFromText('MULTIPOLYGON EMPTY', 4326)) AS zones
+                        FROM outside_streets_state WHERE id = 1
+                    ),
+                    osm_ways AS (
+                        SELECT id, name, ST_SetSRID(ST_GeomFromGeoJSON(geometry), 4326) AS geom
+                        FROM jsonb_to_recordset(%s::jsonb) AS way(id bigint, name text, geometry jsonb)
+                    )
+                    INSERT INTO outside_streets (id, name, geom)
+                    SELECT 'osm:' || way.id || ':' || COALESCE(piece.path[1], 1), way.name, piece.geom
+                    FROM osm_ways way
+                    CROSS JOIN boundaries b
+                    CROSS JOIN LATERAL ST_Dump(ST_CollectionExtract(
+                        ST_Difference(ST_Intersection(way.geom, b.city), b.zones), 2
+                    )) piece
+                    WHERE ST_Intersects(way.geom, b.city)
+                      AND NOT ST_Covers(b.zones, way.geom)
+                      AND NOT ST_IsEmpty(piece.geom)
+                      AND ST_Length(piece.geom) > 0
+                """, [roads_json])
+    return True
 
 
 @require_safe
@@ -37,94 +226,52 @@ def heatmap(request):
     return render(request, "damages/heatmap.html")
 
 
-@never_cache
 @require_safe
 def heatmap_streets(request):
-    features = []
+    city_json, roads_json = _ruse_road_geometries(settings.BASE_DIR)
+    source_hash = _hash_road_source(city_json, roads_json)
     with connection.cursor() as cursor:
-        cursor.execute("""
-            WITH boundaries AS MATERIALIZED (
-                SELECT ST_SetSRID(ST_GeomFromGeoJSON(%s::jsonb), 4326) AS city,
-                       COALESCE(ST_Union(boundary_geom), ST_GeomFromText('MULTIPOLYGON EMPTY', 4326)) AS zones
-                FROM zones WHERE is_active
-            ),
-            registered AS MATERIALIZED (
-                SELECT s.id, s.street_type || ' ' || s.name_bg AS name, z.id AS zone_id, z.name_bg AS zone_name,
-                       s.line_geom AS geom
-                FROM streets s JOIN zones z ON z.id = s.zone_id
-                WHERE s.is_active AND z.is_active AND s.line_geom IS NOT NULL AND NOT ST_IsEmpty(s.line_geom)
-            ),
-            osm_ways AS (
-                SELECT id, name, ST_SetSRID(ST_GeomFromGeoJSON(geometry), 4326) AS geom
-                FROM jsonb_to_recordset(%s::jsonb) AS way(id bigint, name text, geometry jsonb)
-            ),
-            outside_streets AS MATERIALIZED (
-                SELECT 'osm:' || way.id || ':' || COALESCE(piece.path[1], 1) AS id, way.name, piece.geom
-                FROM osm_ways way CROSS JOIN boundaries b
-                CROSS JOIN LATERAL ST_Dump(ST_CollectionExtract(
-                    ST_Difference(ST_Intersection(way.geom, b.city), b.zones), 2
-                )) piece
-                WHERE ST_Intersects(way.geom, b.city) AND NOT ST_Covers(b.zones, way.geom)
-                  AND NOT ST_IsEmpty(piece.geom) AND ST_Length(piece.geom) > 0
-            ),
-            active_reports AS MATERIALIZED (
-                SELECT m.id, m.street_id, m.geom, m.damage_code, m.name_bg,
-                       m.official_priority, d.estimated_repair_cost AS cost
-                FROM patch_public_map m
-                LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
-                WHERE m.status <> 'repaired'
-            ),
-            outside_candidates AS (
-                SELECT r.id, r.geom
-                FROM active_reports r CROSS JOIN boundaries b
-                WHERE ST_Covers(b.city, r.geom) AND NOT ST_Covers(b.zones, r.geom)
-                  AND NOT EXISTS (SELECT FROM registered s WHERE s.id = r.street_id)
-            ),
-            links AS MATERIALIZED (
-                SELECT r.id AS report_id, 'street' AS kind, s.id::text AS street_id
-                FROM active_reports r JOIN registered s ON s.id = r.street_id
-                UNION ALL
-                SELECT r.id, 'outside_street', candidate.street_id
-                FROM outside_candidates r
-                CROSS JOIN LATERAL (
-                    SELECT min(s.id) AS street_id FROM outside_streets s
-                    WHERE ST_DWithin(s.geom::geography, r.geom::geography, 30)
-                    HAVING count(*) = 1
-                ) candidate
-            ),
-            totals AS (
-                SELECT l.kind, l.street_id, count(*) AS active, max(r.official_priority) AS priority,
-                       count(r.cost) AS estimated, sum(r.cost) AS cost
-                FROM links l JOIN active_reports r ON r.id = l.report_id
-                GROUP BY l.kind, l.street_id
-            ),
-            lines AS (
-                SELECT 'street' AS kind, id::text AS id, name, zone_id, zone_name, geom FROM registered
-                UNION ALL
-                SELECT 'outside_street', id, name, NULL, NULL, geom FROM outside_streets
-            )
-            SELECT s.kind, s.id, s.name, s.zone_id, s.zone_name, ST_AsGeoJSON(s.geom),
-                   COALESCE(a.active, 0) AS active, a.priority, COALESCE(a.estimated, 0), a.cost, NULL
-            FROM lines s LEFT JOIN totals a ON a.kind = s.kind AND a.street_id = s.id
-            UNION ALL
-            SELECT 'unmatched_report', r.id::text, r.name_bg, NULL, NULL, ST_AsGeoJSON(r.geom),
-                   1, r.official_priority, CASE WHEN r.cost IS NULL THEN 0 ELSE 1 END, r.cost, r.damage_code
-            FROM active_reports r WHERE NOT EXISTS (SELECT FROM links l WHERE l.report_id = r.id)
-            ORDER BY kind, active, id
-        """, _ruse_road_geometries(settings.BASE_DIR))
-        for kind, feature_id, name, zone_id, zone_name, geometry, active, priority, estimated, cost, code in cursor:
-            properties = {"kind": kind, "active": active, "priority": priority, "estimated": estimated,
-                          "cost": float(cost) if cost is not None else None}
-            if kind == "unmatched_report":
-                properties.update(damage=damage_name(code, name), url=reverse("damages:public_report", args=[feature_id]))
-            else:
-                properties.update(street=name or _("Unnamed street"), zone=zone_name or _("Outside registered zones"))
-                if kind == "street":
-                    feature_id = int(feature_id)
-                    properties["url"] = reverse("damages:stat_street", args=[zone_id, feature_id])
-            features.append({"type": "Feature", "id": feature_id, "geometry": json.loads(geometry),
-                             "properties": properties})
-    return JsonResponse({"type": "FeatureCollection", "features": features}, content_type="application/geo+json")
+        digest = _heatmap_fingerprint(cursor, source_hash)
+    etag = f'"{digest}"'
+    cache_key = f"heatmap_streets:v1:{digest}"
+
+    if etag_matches(request.headers.get("If-None-Match", ""), etag):
+        response = HttpResponseNotModified()
+        response["ETag"] = etag
+        response["Cache-Control"] = "public, max-age=30, must-revalidate"
+        response["Vary"] = "Accept-Language, Cookie"
+        return response
+
+    payload = cache.get(cache_key)
+    if payload is None:
+        refresh_outside_streets()
+        features = []
+        with connection.cursor() as cursor:
+            cursor.execute(HEATMAP_QUERY, [HEATMAP_SIMPLIFY_TOLERANCE, HEATMAP_SIMPLIFY_TOLERANCE])
+            for kind, feature_id, name, zone_id, zone_name, geometry, active, priority, estimated, cost, code in cursor:
+                properties = {"kind": kind, "active": active, "priority": priority, "estimated": estimated,
+                              "cost": float(cost) if cost is not None else None}
+                if kind == "unmatched_report":
+                    properties.update(damage=damage_name(code, name), url=reverse("damages:public_report", args=[feature_id]))
+                else:
+                    properties.update(street=name or _("Unnamed street"), zone=zone_name or _("Outside registered zones"))
+                    if kind == "street":
+                        feature_id = int(feature_id)
+                        properties["url"] = reverse("damages:stat_street", args=[zone_id, feature_id])
+                features.append({"type": "Feature", "id": feature_id, "geometry": json.loads(geometry),
+                                 "properties": properties})
+        payload = json.dumps(
+            {"type": "FeatureCollection", "features": features},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        cache.set(cache_key, payload, HEATMAP_CACHE_TTL)
+
+    response = HttpResponse(payload, content_type="application/geo+json")
+    response["ETag"] = etag
+    response["Cache-Control"] = "public, max-age=30, must-revalidate"
+    response["Vary"] = "Accept-Language, Cookie"
+    return response
 
 
 @lru_cache(maxsize=1)

@@ -125,11 +125,11 @@ class RepairWorkflowTests(TestCase):
         self.assertEqual([min(lat for _, lat in f["geometry"]["coordinates"]) for f in crossings], [43.82, 43.85])
         self.assertEqual([max(lat for _, lat in f["geometry"]["coordinates"]) for f in crossings], [43.83, 43.9])
         self.assertEqual([f["properties"]["active"] for f in crossings], [0, 1])
-        self.assertEqual(sum(f["properties"]["active"] for f in lines), 1)
+        self.assertEqual(sum(f["properties"]["active"] for f in lines), 2)
         self.assertEqual((crossings[1]["properties"]["priority"], crossings[1]["properties"]["estimated"],
                           crossings[1]["properties"]["cost"]), ("high", 1, 23.45))
         self.assertCountEqual([f["id"] for f in features if f["geometry"]["type"] == "Point"],
-                              [str(r.pk) for r in (ambiguous, inside_zone, outside_city, far_away)])
+                              [str(r.pk) for r in (inside_zone, outside_city, far_away)])
         self.assertNotContains(response, str(pending.pk))
         matched.refresh_from_db()
         self.assertIsNone(matched.street_id)

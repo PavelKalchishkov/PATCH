@@ -16,6 +16,8 @@
 
 ## Етап 1. Оптимизация на топлинната карта и PostGIS изгледите
 
+**Етапът е реализиран и проверен.**
+
 - **Материализиране на извънзоновите улични отсечки ([damages/statistics.py](../../damages/statistics.py), [registry/geodata_import.py](../../registry/geodata_import.py), [damages/zones.py](../../damages/zones.py)):**
   - Създайте постоянна таблица (или материализиран слой) в PostGIS с GiST индекс за изрязаните извънзонови OSM отсечки (`outside_streets`), която се преизчислява само при промяна на зона (`save_zone` / `delete_zone`) или при `import_ruse_geodata`, вместо на всяка HTTP заявка.
   - Променете съпоставянето на сигнали извън зони (`outside_candidates`), така че при кръстовище да се избира най-близката отсечка (`ORDER BY ST_Distance(...) LIMIT 1`), вместо да отпада в `unmatched_report` заради `HAVING count(*) = 1`.

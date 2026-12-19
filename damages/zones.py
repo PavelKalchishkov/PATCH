@@ -1,4 +1,5 @@
 """Registered zones (city zones): the public map data and the admin editor."""
+import hashlib
 import json
 import logging
 import uuid
@@ -6,15 +7,17 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.gis.geos import MultiPolygon, Polygon
+from django.core.cache import cache
 from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
-from django.http import JsonResponse
+from django.http import HttpResponse, HttpResponseNotModified, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts.mixins import role_required
 from accounts.models import UserRole
+from damages.statistics import HEATMAP_SIMPLIFY_TOLERANCE, etag_matches, refresh_outside_streets
 from registry.models import Zone, RoadReport, Street
 
 MAX_POINTS = 2000
@@ -37,7 +40,48 @@ def _collection(features):
 @require_GET
 def zones_geojson(request):
     """Zone names and outlines; public, so every map can show where reports are accepted."""
-    return JsonResponse(_collection([_feature(z) for z in Zone.objects.filter(is_active=True).order_by("name_bg")]))
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            SELECT md5(COALESCE(string_agg(
+                id::text || ':' || name_bg || ':' || is_closed::text || ':' || md5(ST_AsBinary(boundary_geom)),
+                '|' ORDER BY id
+            ), ''))
+            FROM zones WHERE is_active
+        """)
+        fingerprint = cursor.fetchone()[0]
+    digest = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:24]
+    etag = f'"{digest}"'
+    cache_key = f"zones_geojson:v1:{digest}"
+
+    if etag_matches(request.headers.get("If-None-Match", ""), etag):
+        response = HttpResponseNotModified()
+        response["ETag"] = etag
+        response["Cache-Control"] = "public, max-age=60, must-revalidate"
+        return response
+
+    payload = cache.get(cache_key)
+    if payload is None:
+        features = []
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT id, name_bg, is_closed,
+                       ST_AsGeoJSON(ST_Multi(ST_SimplifyPreserveTopology(boundary_geom, %s)), 6)
+                FROM zones WHERE is_active
+                ORDER BY name_bg, id
+            """, [HEATMAP_SIMPLIFY_TOLERANCE])
+            for pk, name_bg, is_closed, geometry in cursor:
+                features.append({
+                    "type": "Feature",
+                    "geometry": json.loads(geometry),
+                    "properties": {"id": pk, "name": name_bg, "reports_closed": is_closed},
+                })
+        payload = json.dumps(_collection(features), ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        cache.set(cache_key, payload, 600)
+
+    response = HttpResponse(payload, content_type="application/json")
+    response["ETag"] = etag
+    response["Cache-Control"] = "public, max-age=60, must-revalidate"
+    return response
 
 
 @role_required(UserRole.ADMIN)
@@ -102,7 +146,8 @@ def save_zone(request):
         outside = RoadReport.objects.filter(zone=zone).exclude(geom__coveredby=boundary).count()
         if outside:
             return _error(_("This outline would leave %(count)s existing reports outside the zone.") % {"count": outside})
-    if zone is None:
+    is_new = zone is None
+    if is_new:
         zone = Zone(code=f"ZONE_{uuid.uuid4().hex[:12]}")
     zone.name_bg = name
     if "reports_closed" in data:
@@ -113,6 +158,8 @@ def save_zone(request):
     try:
         with transaction.atomic():
             zone.save()
+            if is_new or boundary:
+                refresh_outside_streets()
     except IntegrityError:
         return _error(_("Another zone already has this name."))
     return JsonResponse({"zone": _feature(zone)})
@@ -157,6 +204,7 @@ def delete_zone(request, zone_id):
         try:
             with transaction.atomic():
                 zone.delete()
+                refresh_outside_streets()
         except (ProtectedError, IntegrityError):
             return _error(in_use, status=409)
     else:
@@ -166,6 +214,7 @@ def delete_zone(request, zone_id):
             contents = _contents(zone)
             with connection.cursor() as cursor:
                 cursor.execute("SELECT patch_delete_zone(%s, %s)", [zone.pk, request.user.pk])
+            refresh_outside_streets()
         logger.warning("Zone %s (%s) deleted with its contents by user %s: %s",
                        zone_id, zone.name_bg, request.user.pk, contents)
     return JsonResponse({"deleted": zone_id})

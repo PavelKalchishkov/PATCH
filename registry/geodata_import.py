@@ -587,6 +587,10 @@ def import_geodata(
         ).exclude(pk__in=imported_street_ids)
         report.streets_deactivated += stale_streets.update(is_active=False)
 
+    if not dry_run and (report.zones_added or report.zones_updated or report.zones_deactivated or report.demo_deactivated):
+        from damages.statistics import refresh_outside_streets
+        refresh_outside_streets()
+
     if dry_run:
         transaction.set_rollback(True)
 
