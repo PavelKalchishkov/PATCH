@@ -184,3 +184,164 @@ class HeatmapAndPostGISStageOneTests(TestCase):
             in_bounds_count = cursor.fetchone()[0]
             cursor.execute("SELECT count(*) FROM patch_public_map WHERE ST_X(geom) BETWEEN 21.0 AND 30.0 AND ST_Y(geom) BETWEEN 40.0 AND 46.0")
             self.assertEqual(in_bounds_count, cursor.fetchone()[0])
+
+
+class PerformanceStageThreeTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_patch", stdout=StringIO())
+        call_command("seed_geography", stdout=StringIO())
+        cls.citizen = User.objects.get(email="citizen@patch.local")
+        cls.official = User.objects.get(email="inspector@patch.local")
+        cls.admin = User.objects.get(email="admin@patch.local")
+        cls.pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
+        cls.west = Zone.objects.get(code="DEMO_RUSE")
+        cls.east = Zone.objects.get(code="DEMO_RUSE_EAST")
+
+    def test_home_and_zone_statistics_use_constant_queries(self):
+        from django.test import RequestFactory
+        from PATCH.views import home
+
+        rf = RequestFactory()
+        for i in range(4):
+            r = workflow.submit(
+                self.citizen.pk, self.pothole.pk, Point(25.95 + i * 0.0002, 43.84, srid=4326),
+                f"https://private.example/perf-{i}",
+            )
+            workflow.moderate(self.official.pk, r.pk, "verified", "OK")
+
+        # Home view executes exactly 2 SQL queries (1 conditional aggregate + 1 latest-6 query).
+        with self.assertNumQueries(2):
+            res = home(rf.get("/"))
+        self.assertEqual(res.status_code, 200)
+
+        # Zone statistics executes exactly 2 SQL queries (1 Zone lookup + 1 combined CTE scan).
+        with self.assertNumQueries(2):
+            res = statistics.zone(rf.get(f"/damages/statistics/{self.west.pk}/"), self.west.pk)
+        self.assertEqual(res.status_code, 200)
+
+    def test_repair_task_name_and_context_processors_avoid_n_plus_one(self):
+        from django.test import RequestFactory
+        from accounts.context_processors import pending_role_requests, reports_waiting, unread_notifications
+        from registry.models import Contract, RepairTask
+
+        contract = Contract.objects.get(contract_number="PATCH-DEMO-ROAD")
+        r = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.9501, 43.84, srid=4326), "https://private.example/name-n1"
+        )
+        workflow.moderate(self.official.pk, r.pk, "verified", "OK")
+        from datetime import timedelta
+        from django.utils import timezone
+        task = workflow.assign(self.official.pk, "PATCH-NAME-N1", contract.pk, [r.pk], timezone.now() + timedelta(days=5))
+
+        fresh = RepairTask.objects.get(pk=task.pk)
+        with self.assertNumQueries(1):
+            _ = fresh.name
+
+        prefetched = RepairTask.objects.prefetch_related(
+            "repairtaskitem_set__report__catalog",
+            "repairtaskitem_set__report__street",
+            "repairtaskitem_set__report__zone",
+        ).get(pk=task.pk)
+        with self.assertNumQueries(0):
+            self.assertIn(f"#{task.serial}", prefetched.name)
+
+        req = RequestFactory().get("/")
+        req.user = self.admin
+        with self.assertNumQueries(1):
+            c1 = unread_notifications(req)
+            c2 = reports_waiting(req)
+            c3 = pending_role_requests(req)
+        self.assertIn("unread_notification_count", c1)
+        self.assertIn("reports_waiting", c2)
+        self.assertIn("pending_role_requests", c3)
+
+    def test_admin_changelists_use_list_select_related(self):
+        from django.contrib import admin as django_admin
+        from registry.models import Contract, PriceEntry, RepairTask, RoadReport, Street
+
+        for model, expected in (
+            (Contract, ("contractor",)),
+            (PriceEntry, ("book",)),
+            (Zone, ("source_version",)),
+            (Street, ("zone", "source_version")),
+            (RoadReport, ("catalog", "zone", "street")),
+            (RepairTask, ("contract__contractor", "assigned_by_user")),
+        ):
+            with self.subTest(model=model.__name__):
+                ma = django_admin.site._registry[model]
+                self.assertEqual(ma.list_select_related, expected)
+
+        self.client.force_login(self.admin)
+        for route in ("admin:registry_roadreport_changelist", "admin:registry_repairtask_changelist",
+                      "admin:registry_street_changelist", "admin:registry_contract_changelist"):
+            with self.subTest(route=route):
+                self.assertEqual(self.client.get(reverse(route)).status_code, 200)
+
+    def test_patch_report_progress_counts_duplicates_correctly(self):
+        parent = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.9502, 43.84, srid=4326), "https://private.example/prog-p"
+        )
+        child = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.95021, 43.84, srid=4326), "https://private.example/prog-c"
+        )
+        workflow.merge(self.official.pk, child.pk, parent.pk, "Same pothole")
+        workflow.moderate(self.official.pk, parent.pk, "verified", "OK")
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, effective_status, submission_count FROM patch_report_progress WHERE id = ANY(%s)",
+                [[parent.pk, child.pk]],
+            )
+            rows = {row[0]: row[1:] for row in cursor.fetchall()}
+        self.assertEqual(rows[parent.pk], ("verified", 2))
+        self.assertEqual(rows[child.pk], ("verified", 2))
+
+    def test_pagination_and_map_geojson_bbox_limit(self):
+        from damages import views as damages_views
+
+        r_west = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.95, 43.84, srid=4326), "https://private.example/bb-w"
+        )
+        r_east = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.97, 43.84, srid=4326), "https://private.example/bb-e"
+        )
+        workflow.moderate(self.official.pk, r_west.pk, "verified", "OK")
+        workflow.moderate(self.official.pk, r_east.pk, "verified", "OK")
+
+        # bbox around east zone excludes west report.
+        east_res = self.client.get(reverse("damages:map_geojson"), {"bbox": "25.965,43.83,25.98,43.85"})
+        self.assertEqual(east_res.status_code, 200)
+        east_ids = {f["properties"]["id"] for f in east_res.json()["features"]}
+        self.assertIn(str(r_east.pk), east_ids)
+        self.assertNotIn(str(r_west.pk), east_ids)
+
+        # Limit caps returned features.
+        with patch.object(damages_views, "MAP_GEOJSON_LIMIT", 1):
+            capped = self.client.get(reverse("damages:map_geojson")).json()["features"]
+        self.assertEqual(len(capped), 1)
+
+        # Pagination works across register, moderation, and users.
+        with patch.object(damages_views, "REGISTER_PAGE_SIZE", 1):
+            reg = self.client.get(reverse("damages:register"))
+            self.assertEqual(reg.status_code, 200)
+            self.assertEqual(len(reg.context["reports"]), 1)
+            self.assertTrue(reg.context["page"].has_other_pages())
+            self.assertContains(reg, "?page=2")
+
+        self.client.force_login(self.admin)
+        with patch("accounts.views.USERS_PAGE_SIZE", 1):
+            users_page = self.client.get(reverse("accounts:users"))
+            self.assertEqual(users_page.status_code, 200)
+            self.assertEqual(len(users_page.context["users"]), 1)
+            self.assertContains(users_page, "?page=2")
+
+        p1 = workflow.submit(self.citizen.pk, self.pothole.pk, Point(25.951, 43.84, srid=4326), "https://private.example/m1")
+        p2 = workflow.submit(self.citizen.pk, self.pothole.pk, Point(25.952, 43.84, srid=4326), "https://private.example/m2")
+        self.assertIsNotNone(p1.pk)
+        self.assertIsNotNone(p2.pk)
+        with patch("reports.views.MODERATION_PAGE_SIZE", 1):
+            mod_page = self.client.get(reverse("reports:moderation"))
+            self.assertEqual(mod_page.status_code, 200)
+            self.assertEqual(len(mod_page.context["registry_reports"]), 1)
+            self.assertContains(mod_page, "?tab=damages&amp;page=2")

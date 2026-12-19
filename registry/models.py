@@ -6,6 +6,7 @@ from django.conf import settings
 from django.utils.translation import gettext_lazy as _
 from django.db.models.functions import Now
 from django.contrib.postgres.functions import RandomUUID
+from django.contrib.postgres.indexes import GistIndex
 from django.db.models import F, Q
 
 from registry.catalog import BASE_PRICES, CATEGORY_NAMES, DAMAGE_NAMES, DEFAULT_METHOD_BG, REPAIR_METHODS
@@ -69,6 +70,13 @@ class Street(models.Model):
 
     class Meta:
         db_table = "streets"
+        indexes = [
+            GistIndex(
+                fields=["line_geom"],
+                condition=Q(is_active=True),
+                name="street_active_line_geom_gist",
+            ),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["zone", "street_type", "name_bg"],
@@ -112,6 +120,12 @@ class Contract(UUIDRecord):
 
     class Meta:
         db_table = "contracts"
+        indexes = [
+            models.Index(
+                fields=["contractor", "is_active", "valid_from", "valid_until"],
+                name="contract_active_window",
+            ),
+        ]
         constraints = [models.CheckConstraint(condition=Q(valid_until__gte=F("valid_from")), name="contract_dates")]
 
 
@@ -233,6 +247,7 @@ class RoadReport(UUIDRecord):
         indexes = [
             models.Index(fields=["zone", "street", "status"], name="reports_zone_street_status"),
             models.Index(fields=["official_priority", "-created_at"], name="reports_priority_created"),
+            models.Index(fields=["status", "-created_at"], name="reports_status_created"),
         ]
         constraints = [
             models.CheckConstraint(condition=Q(original_image_url__regex=r"^https://[^/\s]+"), name="report_photo_https"),
@@ -380,11 +395,16 @@ class RepairTask(UUIDRecord):
     @property
     def name(self):
         """Place, problem and a running number, such as "Zone 4 · Pothole #12"."""
-        items = sorted(self.repairtaskitem_set.all(), key=lambda item: (item.added_at, str(item.pk)))
+        prefetched = getattr(self, "_prefetched_objects_cache", {})
+        if "repairtaskitem_set" in prefetched:
+            raw_items = self.repairtaskitem_set.all()
+        else:
+            raw_items = self.repairtaskitem_set.select_related("report__catalog", "report__street", "report__zone")
+        items = sorted(raw_items, key=lambda item: (item.added_at, str(item.pk)))
         if not items:
             return f"#{self.serial}"
         report = items[0].report
-        street = f"{report.street.street_type} {report.street.name_bg}, " if report.street else ""
+        street = f"{report.street.street_type} {report.street.name_bg}, " if report.street_id else ""
         more = f" +{len(items) - 1}" if len(items) > 1 else ""
         return f"{street}{report.zone_label} · {report.catalog.name}{more} #{self.serial}"
 
@@ -415,7 +435,11 @@ class RepairTask(UUIDRecord):
 
     class Meta:
         db_table = "repair_tasks"
+        indexes = [
+            models.Index(fields=["status", "deadline"], name="task_status_deadline"),
+        ]
         constraints = [
+            models.UniqueConstraint(fields=["serial"], name="repair_task_serial_unique"),
             models.CheckConstraint(condition=~Q(status__in=["declined", "postpone_requested"]) |
                 Q(contractor_explanation__isnull=False, contractor_explanation__regex=r"\S"), name="task_needs_explanation"),
             models.CheckConstraint(condition=~Q(status="cancelled") |
@@ -494,6 +518,10 @@ class Notification(UUIDRecord):
 
     class Meta:
         db_table = "notifications"
-        indexes = [models.Index(fields=["recipient_user"], condition=Q(is_read=False), name="notification_unread")]
+        indexes = [
+            models.Index(fields=["recipient_user"], condition=Q(is_read=False), name="notification_unread"),
+            models.Index(fields=["type", "related_task"], name="notification_type_task"),
+            models.Index(fields=["recipient_user", "-created_at"], name="notification_recipient_created"),
+        ]
         constraints = [models.CheckConstraint(condition=Q(is_read=True, read_at__isnull=False) |
                                               Q(is_read=False, read_at__isnull=True), name="notification_read_time")]

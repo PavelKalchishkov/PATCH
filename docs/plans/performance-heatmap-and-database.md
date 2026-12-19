@@ -43,6 +43,8 @@
 
 ## Етап 3. База данни, индекси, N+1 заявки, пагинация и `geodata_import`
 
+**Етапът е реализиран и проверен.**
+
 - **Нови индекси в PostgreSQL ([registry/models.py](../../registry/models.py), [0004_up.sql](../../registry/migrations/sql/0004_up.sql)):**
   - Добавете индекси: `RoadReport(status, -created_at)`, `Notification(type, related_task_id)` и `Notification(recipient_user, -created_at)`, `RepairTask(status, deadline)` и `UNIQUE` ограничение върху `RepairTask.serial`, `Contract(contractor_id, is_active, valid_from, valid_until)` и частичен GiST индекс `WHERE is_active` върху `Street.line_geom`.
 - **Премахване на N+1 заявки и многократни сканирания:**

@@ -11,8 +11,10 @@ from django.contrib.auth.views import (
     PasswordResetView,
 )
 from django.shortcuts import get_object_or_404, redirect, render
+from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import CharField, Count
+from django.db.models.functions import Cast
 from django.http import HttpResponseBadRequest
 from django.views.decorators.http import require_POST
 from registry.models import Contractor, RepairTask
@@ -210,14 +212,25 @@ def _report_sending(request, outcome, user):
         messages.warning(request, _("A link was sent less than two minutes ago. Please check your inbox first."))
 
 
+USERS_PAGE_SIZE = 50
+
+
 @role_required(UserRole.ADMIN)
 def user_directory(request):
-    users = User.objects.annotate(report_count=Count("road_reports", distinct=True) + Count("roadreport", distinct=True))
-    pending = [u for u in users if u.has_pending_role_request]
+    users_qs = (
+        User.objects.annotate(report_count=Count("road_reports", distinct=True) + Count("roadreport", distinct=True))
+        .order_by("-created_at", "pk")
+    )
+    page = Paginator(users_qs, USERS_PAGE_SIZE).get_page(request.GET.get("page"))
+    pending = list(
+        User.objects.exclude(requested_role="")
+        .exclude(requested_role=Cast("role", CharField()))
+        .order_by("-created_at", "pk")
+    )
     return render(
         request,
         "accounts/users.html",
-        {"users": users, "pending": pending, "roles": UserRole.choices, "strike_limit": SPAM_STRIKE_LIMIT},
+        {"users": page, "page": page, "pending": pending, "roles": UserRole.choices, "strike_limit": SPAM_STRIKE_LIMIT},
     )
 
 

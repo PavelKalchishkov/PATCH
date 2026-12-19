@@ -5,6 +5,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
 from django.contrib.gis.geos import Point
@@ -506,28 +507,37 @@ def admin_delete_report(request, report_id):
     return redirect("reports:moderation")
 
 
+MODERATION_PAGE_SIZE = 50
+
+
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def moderation_queue(request):
-    reports = RoadReport.objects.exclude(status=ReportStatus.REJECTED).select_related("user")
+    reports = RoadReport.objects.exclude(status=ReportStatus.REJECTED).select_related("user").order_by("-created_at", "pk")
     repairs = (
         RepairTask.objects.filter(status=TaskStatus.COMPLETED)
         .select_related("assigned_to", "team")
         .prefetch_related("damages__report")
-        .order_by("updated_at")
+        .order_by("updated_at", "pk")
     )
     waiting = (registry_reports().select_related("user")
                .filter(status__in=REGISTRY_AWAITING_REVIEW))
     tab = request.GET.get("tab")
     if tab not in ("damages", "repairs"):
         tab = "damages"
+    page_num = request.GET.get("page")
+    registry_page = Paginator(waiting, MODERATION_PAGE_SIZE).get_page(page_num if tab == "damages" else 1)
+    legacy_page = Paginator(reports, MODERATION_PAGE_SIZE).get_page(page_num if tab == "damages" else 1)
+    repairs_page = Paginator(repairs, MODERATION_PAGE_SIZE).get_page(page_num if tab == "repairs" else 1)
     return render(
         request,
         "reports/moderate.html",
         {
             "tab": tab,
-            "reports": reports,
-            "repairs": repairs,
-            "registry_reports": waiting,
+            "reports": legacy_page,
+            "repairs": repairs_page,
+            "repairs_count": repairs_page.paginator.count,
+            "registry_reports": registry_page,
+            "page": registry_page if tab == "damages" else repairs_page,
         },
     )
 

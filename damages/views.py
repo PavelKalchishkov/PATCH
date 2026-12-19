@@ -1,8 +1,11 @@
+import math
 from decimal import Decimal, ROUND_HALF_UP
 
 from django import forms
 from django.contrib import messages
+from django.contrib.gis.geos import Polygon
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
 from django.db import connection
 from django.db.models import Q, Sum
 from django.db.models.expressions import RawSQL
@@ -30,12 +33,37 @@ def public_map(request):
     return render(request, "damages/map.html")
 
 
-def _awaiting_review(user):
+REGISTER_PAGE_SIZE = 50
+MAP_GEOJSON_LIMIT = 2000
+
+
+def _parse_bbox(raw):
+    if not raw:
+        return None
+    parts = [part.strip() for part in raw.split(",")]
+    if len(parts) != 4:
+        return None
+    try:
+        min_lng, min_lat, max_lng, max_lat = (float(p) for p in parts)
+    except ValueError:
+        return None
+    if not all(math.isfinite(v) for v in (min_lng, min_lat, max_lng, max_lat)):
+        return None
+    if not (-180 <= min_lng < max_lng <= 180 and -90 <= min_lat < max_lat <= 90):
+        return None
+    return min_lng, min_lat, max_lng, max_lat
+
+
+def _awaiting_review(user, *, bbox=None, limit=MAP_GEOJSON_LIMIT):
     """Reports no inspector has decided on. Everyone sees where they are; the photo stays private."""
     reports = (RegistryReport.objects.filter(status__in=("submitted", "processing", "pending_manual_review"))
                .select_related("catalog", "zone", "street").order_by("-created_at", "pk"))
+    if bbox is not None:
+        reports = reports.filter(geom__bboverlaps=Polygon.from_bbox(bbox))
+    if limit is not None:
+        reports = reports[:limit]
+    reviewer = user.is_authenticated and user.can_moderate
     for report in reports:
-        reviewer = user.is_authenticated and user.can_moderate
         can_open = user.is_authenticated and (user.can_moderate or report.user_id == user.pk)
         page = "damages:public_report" if reviewer else "reports:registry_detail"
         yield {"type": "Feature", "geometry": {"type": "Point", "coordinates": [report.geom.x, report.geom.y]},
@@ -61,30 +89,39 @@ def _taken_note(user, status):
 
 @never_cache
 def map_geojson(request):
-    reservable = set(workflow.reservable(request.user).values_list("pk", flat=True))
-    with connection.cursor() as cursor:
-        cursor.execute("""
-            SELECT m.id, ST_X(m.geom), ST_Y(m.geom), m.status, m.damage_code, m.name_bg, d.name_bg, s.name_bg, m.zone_id
-            FROM patch_public_map m
-            LEFT JOIN zones d ON d.id = m.zone_id
-            LEFT JOIN streets s ON s.id = m.street_id AND s.zone_id = m.zone_id
-            ORDER BY m.created_at DESC, m.id
-        """)
-        features = [
-            {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lng, lat]},
-             "properties": {"id": report_id, "status": public_status(status)[0], "status_label": str(public_status(status)[1]),
-                            "repaired": status == "repaired", "damage": damage_name(code, damage),
-                            "zone": zone or _("Outside registered zones"), "zone_id": zone_id,
-                            "street_name": street or "",
-                            "url": reverse("damages:public_report", args=[report_id]),
-                            "reserve": reverse("repairs:reserve_report", args=[report_id])
-                                       if report_id in reservable else "",
-                            "note": str(_taken_note(request.user, status)),
-                            "photo": f"{reverse('damages:public_photo', args=[report_id])}?size=thumb"}}
-            for report_id, lng, lat, status, code, damage, zone, street, zone_id in cursor
-        ]
+    bbox = _parse_bbox(request.GET.get("bbox"))
+    waiting_features = list(_awaiting_review(request.user, bbox=bbox, limit=MAP_GEOJSON_LIMIT))
+    remaining = max(0, MAP_GEOJSON_LIMIT - len(waiting_features))
+    features = []
+    if remaining:
+        reservable = set(workflow.reservable(request.user).values_list("pk", flat=True))
+        where_clause = "WHERE m.geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326)" if bbox else ""
+        params = [*bbox, remaining] if bbox else [remaining]
+        with connection.cursor() as cursor:
+            cursor.execute(f"""
+                SELECT m.id, ST_X(m.geom), ST_Y(m.geom), m.status, m.damage_code, m.name_bg, d.name_bg, s.name_bg, m.zone_id
+                FROM patch_public_map m
+                LEFT JOIN zones d ON d.id = m.zone_id
+                LEFT JOIN streets s ON s.id = m.street_id AND s.zone_id = m.zone_id
+                {where_clause}
+                ORDER BY m.created_at DESC, m.id
+                LIMIT %s
+            """, params)
+            features = [
+                {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lng, lat]},
+                 "properties": {"id": report_id, "status": public_status(status)[0], "status_label": str(public_status(status)[1]),
+                                "repaired": status == "repaired", "damage": damage_name(code, damage),
+                                "zone": zone or _("Outside registered zones"), "zone_id": zone_id,
+                                "street_name": street or "",
+                                "url": reverse("damages:public_report", args=[report_id]),
+                                "reserve": reverse("repairs:reserve_report", args=[report_id])
+                                           if report_id in reservable else "",
+                                "note": str(_taken_note(request.user, status)),
+                                "photo": f"{reverse('damages:public_photo', args=[report_id])}?size=thumb"}}
+                for report_id, lng, lat, status, code, damage, zone, street, zone_id in cursor
+            ]
     return JsonResponse({"type": "FeatureCollection",
-                         "features": [*_awaiting_review(request.user), *features]})
+                         "features": [*waiting_features, *features]})
 
 
 def _published_report(report_id):
@@ -137,9 +174,10 @@ def public_register(request):
         .annotate(cost=Sum("damagedetection__estimated_repair_cost", filter=Q(damagedetection__is_selected=True)))
         .order_by("-created_at", "pk")
     )
-    for report in reports:
+    page = Paginator(reports, REGISTER_PAGE_SIZE).get_page(request.GET.get("page"))
+    for report in page.object_list:
         report.priority_label = PRIORITY_LABELS[report.official_priority]
-    return render(request, "damages/register.html", {"reports": reports})
+    return render(request, "damages/register.html", {"reports": page, "page": page})
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)

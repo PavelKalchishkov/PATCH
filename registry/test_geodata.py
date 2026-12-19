@@ -391,3 +391,83 @@ class GeodataImportTests(TestCase):
                 [json.dumps(features, ensure_ascii=False)],
             )
             self.assertEqual(cur.fetchall(), [])
+
+    def test_batch_geodata_import_skips_unchanged_updates_handles_duplicate_codes_and_name_swaps(self):
+        from unittest.mock import patch
+        from django.test.utils import CaptureQueriesContext
+        from registry import geodata_import
+
+        zones_v1 = [
+            {"type": "Feature", "id": "sw-1", "properties": {"name": "Зона Алфа", "code": "DUPCODE"},
+             "geometry": _poly(25.80, 43.80, 25.82, 43.82)},
+            {"type": "Feature", "id": "sw-2", "properties": {"name": "Зона Бета", "code": "DUPCODE"},
+             "geometry": _poly(25.82, 43.80, 25.84, 43.82)},
+        ]
+        segments_v1 = [
+            {"id": 501, "group": "street", "kind": "residential", "bg": "ул. Първа",
+             "geometry": {"type": "LineString", "coordinates": [[25.805, 43.81], [25.810, 43.81]]}},
+            {"id": 502, "group": "street", "kind": "residential", "bg": "ул. Първа",
+             "geometry": {"type": "LineString", "coordinates": [[25.810, 43.81], [25.815, 43.81]]}},
+            {"id": 503, "group": "street", "kind": "residential", "bg": "ул. Втора",
+             "geometry": {"type": "LineString", "coordinates": [[25.805, 43.815], [25.815, 43.815]]}},
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            zp1, sp1 = self._write_snapshot(tmp, zones_v1, segments_v1, "b1")
+            # Put fallback timestamp and source_sha256 in zones_doc only.
+            zdoc = json.loads(zp1.read_text(encoding="utf-8"))
+            zdoc["osm_timestamp"] = "2026-10-01T12:00:00Z"
+            zdoc["source_sha256"] = "f" * 64
+            zp1.write_text(json.dumps(zdoc, ensure_ascii=False), encoding="utf-8")
+            with gzip.open(sp1, "rt", encoding="utf-8") as fh:
+                sdoc = json.load(fh)
+            sdoc.pop("osm_timestamp", None)
+            sdoc.pop("source_sha256", None)
+            with gzip.open(sp1, "wt", encoding="utf-8") as fh:
+                json.dump(sdoc, fh, ensure_ascii=False)
+
+            with patch.object(geodata_import, "STREET_IMPORT_BATCH_SIZE", 1):
+                r1 = import_geodata(zp1, sp1, version_name="Batch V1")
+            self.assertEqual((r1.zones_added, r1.streets_added), (2, 2))
+            v1 = GeodataVersion.objects.get(name="Batch V1")
+            self.assertEqual(v1.source_sha256, "f" * 64)
+            self.assertIsNotNone(v1.source_timestamp)
+            z1, z2 = Zone.objects.get(external_id="sw-1"), Zone.objects.get(external_id="sw-2")
+            self.assertNotEqual(z1.code, z2.code)
+
+            # New snapshot version with identical zones/streets must execute 0 UPDATEs on zones/streets.
+            zp_same = tmp / "zones_same.geojson"
+            zdoc_same = {**zdoc, "note": "new snapshot hash"}
+            zp_same.write_text(json.dumps(zdoc_same, ensure_ascii=False), encoding="utf-8")
+            with CaptureQueriesContext(connection) as ctx, \
+                    patch.object(geodata_import, "STREET_IMPORT_BATCH_SIZE", 1):
+                r_same = import_geodata(zp_same, sp1, version_name="Batch V1 Copy")
+            self.assertEqual((r_same.zones_updated, r_same.zones_unchanged), (0, 2))
+            self.assertEqual((r_same.streets_updated, r_same.streets_unchanged), (0, 2))
+            zone_updates = [q["sql"] for q in ctx if q["sql"].lstrip().upper().startswith('UPDATE "ZONES"')]
+            street_updates = [q["sql"] for q in ctx if q["sql"].lstrip().upper().startswith('UPDATE "STREETS"')]
+            self.assertEqual(zone_updates, [])
+            self.assertEqual(street_updates, [])
+
+            # Swapping zone names and street names in place must succeed without IntegrityError.
+            zones_swap = [
+                {"type": "Feature", "id": "sw-1", "properties": {"name": "Зона Бета", "code": z1.code},
+                 "geometry": _poly(25.80, 43.80, 25.82, 43.82)},
+                {"type": "Feature", "id": "sw-2", "properties": {"name": "Зона Алфа", "code": z2.code},
+                 "geometry": _poly(25.82, 43.80, 25.84, 43.82)},
+            ]
+            segments_swap = [
+                {"id": 501, "group": "street", "kind": "residential", "bg": "ул. Втора",
+                 "geometry": {"type": "LineString", "coordinates": [[25.805, 43.81], [25.810, 43.81]]}},
+                {"id": 502, "group": "street", "kind": "residential", "bg": "ул. Втора",
+                 "geometry": {"type": "LineString", "coordinates": [[25.810, 43.81], [25.815, 43.81]]}},
+                {"id": 503, "group": "street", "kind": "residential", "bg": "ул. Първа",
+                 "geometry": {"type": "LineString", "coordinates": [[25.805, 43.815], [25.815, 43.815]]}},
+            ]
+            zp_swap, sp_swap = self._write_snapshot(tmp, zones_swap, segments_swap, "swap")
+            r_swap = import_geodata(zp_swap, sp_swap, version_name="Batch Swap")
+            self.assertEqual((r_swap.zones_updated, r_swap.streets_updated), (2, 2))
+            z1.refresh_from_db()
+            z2.refresh_from_db()
+            self.assertEqual((z1.name_bg, z2.name_bg), ("Зона Бета", "Зона Алфа"))

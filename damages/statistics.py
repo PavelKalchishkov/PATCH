@@ -295,39 +295,64 @@ def zone(request, zone_id):
     area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id)
     with connection.cursor() as cursor:
         cursor.execute("""
-            SELECT c.category, count(*) FROM patch_public_map m
-            JOIN damage_catalog c ON c.damage_code = m.damage_code
-            WHERE m.zone_id = %s GROUP BY c.category
-        """, [area.pk])
-        counts = dict(cursor.fetchall())
-        cursor.execute("""
-            WITH totals AS (
-                SELECT street_id, count(*) AS reports FROM patch_public_map
-                WHERE zone_id = %s GROUP BY street_id
-            ), locations AS (
+            WITH zone_reports AS MATERIALIZED (
+                SELECT m.id, m.street_id, m.status, m.created_at, c.category,
+                       d.id AS detection_id, d.estimated_repair_cost AS cost
+                FROM patch_public_map m
+                JOIN damage_catalog c ON c.damage_code = m.damage_code
+                LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
+                WHERE m.zone_id = %s
+            ),
+            category_counts AS (
+                SELECT category, count(*) AS cnt
+                FROM zone_reports
+                GROUP BY category
+            ),
+            street_stats AS (
+                SELECT street_id,
+                       count(*) AS reports,
+                       count(*) FILTER (WHERE status <> 'repaired') AS pending,
+                       count(detection_id) FILTER (WHERE status <> 'repaired') AS estimated,
+                       sum(cost) FILTER (WHERE status <> 'repaired') AS cost
+                FROM zone_reports
+                GROUP BY street_id
+            ),
+            newest_photos AS (
+                SELECT street_id, array_agg(id ORDER BY place) AS photos
+                FROM (
+                    SELECT street_id, id,
+                           row_number() OVER (PARTITION BY street_id ORDER BY created_at DESC, id) AS place
+                    FROM zone_reports
+                ) ranked
+                WHERE place <= 3
+                GROUP BY street_id
+            ),
+            locations AS (
                 SELECT id, street_type || ' ' || name_bg AS name FROM streets WHERE zone_id = %s
-                UNION ALL SELECT NULL, NULL WHERE EXISTS (SELECT FROM totals WHERE street_id IS NULL)
+                UNION ALL
+                SELECT NULL, NULL WHERE EXISTS (SELECT 1 FROM street_stats WHERE street_id IS NULL)
             )
-            SELECT l.id, l.name, COALESCE(t.reports, 0), COALESCE(b.report_count, 0),
-                   COALESCE(b.report_count - b.estimated_reports, 0),
-                   CASE WHEN b.report_count IS NULL THEN 0 ELSE b.estimated_eur END
+            SELECT l.id,
+                   l.name,
+                   COALESCE(t.reports, 0) AS reports,
+                   COALESCE(t.pending, 0) AS pending,
+                   COALESCE(t.pending - t.estimated, 0) AS missing,
+                   CASE WHEN COALESCE(t.pending, 0) = 0 THEN 0 ELSE t.cost END AS cost,
+                   COALESCE(p.photos, ARRAY[]::uuid[]) AS photos,
+                   (SELECT COALESCE(json_object_agg(category, cnt), '{}'::json) FROM category_counts) AS categories
             FROM locations l
-            LEFT JOIN totals t ON t.street_id IS NOT DISTINCT FROM l.id
-            LEFT JOIN patch_street_budget b ON b.zone_id = %s AND b.street_id IS NOT DISTINCT FROM l.id
+            LEFT JOIN street_stats t ON t.street_id IS NOT DISTINCT FROM l.id
+            LEFT JOIN newest_photos p ON p.street_id IS NOT DISTINCT FROM l.id
             ORDER BY COALESCE(t.reports, 0) DESC, l.name NULLS LAST, l.id
-        """, [area.pk, area.pk, area.pk])
-        rows = cursor.fetchall()
-        # The three newest reports of each street, shown as small photos.
-        cursor.execute("""
-            SELECT street_id, id FROM (
-                SELECT street_id, id, row_number() OVER (PARTITION BY street_id ORDER BY created_at DESC, id) AS place
-                FROM patch_public_map WHERE zone_id = %s
-            ) newest WHERE place <= 3 ORDER BY street_id, place
-        """, [area.pk])
-        photos = {}
-        for street_id, report_id in cursor.fetchall():
-            photos.setdefault(street_id, []).append(report_id)
-    streets = [(*row, photos.get(row[0], [])) for row in rows]
+        """, [area.pk, area.pk])
+        fetched = cursor.fetchall()
+    if fetched:
+        raw_counts = fetched[0][7]
+        counts = json.loads(raw_counts) if isinstance(raw_counts, str) else (raw_counts or {})
+        streets = [(*row[:6], list(row[6])) for row in fetched]
+    else:
+        counts = {}
+        streets = []
     return render(request, "damages/stat_zone.html", {
         "zone": area, "streets": streets,
         "categories": [(label, counts.get(code, 0)) for code, label in CATEGORY_NAMES.items()],

@@ -13,7 +13,7 @@
     </a>
     <a class="tab {% if tab == 'repairs' %}is-active{% endif %}" href="?tab=repairs" role="tab"
        aria-selected="{% if tab == 'repairs' %}true{% else %}false{% endif %}">
-      {% trans "Repairs" %} <span class="tab-count">{{ repairs|length }}</span>
+      {% trans "Repairs" %} <span class="tab-count">{{ repairs_count }}</span>
     </a>
   </nav>
 
@@ -83,6 +83,13 @@
       {% endfor %}
     </tbody>
   </table>
+  {% endif %}
+  {% if page.has_other_pages %}
+    <p class="inbox-pages">
+      {% if page.has_previous %}<a href="?tab={{ tab }}&amp;page={{ page.previous_page_number }}">← {{ page.previous_page_number }}</a>{% endif %}
+      <span>{{ page.number }} / {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a href="?tab={{ tab }}&amp;page={{ page.next_page_number }}">{{ page.next_page_number }} →</a>{% endif %}
+    </p>
   {% endif %}
 </section>
 {% endblock %}

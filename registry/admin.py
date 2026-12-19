@@ -54,6 +54,7 @@ class ContractorAdmin(admin.ModelAdmin):
 class ContractAdmin(admin.ModelAdmin):
     list_display = ("contract_number", "contractor", "valid_from", "valid_until", "is_active")
     list_filter = ("is_active", "valid_until")
+    list_select_related = ("contractor",)
     search_fields = ("contract_number", "contractor__company_name")
     inlines = [ContractCategoryInline]
 
@@ -86,6 +87,7 @@ class PriceBookAdmin(ReadOnlyAdmin):
 class PriceEntryAdmin(ReadOnlyAdmin):
     list_display = ("number", "book", "category", "name", "unit", "low", "rate", "high", "source")
     list_filter = ("book", "category", "source")
+    list_select_related = ("book",)
     ordering = ("book", "number")
     search_fields = ("name", "note")
 
@@ -101,6 +103,7 @@ class GeodataVersionAdmin(ReadOnlyAdmin):
 class ZoneAdmin(gis_admin.GISModelAdmin):
     list_display = ("code", "name_bg", "is_active", "is_closed", "external_id", "source_version", "created_at")
     list_filter = ("is_active", "is_closed", "source_version")
+    list_select_related = ("source_version",)
     search_fields = ("code", "name_bg", "external_id")
 
 
@@ -108,6 +111,7 @@ class ZoneAdmin(gis_admin.GISModelAdmin):
 class StreetAdmin(gis_admin.GISModelAdmin):
     list_display = ("street_type", "name_bg", "zone", "road_class", "is_active", "source_version")
     list_filter = ("is_active", "zone", "street_type", "source_version")
+    list_select_related = ("zone", "source_version")
     search_fields = ("name_bg", "external_id")
 
 
@@ -115,6 +119,7 @@ class StreetAdmin(gis_admin.GISModelAdmin):
 class RoadReportAdmin(ReadOnlyAdmin):
     list_display = ("id", "catalog", "zone", "street", "status", "official_priority", "created_at")
     list_filter = ("status", "official_priority", "zone")
+    list_select_related = ("catalog", "zone", "street")
     search_fields = ("id", "citizen_description")
 
 
@@ -122,4 +127,5 @@ class RoadReportAdmin(ReadOnlyAdmin):
 class RepairTaskAdmin(ReadOnlyAdmin):
     list_display = ("task_number", "contract", "status", "deadline", "assigned_by_user", "created_at")
     list_filter = ("status",)
+    list_select_related = ("contract__contractor", "assigned_by_user")
     search_fields = ("task_number", "contract__contract_number")
