@@ -343,7 +343,7 @@ class RepairTask(UUIDRecord):
     STATUS_LABELS = {
         "assigned": _("Assigned"), "accepted": _("Accepted"), "postpone_requested": _("Postponement requested"),
         "declined": _("Task declined"), "cancelled": _("Task cancelled"), "approved": _("Approved"),
-        "completed_pending_inspection": _("Awaiting inspection"), "inspection_accepted": _("Inspection passed"),
+        "completed_pending_inspection": _("Awaiting inspection"), "inspection_accepted": _("Visit accepted"),
         "inspection_declined": _("Inspection failed"), "rework_required": _("Rework required"),
     }
 
@@ -361,9 +361,9 @@ class RepairTask(UUIDRecord):
         """The few steps people care about, whatever the exact database status."""
         if self.status in {"declined", "cancelled"}:
             return "closed"
-        if self.status in {"approved", "inspection_accepted"}:
+        if self.status == "approved":
             return "done"
-        if self.status == "completed_pending_inspection":
+        if self.status in {"completed_pending_inspection", "inspection_accepted"}:
             return "check"
         if self.started_at or self.status in {"rework_required", "inspection_declined"}:
             return "progress"
@@ -416,6 +416,14 @@ class RepairTask(UUIDRecord):
                 Q(contractor_explanation__isnull=False, contractor_explanation__regex=r"\S"), name="task_needs_explanation"),
             models.CheckConstraint(condition=~Q(status="cancelled") |
                 Q(cancellation_reason__isnull=False, cancellation_reason__regex=r"\S"), name="task_cancellation_reason"),
+            models.CheckConstraint(
+                condition=Q(finish_from__isnull=True) | Q(finish_to__isnull=True) | Q(finish_to__gte=F("finish_from")),
+                name="finish_range_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(requested_from__isnull=True) | Q(requested_to__isnull=True) | Q(requested_to__gte=F("requested_from")),
+                name="requested_range_valid",
+            ),
         ]
 
 
@@ -443,6 +451,9 @@ class TaskInspection(UUIDRecord):
     contractor_proof_image_url = models.URLField(max_length=2048)
     contractor_notes = models.TextField(null=True, blank=True)
     submitted_at = models.DateTimeField(db_default=Now())
+    visit_inspector_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
     inspector_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True)
     inspection_accepted = models.BooleanField(null=True)
     inspection_image_url = models.URLField(max_length=2048, null=True)

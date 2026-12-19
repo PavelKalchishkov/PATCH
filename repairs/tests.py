@@ -4,10 +4,10 @@ from unittest.mock import patch
 
 from django.contrib.gis.geos import Point
 from django.core.management import call_command
-from django.db import DatabaseError, transaction
+from django.db import DatabaseError, IntegrityError, transaction
 from django.test import TestCase
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from accounts.models import User, UserRole
 from registry import workflow
@@ -197,3 +197,176 @@ class RepairsSecurityTests(TestCase):
         )
         self.assertRedirects(res, reverse("repairs:available"))
         self.assertFalse(RepairTask.objects.filter(repairtaskitem__report=second).exists())
+
+
+class WorkflowStageOneTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_patch", stdout=StringIO())
+        call_command("seed_geography", stdout=StringIO())
+        cls.citizen = User.objects.get(email="citizen@patch.local")
+        cls.official = User.objects.get(email="inspector@patch.local")
+        cls.other_official = User.objects.create_user(
+            email="inspector2@example.test", full_name="Inspector Two", role=UserRole.MUNICIPAL_OFFICIAL
+        )
+        cls.admin = User.objects.get(email="admin@patch.local")
+        cls.worker = User.objects.get(email="contractor@patch.local")
+        cls.catalog = DamageCatalog.objects.get(damage_code="POTHOLE")
+        cls.contract = Contract.objects.get(contract_number="PATCH-DEMO-ROAD")
+
+    def _verified_report(self, lon=25.95):
+        report = workflow.submit(
+            self.citizen.pk, self.catalog.pk, Point(lon, 43.84, srid=4326), f"https://private.example/r-{lon}"
+        )
+        workflow.moderate(self.official.pk, report.pk, "verified", "OK")
+        return report
+
+    def test_accepting_inspection_visit_keeps_task_in_check_stage_and_preserves_notes_and_inspector(self):
+        report = self._verified_report(25.9501)
+        task = workflow.assign(
+            self.official.pk, "PATCH-VISIT-CHECK", self.contract.pk, [report.pk], timezone.now() + timedelta(days=5)
+        )
+        today = timezone.localdate()
+        workflow.start(self.worker.pk, task.pk, today, today + timedelta(days=2))
+        item = task.repairtaskitem_set.get()
+        attempt = workflow.submit_proof(self.worker.pk, item.pk, "https://private.example/proof-visit")
+
+        workflow.inspect(self.official.pk, attempt.pk, accept_visit=True, positive=None, notes="Оглед на място")
+        task.refresh_from_db()
+        attempt.refresh_from_db()
+        with translation.override("en"):
+            self.assertEqual(task.status, "inspection_accepted")
+            self.assertEqual(task.stage, "check")
+            self.assertEqual(str(task.stage_label), "Waiting for check")
+            self.assertEqual(str(task.status_label), "Visit accepted")
+        self.assertIsNone(task.completed_at)
+        self.assertEqual(attempt.visit_inspector_user_id, self.official.pk)
+
+        with self.assertRaises(ValueError):
+            workflow.inspect(self.other_official.pk, attempt.pk, accept_visit=True, positive=None, notes="Duplicate")
+
+        workflow.inspect(
+            self.other_official.pk, attempt.pk, accept_visit=True, positive=True,
+            photo="https://private.example/control-visit", notes=""
+        )
+        task.refresh_from_db()
+        attempt.refresh_from_db()
+        self.assertEqual(task.status, "approved")
+        self.assertEqual(task.stage, "done")
+        self.assertIsNotNone(task.completed_at)
+        self.assertEqual(attempt.inspection_data_notes, "Оглед на място")
+        self.assertEqual(attempt.visit_inspector_user_id, self.official.pk)
+        self.assertEqual(attempt.inspector_user_id, self.other_official.pk)
+
+    def test_multi_item_task_preserves_inspection_declined_on_second_proof(self):
+        r1 = self._verified_report(25.9502)
+        r2 = self._verified_report(25.9503)
+        task = workflow.assign(
+            self.official.pk, "PATCH-MULTI-DECLINE", self.contract.pk, [r1.pk, r2.pk], timezone.now() + timedelta(days=5)
+        )
+        today = timezone.localdate()
+        workflow.start(self.worker.pk, task.pk, today, today + timedelta(days=2))
+        items = list(task.repairtaskitem_set.order_by("pk"))
+
+        a1 = workflow.submit_proof(self.worker.pk, items[0].pk, "https://private.example/m-proof-1")
+        workflow.inspect(self.official.pk, a1.pk, accept_visit=False, positive=None, notes="No access")
+        task.refresh_from_db()
+        self.assertEqual(task.status, "inspection_declined")
+
+        workflow.submit_proof(self.worker.pk, items[1].pk, "https://private.example/m-proof-2")
+        task.refresh_from_db()
+        self.assertEqual(task.status, "inspection_declined")
+
+    def test_decide_dates_blocked_for_approved_task_and_cleared_on_approval(self):
+        report = self._verified_report(25.9504)
+        task = workflow.assign(
+            self.official.pk, "PATCH-DATES-APPROVED", self.contract.pk, [report.pk], timezone.now() + timedelta(days=5)
+        )
+        today = timezone.localdate()
+        workflow.start(self.worker.pk, task.pk, today, today + timedelta(days=2))
+        workflow.request_dates(self.worker.pk, task.pk, today + timedelta(days=1), today + timedelta(days=4), "Rain")
+        item = task.repairtaskitem_set.get()
+        attempt = workflow.submit_proof(self.worker.pk, item.pk, "https://private.example/dates-proof")
+        workflow.inspect(
+            self.official.pk, attempt.pk, accept_visit=True, positive=True, photo="https://private.example/dates-control"
+        )
+        task.refresh_from_db()
+        self.assertEqual(task.status, "approved")
+        self.assertIsNone(task.requested_to)
+
+        self.client.force_login(self.admin)
+        dates_tab = self.client.get(reverse("repairs:assignments") + "?tab=dates")
+        self.assertNotContains(dates_tab, task.task_number)
+
+        with self.assertRaises(ValueError):
+            workflow.decide_dates(self.admin.pk, task.pk, True)
+        res = self.client.post(reverse("repairs:decide_dates", args=[task.pk]), {"decision": "approve"})
+        self.assertRedirects(res, reverse("repairs:assignment", args=[task.pk]))
+
+    def test_contractor_start_cannot_extend_assigned_deadline_and_assignment_respects_contract_expiry(self):
+        report = self._verified_report(25.9505)
+        self.client.force_login(self.official)
+        too_late_contract = self.contract.valid_until + timedelta(days=5)
+        bad_assign = self.client.post(reverse("repairs:assign"), {
+            "contract": str(self.contract.pk),
+            "reports": [str(report.pk)],
+            "deadline": f"{too_late_contract:%Y-%m-%d}T12:00",
+        })
+        self.assertEqual(bad_assign.status_code, 400)
+        self.assertIn("deadline", bad_assign.context["form"].errors)
+
+        assigned_deadline = timezone.now() + timedelta(days=3)
+        task = workflow.assign(self.official.pk, "PATCH-DEADLINE-CAP", self.contract.pk, [report.pk], assigned_deadline)
+        today = timezone.localdate()
+        too_late = timezone.localdate(assigned_deadline) + timedelta(days=10)
+        with self.assertRaises(ValueError):
+            workflow.start(self.worker.pk, task.pk, today, too_late)
+        self.client.force_login(self.worker)
+        res = self.client.post(reverse("repairs:start", args=[task.pk]), {
+            "finish_from": str(today),
+            "finish_to": str(too_late),
+        })
+        self.assertRedirects(res, reverse("repairs:assignments"))
+        task.refresh_from_db()
+        self.assertEqual(task.status, "assigned")
+        self.assertEqual(task.deadline, assigned_deadline)
+
+        valid_to = timezone.localdate(assigned_deadline)
+        workflow.start(self.worker.pk, task.pk, today, valid_to)
+        task.refresh_from_db()
+        self.assertLessEqual(task.deadline, assigned_deadline)
+
+    def test_workflow_validation_edge_cases(self):
+        report = self._verified_report(25.9506)
+        with self.assertRaises(ValueError):
+            workflow.prioritize(self.official.pk, report.pk, "invalid", "Reason")
+
+        task = workflow.assign(
+            self.official.pk, "PATCH-EDGE-CASES", self.contract.pk, [report.pk], timezone.now() + timedelta(days=5)
+        )
+        today = timezone.localdate()
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            RepairTask.objects.filter(pk=task.pk).update(finish_from=today + timedelta(days=3), finish_to=today + timedelta(days=1))
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            RepairTask.objects.filter(pk=task.pk).update(requested_from=today + timedelta(days=4), requested_to=today + timedelta(days=2))
+
+        RepairTask.objects.filter(pk=task.pk).update(finish_from=today, finish_to=today + timedelta(days=2))
+        workflow.revise(self.official.pk, task.pk, timezone.now() + timedelta(days=6), "Updated", "Rescheduled")
+        task.refresh_from_db()
+        self.assertIsNone(task.finish_from)
+        self.assertIsNone(task.finish_to)
+
+        with self.assertRaises(ValueError):
+            workflow.cancel(self.official.pk, task.pk, "   ")
+        workflow.cancel(self.official.pk, task.pk, "Cancelled by inspector")
+        with self.assertRaises(ValueError):
+            workflow.cancel(self.official.pk, task.pk, "Double cancel")
+
+        r2 = self._verified_report(25.9507)
+        t2 = workflow.assign(
+            self.official.pk, "PATCH-DECLINE-REASON", self.contract.pk, [r2.pk], timezone.now() + timedelta(days=5)
+        )
+        workflow.start(self.worker.pk, t2.pk, today, today + timedelta(days=2))
+        attempt = workflow.submit_proof(self.worker.pk, t2.repairtaskitem_set.get().pk, "https://private.example/p-dec")
+        with self.assertRaises(ValueError):
+            workflow.inspect(self.official.pk, attempt.pk, accept_visit=False, positive=None, notes="   ")

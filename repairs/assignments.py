@@ -59,7 +59,9 @@ class AssignmentForm(forms.Form):
 
     def clean(self):
         data = super().clean()
-        contract, reports = data.get("contract"), data.get("reports")
+        contract, reports, deadline = data.get("contract"), data.get("reports"), data.get("deadline")
+        if contract and deadline and timezone.localdate(deadline) > contract.valid_until:
+            self.add_error("deadline", _("Deadline cannot be after the contract expires."))
         if contract and reports:
             scope = set(contract.contractcategory_set.values_list("category", flat=True))
             if any(report.catalog.category not in scope for report in reports):
@@ -112,7 +114,7 @@ def listing(request):
         groups[stage] = [task for task in tasks if task.stage == stage]
     labels = {"all": _("All"), **RepairTask.STAGE_LABELS}
     if request.user.is_admin_role:
-        groups["dates"] = [task for task in tasks if task.requested_to and task.stage != "closed"]
+        groups["dates"] = [task for task in tasks if task.requested_to and task.stage not in {"closed", "done"}]
         labels["dates"] = _("Date requests")
     tab = request.GET.get("tab")
     if tab not in groups:
@@ -127,6 +129,10 @@ class DatesForm(forms.Form):
 
     new_work = True  # a first estimate cannot start in the past
 
+    def __init__(self, *args, max_date=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.max_date = max_date
+
     def clean(self):
         data = super().clean()
         first, last = data.get("finish_from"), data.get("finish_to")
@@ -136,6 +142,8 @@ class DatesForm(forms.Form):
                 self.add_error("finish_to", _("The second date can't be before the first."))
             elif (first if self.new_work else last) < today:
                 self.add_error("finish_from" if self.new_work else "finish_to", _("Choose a date that hasn't passed."))
+            elif self.max_date and last > self.max_date:
+                self.add_error("finish_to", _("Finish date cannot be later than the assigned deadline."))
             elif last > today + timedelta(days=365):
                 self.add_error("finish_to", _("Choose a date within a year."))
         return data
@@ -187,7 +195,7 @@ def start(request, task_id):
     dates = {}
     if not task.finish_to:
         # A task an inspector assigned has no dates yet, so they are asked for with Start.
-        form = DatesForm(request.POST)
+        form = DatesForm(request.POST, max_date=timezone.localdate(task.deadline))
         if not form.is_valid():
             messages.error(request, " ".join(error for errors in form.errors.values() for error in errors))
             return redirect("repairs:assignments")
@@ -238,7 +246,7 @@ def decide_dates(request, task_id):
     task = get_object_or_404(RepairTask, pk=task_id)
     try:
         workflow.decide_dates(request.user.pk, task.pk, request.POST["decision"] == "approve")
-    except ValueError:
+    except (ValueError, DatabaseError):
         messages.error(request, _("The assignment changed. Reopen it before submitting."))
     return redirect("repairs:assignment", task.pk)
 

@@ -15,6 +15,8 @@
 
 ## Етап 1. Статусна машина и срокове на ремонтите
 
+**Етапът е реализиран и проверен.**
+
 - **Корекция на `inspection_accepted` ([registry/models.py](../../registry/models.py), [0004_up.sql](../../registry/migrations/sql/0004_up.sql)):**
   - Преместете `"inspection_accepted"` от етап `"done"` в етап `"check"` в `RepairTask.stage` и променете етикета му от `"Inspection passed"` на `"Visit accepted"` / `"Одобрен оглед"`.
   - Прегледайте тригера `patch_sync_inspection`, така че `completed_at` да се попълва едва при окончателно одобрение (`'approved'`), а не при междинно приемане на посещение.

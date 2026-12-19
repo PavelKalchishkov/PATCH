@@ -4,8 +4,8 @@
     {% if task.stage == "reserved" %}
       <form method="post" action="{% url 'repairs:start' task.pk %}" class="task-start">{% csrf_token %}
         {% if not task.finish_to %}
-          <label>{% trans "Finished no earlier than" %} <input class="input" type="date" name="finish_from" required></label>
-          <label>{% trans "Finished no later than" %} <input class="input" type="date" name="finish_to" required></label>
+          <label>{% trans "Finished no earlier than" %} <input class="input" type="date" name="finish_from" max="{{ task.deadline|date:'Y-m-d' }}" required></label>
+          <label>{% trans "Finished no later than" %} <input class="input" type="date" name="finish_to" max="{{ task.deadline|date:'Y-m-d' }}" required></label>
         {% endif %}
         <button class="btn" type="submit">{% trans "Start work" %}</button>
       </form>

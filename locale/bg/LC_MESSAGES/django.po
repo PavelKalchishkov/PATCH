@@ -2,12 +2,12 @@
 # Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
 # This file is distributed under the same license as the PACKAGE package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
-# 
+#
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-18 18:03+0200\n"
+"POT-Creation-Date: 2026-12-19 15:23+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -662,10 +662,10 @@ msgstr "Прекратена задача"
 msgid "Approved"
 msgstr "Одобрена"
 
-#: registry/models.py:346 repairs/inspections.py:34 repairs/notifications.py:41
-#: templates/repairs/assignment_detail.html:33
-msgid "Inspection passed"
-msgstr "Приета при оглед"
+#: registry/models.py:346 repairs/notifications.py:40
+#: templates/repairs/assignment_detail.html:36
+msgid "Visit accepted"
+msgstr "Приет оглед"
 
 #: registry/models.py:347
 msgid "Inspection failed"
@@ -870,91 +870,99 @@ msgstr "Договор"
 msgid "Verified reports"
 msgstr "Потвърдени сигнали"
 
-#: repairs/assignments.py:41 repairs/assignments.py:264
+#: repairs/assignments.py:41 repairs/assignments.py:272
 msgid "Deadline"
 msgstr "Краен срок"
 
-#: repairs/assignments.py:42 repairs/assignments.py:266
+#: repairs/assignments.py:42 repairs/assignments.py:274
 #: templates/repairs/assignment_detail.html:15
 msgid "Instructions"
 msgstr "Указания"
 
-#: repairs/assignments.py:57 repairs/assignments.py:271
+#: repairs/assignments.py:57 repairs/assignments.py:279
 msgid "Choose a future deadline."
 msgstr "Изберете бъдещ краен срок."
 
-#: repairs/assignments.py:66
+#: repairs/assignments.py:64
+msgid "Deadline cannot be after the contract expires."
+msgstr "Крайният срок не може да е след изтичането на договора."
+
+#: repairs/assignments.py:68
 msgid "The contract must cover every selected report."
 msgstr "Договорът трябва да покрива категориите на всички избрани сигнали."
 
-#: repairs/assignments.py:84
+#: repairs/assignments.py:86
 msgid "Assignment changed. Check the contract and available reports."
 msgstr "Данните за възлагане са променени. Проверете договора и наличните сигнали."
 
-#: repairs/assignments.py:113 templates/damages/map.html:64
+#: repairs/assignments.py:115 templates/damages/map.html:64
 #: templates/repairs/notifications.html:15
 msgid "All"
 msgstr "Всички"
 
-#: repairs/assignments.py:116
+#: repairs/assignments.py:118
 msgid "Date requests"
 msgstr "Искания за срок"
 
-#: repairs/assignments.py:125
+#: repairs/assignments.py:127
 msgid "Finished no earlier than"
 msgstr "Завършен не по-рано от"
 
-#: repairs/assignments.py:126
+#: repairs/assignments.py:128
 msgid "Finished no later than"
 msgstr "Завършен не по-късно от"
 
-#: repairs/assignments.py:136
+#: repairs/assignments.py:142
 msgid "The second date can't be before the first."
 msgstr "Втората дата не може да е преди първата."
 
-#: repairs/assignments.py:138
+#: repairs/assignments.py:144
 msgid "Choose a date that hasn't passed."
 msgstr "Изберете дата, която не е минала."
 
-#: repairs/assignments.py:140
+#: repairs/assignments.py:146
+msgid "Finish date cannot be later than the assigned deadline."
+msgstr "Крайната дата не може да е по-късно от възложения срок."
+
+#: repairs/assignments.py:148
 msgid "Choose a date within a year."
 msgstr "Изберете дата в рамките на една година."
 
-#: repairs/assignments.py:146
+#: repairs/assignments.py:154
 msgid "Why do the dates need to change?"
 msgstr "Защо трябва да се променят датите?"
 
-#: repairs/assignments.py:162 repairs/assignments.py:169
+#: repairs/assignments.py:170 repairs/assignments.py:177
 msgid "That report can't be reserved any more."
 msgstr "Този сигнал вече не може да бъде запазен."
 
-#: repairs/assignments.py:171
+#: repairs/assignments.py:179
 msgid "Reserved. Start the work from here when you're ready."
 msgstr "Запазено. Започнете работата оттук, когато сте готови."
 
-#: repairs/assignments.py:198 repairs/assignments.py:211
-#: repairs/assignments.py:242 repairs/assignments.py:299
+#: repairs/assignments.py:206 repairs/assignments.py:219
+#: repairs/assignments.py:250 repairs/assignments.py:307
 #: repairs/inspections.py:53 repairs/proofs.py:43 repairs/proofs.py:50
 msgid "The assignment changed. Reopen it before submitting."
 msgstr "Задачата е променена. Отворете я отново преди запис."
 
-#: repairs/assignments.py:213
+#: repairs/assignments.py:221
 msgid "Reservation cancelled. The report is available again."
 msgstr "Резервацията е отказана. Сигналът отново е свободен."
 
-#: repairs/assignments.py:227
+#: repairs/assignments.py:235
 msgid "Sent to the admin. The old dates stay until it is approved."
 msgstr "Изпратено до администратора. Старите дати остават, докато не бъде одобрено."
 
-#: repairs/assignments.py:246
+#: repairs/assignments.py:254
 msgid "Revise assignment"
 msgstr "Промени възлагането"
 
-#: repairs/assignments.py:246
+#: repairs/assignments.py:254
 msgid "Cancel assignment"
 msgstr "Прекрати възлагането"
 
-#: repairs/assignments.py:262 reports/forms.py:26
+#: repairs/assignments.py:270 reports/forms.py:26
 #: templates/repairs/approval_result.html:28 templates/reports/detail.html:180
 #: templates/reports/moderation_result.html:36
 #: templates/reports/registry_detail.html:89
@@ -1041,6 +1049,11 @@ msgstr "Въведете мотив."
 msgid "Inspection result"
 msgstr "Резултат от огледа"
 
+#: repairs/inspections.py:34 repairs/notifications.py:41
+#: templates/repairs/assignment_detail.html:33
+msgid "Inspection passed"
+msgstr "Приета при оглед"
+
 #: repairs/inspections.py:35 templates/repairs/assignment_detail.html:38
 msgid "Control photo"
 msgstr "Контролна снимка"
@@ -1089,10 +1102,6 @@ msgstr "Проверката е одобрена"
 #: repairs/notifications.py:16
 msgid "Inspection rejected"
 msgstr "Проверката е отхвърлена"
-
-#: repairs/notifications.py:40 templates/repairs/assignment_detail.html:36
-msgid "Visit accepted"
-msgstr "Приет оглед"
 
 #: repairs/notifications.py:41 templates/repairs/assignment_detail.html:35
 msgid "Visit declined"

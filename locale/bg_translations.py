@@ -1203,4 +1203,6 @@ BG = {
     "If you didn't request this, you can ignore this email and your password won't change.": "Ако не сте искали това, можете да игнорирате този имейл и паролата ви няма да се промени.",
     "Invalid decision": "Невалидно решение.",
     "Priority override must be between 1 and 4.": "Приоритетът трябва да е между 1 и 4.",
+    "Deadline cannot be after the contract expires.": "Крайният срок не може да е след изтичането на договора.",
+    "Finish date cannot be later than the assigned deadline.": "Крайната дата не може да е по-късно от възложения срок.",
 }

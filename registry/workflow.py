@@ -1,13 +1,13 @@
 """Trusted backend operations. Pass the authenticated user's id, never a client-supplied identity."""
 from contextlib import contextmanager
-from datetime import datetime, time
+from datetime import datetime, time, timedelta
 from uuid import uuid4
 
 from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import User
-from .models import Contract, Notification, RepairTask, RepairTaskItem, RoadReport, TaskInspection
+from .models import Contract, Notification, PRIORITY_LABELS, RepairTask, RepairTaskItem, RoadReport, TaskInspection
 
 
 @contextmanager
@@ -48,6 +48,8 @@ def moderate(user_id, report_id, status, note):
 
 
 def prioritize(user_id, report_id, priority, reason):
+    if priority not in PRIORITY_LABELS:
+        raise ValueError("Invalid priority")
     if not reason.strip():
         raise ValueError("Priority change requires a reason")
     with acting(user_id, {"municipal_official"}, reason):
@@ -97,7 +99,7 @@ def assign(user_id, number, contract_id, report_ids, deadline, instructions=""):
 
 
 def end_of_day(day):
-    return timezone.make_aware(datetime.combine(day, time(23, 59)))
+    return timezone.make_aware(datetime.combine(day, time(23, 59, 59)))
 
 
 def contracts_in_force(contractor_id):
@@ -146,6 +148,10 @@ def _contract_for(contractor, category):
 
 def reserve(user_id, report_id, finish_from, finish_to):
     """A contractor takes a verified report. The inspector who approved it looks after the task."""
+    if finish_to < finish_from:
+        raise ValueError("Finish date cannot be before start date")
+    if finish_to < timezone.localdate():
+        raise ValueError("Finish date has already passed")
     with acting(user_id, {"contractor"}, "Reserved by contractor") as actor:
         report = RoadReport.objects.select_for_update(of=("self",)).select_related("catalog").get(pk=report_id)
         if report.status != "verified":
@@ -156,8 +162,12 @@ def reserve(user_id, report_id, finish_from, finish_to):
         official = officials.filter(pk=report.moderated_by_user_id).first() or officials.order_by("pk").first()
         if not official:
             raise ValueError("No inspector can take the task")
+        deadline = end_of_day(finish_to)
+        now = timezone.now()
+        if deadline <= now:
+            deadline = now + timedelta(minutes=1)
         task = RepairTask.objects.create(task_number=f"PATCH-{uuid4().hex.upper()}", contract=contract,
-                    assigned_by_user=official, deadline=end_of_day(finish_to),
+                    assigned_by_user=official, deadline=deadline,
                     finish_from=finish_from, finish_to=finish_to)
         RepairTaskItem.objects.create(task=task, report=report)
         return task
@@ -173,12 +183,20 @@ def _own_task(actor, task_id):
 
 def start(user_id, task_id, finish_from=None, finish_to=None):
     """Starting is also how a firm takes on a task an inspector gave it: there is no separate accept step."""
+    if (finish_from is None) != (finish_to is None):
+        raise ValueError("Supply both start and finish dates")
     with acting(user_id, {"contractor"}, "Приемане на задача") as actor:
         task = _own_task(actor, task_id)
         if task.stage != "reserved":
             raise ValueError("Task has already moved on")
         if finish_from and finish_to:
-            task.finish_from, task.finish_to, task.deadline = finish_from, finish_to, end_of_day(finish_to)
+            if finish_to < finish_from:
+                raise ValueError("Finish date cannot be before start date")
+            if task.deadline and finish_to > timezone.localdate(task.deadline):
+                raise ValueError("Finish date cannot exceed the assigned deadline")
+            task.finish_from, task.finish_to = finish_from, finish_to
+            target_deadline = end_of_day(finish_to)
+            task.deadline = min(task.deadline, target_deadline) if task.deadline else target_deadline
         if not task.finish_to:
             raise ValueError("Say when the work will be finished")
         task.started_at = timezone.now()
@@ -198,6 +216,8 @@ def _tell(recipients, sender_id, task, message):
 
 
 def request_dates(user_id, task_id, finish_from, finish_to, reason):
+    if finish_to < finish_from:
+        raise ValueError("Finish date cannot be before start date")
     if not reason.strip():
         raise ValueError("A reason is required")
     with acting(user_id, {"contractor"}, reason) as actor:
@@ -212,7 +232,7 @@ def request_dates(user_id, task_id, finish_from, finish_to, reason):
 def decide_dates(user_id, task_id, approve):
     with acting(user_id, {"admin"}, "Промяна по задача"):
         task = RepairTask.objects.select_for_update().get(pk=task_id)
-        if not task.requested_to or task.stage == "closed":
+        if not task.requested_to or task.stage in {"closed", "done"}:
             raise ValueError("No date change is waiting")
         if approve:
             task.finish_from, task.finish_to = task.requested_from, task.requested_to
@@ -260,14 +280,20 @@ def revise(user_id, task_id, deadline, instructions, reason="Промяна по
         if task.status not in {"assigned","postpone_requested"} or deadline <= timezone.now():
             raise ValueError("Expected an open assignment and a future deadline")
         task.deadline, task.instructions, task.status = deadline, instructions, "assigned"
+        task.finish_from = task.finish_to = None
         task.revision_count += 1
         task.revision_reason = reason
-        task.save(update_fields=["deadline","instructions","status","revision_count","revision_reason"])
+        task.save(update_fields=["deadline","instructions","status","finish_from","finish_to",
+                                 "revision_count","revision_reason"])
 
 
 def cancel(user_id, task_id, reason):
+    if not (reason and reason.strip()):
+        raise ValueError("A reason is required")
     with acting(user_id, {"municipal_official"}, reason):
         task = RepairTask.objects.select_for_update().get(pk=task_id)
+        if task.status in {"approved", "declined", "cancelled"}:
+            raise ValueError("Task is already closed")
         task.status, task.cancellation_reason = "cancelled", reason
         task.save(update_fields=["status","cancellation_reason"])
         release_items(task)
@@ -288,18 +314,39 @@ def submit_proof(user_id, item_id, photo_url, notes=""):
 def inspect(user_id, attempt_id, *, accept_visit=True, positive=None, photo=None, notes=""):
     if not accept_visit and positive is not None:
         raise ValueError("A verdict requires an accepted visit")
+    if not accept_visit and not (notes and notes.strip()):
+        raise ValueError("Reason for declining visit required")
     if positive is not None and not photo:
         raise ValueError("Control photo required")
     if positive is False and not notes.strip():
         raise ValueError("Reason for rework required")
     with acting(user_id, {"municipal_official"}, notes or "Общинска инспекция"):
         attempt = TaskInspection.objects.select_for_update().get(pk=attempt_id)
+        if positive is None:
+            if attempt.inspection_accepted is not None or attempt.is_positive_evaluation is not None:
+                raise ValueError("Inspection visit was already decided")
+            attempt.visit_inspector_user_id = user_id
+        else:
+            if attempt.is_positive_evaluation is not None or attempt.inspection_accepted is False:
+                raise ValueError("Inspection attempt is already closed")
+            if attempt.visit_inspector_user_id is None:
+                attempt.visit_inspector_user_id = user_id
         attempt.inspector_user_id, attempt.inspection_accepted = user_id, accept_visit
         attempt.is_positive_evaluation, attempt.inspection_image_url = positive, photo
-        attempt.inspection_data_notes = notes
+        clean_notes = (notes or "").strip()
+        existing_notes = (attempt.inspection_data_notes or "").strip()
+        if clean_notes:
+            attempt.inspection_data_notes = (
+                f"{existing_notes}\n{clean_notes}" if existing_notes and existing_notes != clean_notes else clean_notes
+            )
+        elif existing_notes:
+            attempt.inspection_data_notes = existing_notes
+        else:
+            attempt.inspection_data_notes = notes
         attempt.inspected_at = timezone.now() if positive is not None or not accept_visit else None
-        attempt.save(update_fields=["inspector_user","inspection_accepted","is_positive_evaluation",
-                                    "inspection_image_url","inspection_data_notes","inspected_at"])
+        attempt.save(update_fields=["visit_inspector_user","inspector_user","inspection_accepted",
+                                    "is_positive_evaluation","inspection_image_url","inspection_data_notes",
+                                    "inspected_at"])
         task = attempt.item.task
         if positive is None:
             event = "task_updated" if accept_visit else "inspection_rejected"
