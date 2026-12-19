@@ -348,6 +348,7 @@ def _link_unassigned_reports(zone_ids: list[int]) -> int:
                 WHERE r.zone_id = ANY(%s) AND z.is_active AND r.street_id IS NULL
                   AND r.status NOT IN ('rejected', 'merged_duplicate')
                   AND ST_Covers(z.boundary_geom, r.geom)
+                ORDER BY r.id
                 FOR UPDATE OF r
             )
             UPDATE road_reports r

@@ -187,11 +187,16 @@ def universal_estimate(request, report_id):
             token = signing.Signer(salt="universal-estimate-v1").sign_object(payload)
             if request.POST.get("action") == "confirm":
                 if constant_time_compare(token, request.POST.get("preview", "")):
-                    universal_cost.confirm(
-                        request.user.pk, report_id, lines, analysis_source, snapshot, measurements
-                    )
-                    return redirect("reports:registry_detail", report_id=report_id)
-                messages.info(request, _("The estimate changed. Review the new amounts before confirming."))
+                    try:
+                        universal_cost.confirm(
+                            request.user.pk, report_id, lines, analysis_source, snapshot, measurements
+                        )
+                    except ValueError as err:
+                        errors.append(str(err))
+                    else:
+                        return redirect("reports:registry_detail", report_id=report_id)
+                else:
+                    messages.info(request, _("The estimate changed. Review the new amounts before confirming."))
             total = sum(line.amount for line in lines)
             context.update(
                 lines=lines,

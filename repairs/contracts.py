@@ -1,6 +1,6 @@
 from django import forms
 from django.contrib import messages
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -103,22 +103,35 @@ def index(request):
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 @require_http_methods(["GET", "POST"])
 def edit_contract(request, contract_id=None):
-    contract = get_object_or_404(Contract, pk=contract_id) if contract_id else None
-    form = ContractForm(request.POST if request.method == "POST" else None, instance=contract)
-    if request.method == "POST" and form.is_valid():
-        with transaction.atomic():
-            saved = form.save()
-            selected = set(form.cleaned_data["categories"])
-            existing = set(saved.contractcategory_set.values_list("category", flat=True))
-            removed = existing - selected
-            added = selected - existing
-            if removed:
-                ContractCategory.objects.filter(contract=saved, category__in=removed).delete()
-            ContractCategory.objects.bulk_create(
-                [ContractCategory(contract=saved, category=cat) for cat in sorted(added)]
-            )
-        messages.success(request, _("Contract saved."))
-        return redirect("repairs:contracts")
+    if request.method == "POST":
+        contract = None
+        try:
+            with transaction.atomic():
+                if contract_id:
+                    contract = get_object_or_404(Contract.objects.select_for_update(), pk=contract_id)
+                form = ContractForm(request.POST, instance=contract)
+                if form.is_valid():
+                    saved = form.save()
+                    selected = set(form.cleaned_data["categories"])
+                    existing = set(saved.contractcategory_set.values_list("category", flat=True))
+                    removed = existing - selected
+                    added = selected - existing
+                    if removed:
+                        ContractCategory.objects.filter(contract=saved, category__in=removed).delete()
+                    if added:
+                        ContractCategory.objects.bulk_create(
+                            [ContractCategory(contract=saved, category=cat) for cat in sorted(added)],
+                            ignore_conflicts=True,
+                        )
+                    messages.success(request, _("Contract saved."))
+                    return redirect("repairs:contracts")
+        except IntegrityError:
+            contract = get_object_or_404(Contract, pk=contract_id) if contract_id else None
+            form = ContractForm(request.POST, instance=contract)
+            form.add_error("contract_number", _("A contract with this number already exists."))
+    else:
+        contract = get_object_or_404(Contract, pk=contract_id) if contract_id else None
+        form = ContractForm(None, instance=contract)
     return render(
         request,
         "repairs/contract_form.html",

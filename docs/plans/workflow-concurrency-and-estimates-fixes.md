@@ -32,6 +32,8 @@
 
 ## Етап 2. Конкурентност, заключвания и коректна обработка на грешки
 
+**Етапът е реализиран и проверен.**
+
 - **Корекция на `psycopg2` обработката на грешки ([repairs/assignments.py](../../repairs/assignments.py)):**
   - В `create()` заменете `getattr(error.__cause__, "sqlstate", None)` с проверка за `getattr(error.__cause__, "pgcode", None) or getattr(getattr(error.__cause__, "diag", None), "sqlstate", None)`, за да се връща четима грешка във формата при конкурентни възлагания.
 - **Предотвратяване на Deadlocks ([registry/workflow.py](../../registry/workflow.py), [0004_up.sql](../../registry/migrations/sql/0004_up.sql), [registry/geodata_import.py](../../registry/geodata_import.py)):**

@@ -7,7 +7,19 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.models import User
-from .models import Contract, Notification, PRIORITY_LABELS, RepairTask, RepairTaskItem, RoadReport, TaskInspection
+from .models import Contract, ContractCategory, Notification, PRIORITY_LABELS, RepairTask, RepairTaskItem, RoadReport, TaskInspection
+
+
+CONFLICT_SQLSTATES = frozenset({"P0001", "23505", "40001"})
+
+
+def pg_sqlstate(error):
+    cause = getattr(error, "__cause__", None)
+    return (
+        getattr(cause, "pgcode", None)
+        or getattr(getattr(cause, "diag", None), "sqlstate", None)
+        or getattr(cause, "sqlstate", None)
+    )
 
 
 @contextmanager
@@ -124,25 +136,26 @@ def _require_active_contractor(actor):
 def _contract_for(contractor, category):
     """The database ties every task to a contract. A firm without a fitting one gets an open contract."""
     fitting = contracts_in_force(contractor.pk).filter(contractcategory__category=category)
-    contract = fitting.order_by("contract_number").first()
+    contract = fitting.order_by("contract_number").select_for_update(of=("self",)).first()
     if contract:
         return contract
     today = timezone.localdate()
     far = today.replace(year=today.year + 10, day=min(today.day, 28))
     open_number = f"PATCH-OPEN-{contractor.pk.hex[:12].upper()}"
-    contract = Contract.objects.select_for_update().filter(
-        contractor=contractor, contract_number=open_number
-    ).first()
+    contract = Contract.objects.select_for_update().filter(contract_number=open_number).first()
     if contract is None:
         contract, _made = Contract.objects.get_or_create(
             contract_number=open_number,
             defaults={"contractor": contractor, "valid_from": today, "valid_until": far},
         )
+        contract = Contract.objects.select_for_update().get(pk=contract.pk)
     if contract.contractor_id != contractor.pk:
         raise PermissionError("Contract belongs to another firm")
     if not contract.is_active or contract.valid_from > today or contract.valid_until < today:
         raise PermissionError("Open contract is inactive or outside its validity dates")
-    contract.contractcategory_set.get_or_create(category=category)
+    ContractCategory.objects.bulk_create(
+        [ContractCategory(contract=contract, category=category)], ignore_conflicts=True
+    )
     return contract
 
 
@@ -224,6 +237,10 @@ def request_dates(user_id, task_id, finish_from, finish_to, reason):
         task = _own_task(actor, task_id)
         if task.stage not in {"reserved", "progress"}:
             raise ValueError("The work is already over")
+        if not task.finish_to:
+            raise ValueError("Set the initial finish dates before requesting a change")
+        if task.requested_to:
+            raise ValueError("A date change request is already pending")
         task.requested_from, task.requested_to, task.request_reason = finish_from, finish_to, reason
         task.save(update_fields=["requested_from", "requested_to", "request_reason"])
         _tell(User.objects.filter(role="admin", is_active=True), user_id, task, "dates_requested")
@@ -269,9 +286,13 @@ def respond(user_id, task_id, decision, explanation="", team=""):
 
 
 def release_items(task):
-    items = RepairTaskItem.objects.filter(task=task, active=True)
-    RoadReport.objects.filter(pk__in=items.values("report_id")).update(status="verified")
-    items.update(active=False)
+    items = list(RepairTaskItem.objects.select_for_update().filter(task=task, active=True).order_by("pk"))
+    if not items:
+        return
+    report_ids = sorted({item.report_id for item in items})
+    list(RoadReport.objects.select_for_update().filter(pk__in=report_ids).order_by("pk"))
+    RoadReport.objects.filter(pk__in=report_ids).update(status="verified")
+    RepairTaskItem.objects.filter(pk__in=[item.pk for item in items]).update(active=False)
 
 
 def revise(user_id, task_id, deadline, instructions, reason="Промяна по задача"):
@@ -321,7 +342,11 @@ def inspect(user_id, attempt_id, *, accept_visit=True, positive=None, photo=None
     if positive is False and not notes.strip():
         raise ValueError("Reason for rework required")
     with acting(user_id, {"municipal_official"}, notes or "Общинска инспекция"):
-        attempt = TaskInspection.objects.select_for_update().get(pk=attempt_id)
+        task_id = TaskInspection.objects.values_list("item__task_id", flat=True).get(pk=attempt_id)
+        RepairTask.objects.select_for_update().get(pk=task_id)
+        attempt = TaskInspection.objects.select_for_update(of=("self",)).select_related(
+            "item__task__contract"
+        ).get(pk=attempt_id)
         if positive is None:
             if attempt.inspection_accepted is not None or attempt.is_positive_evaluation is not None:
                 raise ValueError("Inspection visit was already decided")

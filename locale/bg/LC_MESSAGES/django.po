@@ -2,12 +2,12 @@
 # Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
 # This file is distributed under the same license as the PACKAGE package.
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
-#
+# 
 msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-19 15:23+0200\n"
+"POT-Creation-Date: 2026-12-19 15:37+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -45,7 +45,7 @@ msgid ""
 "deleted, or the link is wrong."
 msgstr "Страницата или сигналът, който търсите, не съществува. Може да е изтрит или връзката да е грешна."
 
-#: PATCH/errors.py:35 repairs/inspections.py:74
+#: PATCH/errors.py:35 repairs/inspections.py:103 repairs/inspections.py:106
 msgid "Something went wrong on our side"
 msgstr "Възникна грешка от наша страна"
 
@@ -407,143 +407,143 @@ msgstr "В тази зона има улици или сигнали, затов
 msgid "The name doesn't match, so nothing was deleted."
 msgstr "Името не съвпада, затова нищо не беше изтрито."
 
-#: registry/catalog.py:7
+#: registry/catalog.py:8
 msgid "Road surface"
 msgstr "Пътна настилка"
 
-#: registry/catalog.py:8
+#: registry/catalog.py:9
 msgid "Sidewalks and curbs"
 msgstr "Тротоари и бордюри"
 
-#: registry/catalog.py:9
+#: registry/catalog.py:10
 msgid "Street lighting"
 msgstr "Улично осветление"
 
-#: registry/catalog.py:10
+#: registry/catalog.py:11
 msgid "Traffic signals"
 msgstr "Пътна сигнализация"
 
-#: registry/catalog.py:11
+#: registry/catalog.py:12
 msgid "Trees and green spaces"
 msgstr "Дървета и зелени площи"
 
-#: registry/catalog.py:12
+#: registry/catalog.py:13
 msgid "Public facilities"
 msgstr "Обществени съоръжения"
 
-#: registry/catalog.py:53
+#: registry/catalog.py:54
 msgid "Pothole"
 msgstr "Дупка"
 
-#: registry/catalog.py:54
+#: registry/catalog.py:55
 msgid "Crack"
 msgstr "Пукнатина"
 
-#: registry/catalog.py:55
+#: registry/catalog.py:56
 msgid "Faded road marking"
 msgstr "Изтрита пътна маркировка"
 
-#: registry/catalog.py:56
+#: registry/catalog.py:57
 msgid "Damaged guardrail"
 msgstr "Повредена мантинела"
 
-#: registry/catalog.py:57
+#: registry/catalog.py:58
 msgid "Damaged road manhole cover"
 msgstr "Повреден капак на шахта (платно)"
 
-#: registry/catalog.py:58
+#: registry/catalog.py:59
 msgid "Broken curb"
 msgstr "Счупен бордюр"
 
-#: registry/catalog.py:59
+#: registry/catalog.py:60
 msgid "Damaged sidewalk tiles"
 msgstr "Повредени тротоарни плочки"
 
-#: registry/catalog.py:60
+#: registry/catalog.py:61
 msgid "Damaged paving blocks"
 msgstr "Повредени уни павета"
 
-#: registry/catalog.py:61
+#: registry/catalog.py:62
 msgid "Damaged sidewalk manhole cover"
 msgstr "Повреден капак на шахта (тротоар)"
 
-#: registry/catalog.py:62
+#: registry/catalog.py:63
 msgid "Damaged or missing road sign"
 msgstr "Повреден или липсващ пътен знак"
 
-#: registry/catalog.py:63
+#: registry/catalog.py:64
 msgid "Faulty traffic light"
 msgstr "Повреден светофар"
 
-#: registry/catalog.py:64
+#: registry/catalog.py:65
 msgid "Streetlight out"
 msgstr "Неработеща лампа"
 
-#: registry/catalog.py:65
+#: registry/catalog.py:66
 msgid "Fallen tree"
 msgstr "Паднало дърво"
 
-#: registry/catalog.py:66
+#: registry/catalog.py:67
 msgid "Damaged bus stop"
 msgstr "Повредена спирка"
 
-#: registry/catalog.py:70
+#: registry/catalog.py:71
 msgid ""
 "Milling/cleaning, tack coat, hand-laid dense asphalt concrete and compaction"
 msgstr "Фрезоване/почистване, битумен разлив, ръчно полагане на плътен асфалтобетон и уплътняване"
 
-#: registry/catalog.py:71
+#: registry/catalog.py:72
 msgid "Cleaning and sealing with bitumen emulsion / small patches"
 msgstr "Почистване и саниране с битумна емулсия / малки кърпежи"
 
-#: registry/catalog.py:72
+#: registry/catalog.py:73
 msgid "Surface cleaning and horizontal road marking paint application"
 msgstr "Почистване на основата и полагане на хоризонтална пътна маркировка с боя"
 
-#: registry/catalog.py:73
+#: registry/catalog.py:74
 msgid ""
 "Removal of deformed section and installation of class H2 W4 steel guardrail"
 msgstr "Демонтаж на деформирания елемент и монтаж на стоманена мантинела клас H2 W4"
 
-#: registry/catalog.py:74
+#: registry/catalog.py:75
 msgid ""
 "Replacement with Ø600 class D400 cast-iron cover and leveling with pavement"
 msgstr "Подмяна с чугунен капак Ø600, клас D400 и нивелиране с настилката"
 
-#: registry/catalog.py:75
+#: registry/catalog.py:76
 msgid "Removal of damaged section, supply and laying of 15/25 concrete curb"
 msgstr "Демонтаж на разрушен участък, доставка и полагане на бетонов бордюр 15/25"
 
-#: registry/catalog.py:76
+#: registry/catalog.py:77
 msgid "Removal of damaged tiles, bedding leveling and relaying"
 msgstr "Демонтаж на компрометирани плочки, изравняване на подложката и пренареждане"
 
-#: registry/catalog.py:77
+#: registry/catalog.py:78
 msgid ""
 "Sand bed leveling, replacement/relaying of interlocking pavers and jointing"
 msgstr "Подравняване на пясъчна основа, подмяна/пренареждане на уни павета и фугиране"
 
-#: registry/catalog.py:78
+#: registry/catalog.py:79
 msgid "Replacement with Ø600 class B125 / C250 cast-iron cover"
 msgstr "Подмяна с чугунен капак Ø600, клас B125 / C250"
 
-#: registry/catalog.py:79
+#: registry/catalog.py:80
 msgid "Removal of damaged sign and installation of new reflective road sign"
 msgstr "Демонтаж на повредения знак и монтаж на нов светлоотразителен пътен знак"
 
-#: registry/catalog.py:80
+#: registry/catalog.py:81
 msgid "Controller/wiring diagnostics and replacement of signal head or module"
 msgstr "Диагностика на контролер/кабел и подмяна на светлинна секция или модул"
 
-#: registry/catalog.py:81
+#: registry/catalog.py:82
 msgid "Power check and replacement of LED luminaire / driver / fuse"
 msgstr "Проверка на захранване и подмяна на LED осветително тяло / дросел / предпазител"
 
-#: registry/catalog.py:82
+#: registry/catalog.py:83
 msgid "Site securing, limbing and trunk cutting, and timber/debris haulage"
 msgstr "Обезопасяване, рязане на клони и ствол, извозване на дървесната маса"
 
-#: registry/catalog.py:83
+#: registry/catalog.py:84
 msgid ""
 "Removal of broken parts and restoration of shelter roof/glazing and bench"
 msgstr "Демонтаж на счупени елементи, възстановяване на навес/стъкло и пейка"
@@ -870,16 +870,16 @@ msgstr "Договор"
 msgid "Verified reports"
 msgstr "Потвърдени сигнали"
 
-#: repairs/assignments.py:41 repairs/assignments.py:272
+#: repairs/assignments.py:41 repairs/assignments.py:283
 msgid "Deadline"
 msgstr "Краен срок"
 
-#: repairs/assignments.py:42 repairs/assignments.py:274
+#: repairs/assignments.py:42 repairs/assignments.py:285
 #: templates/repairs/assignment_detail.html:15
 msgid "Instructions"
 msgstr "Указания"
 
-#: repairs/assignments.py:57 repairs/assignments.py:279
+#: repairs/assignments.py:57 repairs/assignments.py:290
 msgid "Choose a future deadline."
 msgstr "Изберете бъдещ краен срок."
 
@@ -941,8 +941,13 @@ msgid "Reserved. Start the work from here when you're ready."
 msgstr "Запазено. Започнете работата оттук, когато сте готови."
 
 #: repairs/assignments.py:206 repairs/assignments.py:219
-#: repairs/assignments.py:250 repairs/assignments.py:307
-#: repairs/inspections.py:53 repairs/proofs.py:43 repairs/proofs.py:50
+#: repairs/assignments.py:232 repairs/assignments.py:244
+#: repairs/assignments.py:261 repairs/assignments.py:320
+#: repairs/assignments.py:333 repairs/inspections.py:56
+#: repairs/inspections.py:84 repairs/inspections.py:96
+#: repairs/inspections.py:100 repairs/proofs.py:38 repairs/proofs.py:50
+#: repairs/proofs.py:68 repairs/proofs.py:74 repairs/proofs.py:85
+#: repairs/proofs.py:89
 msgid "The assignment changed. Reopen it before submitting."
 msgstr "Задачата е променена. Отворете я отново преди запис."
 
@@ -950,19 +955,19 @@ msgstr "Задачата е променена. Отворете я отново
 msgid "Reservation cancelled. The report is available again."
 msgstr "Резервацията е отказана. Сигналът отново е свободен."
 
-#: repairs/assignments.py:235
+#: repairs/assignments.py:246
 msgid "Sent to the admin. The old dates stay until it is approved."
 msgstr "Изпратено до администратора. Старите дати остават, докато не бъде одобрено."
 
-#: repairs/assignments.py:254
+#: repairs/assignments.py:265
 msgid "Revise assignment"
 msgstr "Промени възлагането"
 
-#: repairs/assignments.py:254
+#: repairs/assignments.py:265
 msgid "Cancel assignment"
 msgstr "Прекрати възлагането"
 
-#: repairs/assignments.py:270 reports/forms.py:26
+#: repairs/assignments.py:281 reports/forms.py:28
 #: templates/repairs/approval_result.html:28 templates/reports/detail.html:180
 #: templates/reports/moderation_result.html:36
 #: templates/reports/registry_detail.html:89
@@ -1015,11 +1020,15 @@ msgstr "Валиден до"
 msgid "Valid until must be on or after valid from."
 msgstr "Крайната дата трябва да е след или равна на началната дата."
 
-#: repairs/contracts.py:120
+#: repairs/contracts.py:126
 msgid "Contract saved."
 msgstr "Договорът е запазен."
 
-#: repairs/contracts.py:137
+#: repairs/contracts.py:131
+msgid "A contract with this number already exists."
+msgstr "Вече съществува договор с този номер."
+
+#: repairs/contracts.py:150
 msgid "Contractor saved."
 msgstr "Фирмата изпълнител е запазена."
 
@@ -1058,8 +1067,15 @@ msgstr "Приета при оглед"
 msgid "Control photo"
 msgstr "Контролна снимка"
 
-#: repairs/inspections.py:74 repairs/proofs.py:63 reports/views.py:118
-#: reports/views.py:378 reports/views.py:381
+#: repairs/inspections.py:74 repairs/proofs.py:61 repairs/proofs.py:92
+#: repairs/proofs.py:95 reports/views.py:378 reports/views.py:381
+msgid "Photo unavailable"
+msgstr "Снимката е недостъпна"
+
+#: repairs/inspections.py:74 repairs/inspections.py:103
+#: repairs/inspections.py:106 repairs/proofs.py:61 repairs/proofs.py:92
+#: repairs/proofs.py:95 reports/views.py:118 reports/views.py:378
+#: reports/views.py:381
 msgid "Please try again."
 msgstr "Опитайте отново."
 
@@ -1127,10 +1143,6 @@ msgstr "Промяната на датите е отхвърлена"
 #: templates/repairs/detail.html:70 templates/repairs/inspection_form.html:8
 msgid "Photo of the finished repair"
 msgstr "Снимка на завършения ремонт"
-
-#: repairs/proofs.py:63 reports/views.py:378 reports/views.py:381
-msgid "Photo unavailable"
-msgstr "Снимката е недостъпна"
 
 #: repairs/views.py:61
 msgid "Someone else has already reserved this repair."
@@ -1209,12 +1221,12 @@ msgstr "Снимката е прикачена."
 msgid "That file isn't a photo we can read. Take or choose the photo again."
 msgstr "Файлът не е снимка, която можем да прочетем. Снимайте или изберете снимката отново."
 
-#: reports/forms.py:24 templates/repairs/approval_result.html:25
+#: reports/forms.py:26 templates/repairs/approval_result.html:25
 #: templates/reports/moderation_result.html:31
 msgid "New status"
 msgstr "Нов статус"
 
-#: reports/forms.py:25 templates/damages/heatmap.html:28
+#: reports/forms.py:27 templates/damages/heatmap.html:28
 #: templates/damages/register.html:10 templates/damages/report.html:35
 #: templates/damages/stat_street.html:71 templates/repairs/board.html:25
 #: templates/repairs/list.html:11 templates/reports/detail.html:62
@@ -1222,45 +1234,45 @@ msgstr "Нов статус"
 msgid "Priority"
 msgstr "Приоритет"
 
-#: reports/forms.py:47
+#: reports/forms.py:49
 msgid "Select a status or priority."
 msgstr "Изберете статус или приоритет."
 
-#: reports/forms.py:58 templates/reports/submit.html:101
+#: reports/forms.py:60 templates/reports/submit.html:101
 msgid "Take a photo of the damage with the camera."
 msgstr "Снимайте повредата с камерата."
 
-#: reports/forms.py:59 reports/photo_quality.py:85
+#: reports/forms.py:61 reports/photo_quality.py:85
 msgid "The photo couldn't be read. Please take it again."
 msgstr "Снимката не можа да бъде прочетена. Моля, снимайте отново."
 
-#: reports/forms.py:60 templates/reports/submit.html:102
+#: reports/forms.py:62 reports/forms.py:76 templates/reports/submit.html:102
 msgid ""
 "Your location wasn't captured. Allow location access and take the photo "
 "again."
 msgstr "Местоположението ви не беше определено. Разрешете достъп до местоположението и снимайте отново."
 
-#: reports/forms.py:64
+#: reports/forms.py:68
 msgid "Take the photo with the camera on this page, then send the report."
 msgstr "Снимайте с камерата на тази страница и след това изпратете сигнала."
 
-#: reports/forms.py:73 templates/reports/submit.html:103
+#: reports/forms.py:85 templates/reports/submit.html:103
 msgid "The photo is too old. Take a new photo and send the report right away."
 msgstr "Снимката е твърде стара. Направете нова снимка и изпратете сигнала веднага."
 
-#: reports/forms.py:113 templates/reports/submit.html:110
+#: reports/forms.py:127 templates/reports/submit.html:110
 msgid "This zone is closed for new reports."
 msgstr "Тази зона е затворена за нови сигнали."
 
-#: reports/forms.py:115 reports/forms.py:117 templates/reports/submit.html:106
+#: reports/forms.py:129 reports/forms.py:131 templates/reports/submit.html:106
 msgid "Choose a zone covering this location."
 msgstr "Изберете една от зоните, в които попада точката."
 
-#: reports/forms.py:122
+#: reports/forms.py:136
 msgid "Choose a nearby street in the selected zone."
 msgstr "Изберете близка улица в избраната зона."
 
-#: reports/forms.py:124 templates/reports/submit.html:107
+#: reports/forms.py:138 templates/reports/submit.html:107
 msgid "Choose the street where the damage is located."
 msgstr "Изберете улицата, на която е повредата."
 
@@ -1284,7 +1296,7 @@ msgstr "Труд за полагане без валиране (часове)"
 msgid "Placement labor rate (EUR/hour excl. VAT)"
 msgstr "Ставка за труд при полагане (EUR/час без ДДС)"
 
-#: reports/measured_estimate.py:63 reports/universal_estimate.py:194
+#: reports/measured_estimate.py:63 reports/universal_estimate.py:199
 msgid "The estimate changed. Review the new amounts before confirming."
 msgstr "Сметката е променена. Прегледайте новите стойности преди потвърждение."
 
@@ -4368,9 +4380,6 @@ msgstr "Неуспешна"
 #, python-brace-format
 #~ msgid "{n} confirmed accurate"
 #~ msgstr "{n} потвърдиха, че е точен"
-
-#~ msgid "Another contractor is already repairing this."
-#~ msgstr "Друг изпълнител вече ремонтира това."
 
 #~ msgid "Selected problem"
 #~ msgstr "Избран проблем"

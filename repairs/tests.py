@@ -1,17 +1,21 @@
+import threading
 from datetime import timedelta
 from io import BytesIO, StringIO
 from unittest.mock import patch
 
+from botocore.exceptions import BotoCoreError
 from django.contrib.gis.geos import Point
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.db import DatabaseError, IntegrityError, transaction
-from django.test import TestCase
+from django.db import DatabaseError, IntegrityError, connection, connections, transaction
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone, translation
+from PIL import Image
 
 from accounts.models import User, UserRole
-from registry import workflow
-from registry.models import Contract, Contractor, DamageCatalog, RepairTask, TaskInspection
+from registry import catalog as registry_catalog, workflow
+from registry.models import Contract, ContractCategory, Contractor, DamageCatalog, PriceBook, RepairTask, TaskInspection
 from repairs.models import RepairTask as ProtoRepairTask
 from reports.models import RoadReport as ProtoReport
 
@@ -370,3 +374,414 @@ class WorkflowStageOneTests(TestCase):
         attempt = workflow.submit_proof(self.worker.pk, t2.repairtaskitem_set.get().pk, "https://private.example/p-dec")
         with self.assertRaises(ValueError):
             workflow.inspect(self.official.pk, attempt.pk, accept_visit=False, positive=None, notes="   ")
+
+
+class WorkflowStageTwoTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_patch", stdout=StringIO())
+        call_command("seed_geography", stdout=StringIO())
+        cls.citizen = User.objects.get(email="citizen@patch.local")
+        cls.official = User.objects.get(email="inspector@patch.local")
+        cls.admin = User.objects.get(email="admin@patch.local")
+        cls.worker = User.objects.get(email="contractor@patch.local")
+        cls.catalog = DamageCatalog.objects.get(damage_code="POTHOLE")
+        cls.contract = Contract.objects.get(contract_number="PATCH-DEMO-ROAD")
+
+    def _verified_report(self, lon=25.95):
+        report = workflow.submit(
+            self.citizen.pk, self.catalog.pk, Point(lon, 43.84, srid=4326), f"https://private.example/s2-{lon}"
+        )
+        workflow.moderate(self.official.pk, report.pk, "verified", "OK")
+        return report
+
+    def _jpeg_upload(self, name="photo.jpg"):
+        buf = BytesIO()
+        Image.effect_noise((320, 320), 60).save(buf, "JPEG")
+        return SimpleUploadedFile(name, buf.getvalue(), content_type="image/jpeg")
+
+    def test_assignment_create_handles_psycopg2_pgcode_conflict_without_500(self):
+        report = self._verified_report(25.9511)
+        self.client.force_login(self.official)
+
+        class FakePgError(Exception):
+            pgcode = "P0001"
+
+        db_error = DatabaseError("Expected an assigned task and verified report")
+        db_error.__cause__ = FakePgError("Expected an assigned task and verified report")
+
+        deadline = timezone.now() + timedelta(days=3)
+        with patch("repairs.assignments.workflow.assign", side_effect=db_error):
+            res = self.client.post(reverse("repairs:assign"), {
+                "contract": str(self.contract.pk),
+                "reports": [str(report.pk)],
+                "deadline": f"{deadline:%Y-%m-%dT%H:%M}",
+                "instructions": "Race test",
+            })
+        self.assertEqual(res.status_code, 400)
+        self.assertTrue(res.context["form"].non_field_errors())
+
+    def test_proof_submit_runs_s3_outside_locks_refreshes_version_and_distinguishes_409_vs_503(self):
+        report = self._verified_report(25.9512)
+        task = workflow.assign(
+            self.official.pk, "PATCH-S2-PROOF", self.contract.pk, [report.pk], timezone.now() + timedelta(days=5)
+        )
+        today = timezone.localdate()
+        workflow.start(self.worker.pk, task.pk, today, today + timedelta(days=2))
+        item = task.repairtaskitem_set.get()
+        url = reverse("repairs:submit_proof", args=[task.pk, item.pk])
+
+        self.client.force_login(self.worker)
+        current_version = self.client.get(url).context["form"].initial["version"]
+
+        # Stale version returns 409 and refreshes hidden version input for resubmission.
+        with patch("repairs.proofs.photos.save") as save:
+            stale = self.client.post(url, {
+                "version": "2000-01-01T00:00:00+00:00",
+                "notes": "Done",
+                "photo": self._jpeg_upload(),
+            })
+        self.assertEqual(stale.status_code, 409)
+        save.assert_not_called()
+        refreshed_version = stale.context["form"]["version"].value()
+        self.assertEqual(refreshed_version, current_version)
+
+        # S3 error returns 503.
+        with patch("repairs.proofs.photos.save", side_effect=BotoCoreError()):
+            with self.assertLogs("repairs.proofs", level="ERROR"):
+                s3_err = self.client.post(url, {
+                    "version": refreshed_version,
+                    "notes": "Done",
+                    "photo": self._jpeg_upload(),
+                })
+        self.assertEqual(s3_err.status_code, 503)
+
+        # Conflict after S3 upload returns 409 and cleans up uploaded S3 object outside DB lock.
+        class FakePgError(Exception):
+            pgcode = "P0001"
+
+        conflict_err = DatabaseError("Item is not ready for a new proof")
+        conflict_err.__cause__ = FakePgError("Item is not ready for a new proof")
+
+        savepoint_depth = len(connection.savepoint_ids)
+        atomic_flags = []
+
+        def fake_save(_upload):
+            atomic_flags.append(("save", len(connection.savepoint_ids) == savepoint_depth))
+            return "https://private.example/s2-proof-temp"
+
+        def fake_delete(_url):
+            atomic_flags.append(("delete", len(connection.savepoint_ids) == savepoint_depth))
+
+        with patch("repairs.proofs.photos.save", side_effect=fake_save), \
+                patch("repairs.proofs.photos.delete", side_effect=fake_delete), \
+                patch("repairs.proofs.workflow.submit_proof", side_effect=conflict_err):
+            conflict = self.client.post(url, {
+                "version": refreshed_version,
+                "notes": "Done",
+                "photo": self._jpeg_upload(),
+            })
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(atomic_flags, [("save", True), ("delete", True)])
+
+        # Resubmitting with refreshed version succeeds and uploads outside atomic block.
+        atomic_flags.clear()
+        with patch("repairs.proofs.photos.save", side_effect=fake_save):
+            ok = self.client.post(url, {
+                "version": refreshed_version,
+                "notes": "Done",
+                "photo": self._jpeg_upload(),
+            })
+        self.assertRedirects(ok, reverse("repairs:assignment", args=[task.pk]))
+        self.assertEqual(atomic_flags, [("save", True)])
+
+    def test_inspection_review_runs_s3_outside_locks_and_distinguishes_409_vs_503(self):
+        report = self._verified_report(25.9513)
+        task = workflow.assign(
+            self.official.pk, "PATCH-S2-INSP", self.contract.pk, [report.pk], timezone.now() + timedelta(days=5)
+        )
+        today = timezone.localdate()
+        workflow.start(self.worker.pk, task.pk, today, today + timedelta(days=2))
+        item = task.repairtaskitem_set.get()
+        attempt = workflow.submit_proof(self.worker.pk, item.pk, "https://private.example/s2-insp-proof")
+        workflow.inspect(self.official.pk, attempt.pk, accept_visit=True, positive=None, notes="On site")
+
+        url = reverse("repairs:verdict", args=[task.pk, attempt.pk])
+        self.client.force_login(self.official)
+
+        with patch("repairs.inspections.photos.save", side_effect=BotoCoreError()):
+            with self.assertLogs("repairs.inspections", level="ERROR"):
+                s3_err = self.client.post(url, {
+                    "decision": "approve",
+                    "notes": "OK",
+                    "photo": self._jpeg_upload(),
+                })
+        self.assertEqual(s3_err.status_code, 503)
+
+        savepoint_depth = len(connection.savepoint_ids)
+        atomic_flags = []
+
+        def fake_save(_upload):
+            atomic_flags.append(("save", len(connection.savepoint_ids) == savepoint_depth))
+            return "https://private.example/s2-ctrl-temp"
+
+        def fake_delete(_url):
+            atomic_flags.append(("delete", len(connection.savepoint_ids) == savepoint_depth))
+
+        with patch("repairs.inspections.photos.save", side_effect=fake_save), \
+                patch("repairs.inspections.photos.delete", side_effect=fake_delete), \
+                patch("repairs.inspections.workflow.inspect", side_effect=ValueError("Already closed")):
+            conflict = self.client.post(url, {
+                "decision": "approve",
+                "notes": "OK",
+                "photo": self._jpeg_upload(),
+            })
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(atomic_flags, [("save", True), ("delete", True)])
+
+    def test_assignment_detail_refreshes_version_on_409_and_400(self):
+        report = self._verified_report(25.9514)
+        due = timezone.now() + timedelta(days=5)
+        task = workflow.assign(self.official.pk, "PATCH-S2-DETAIL", self.contract.pk, [report.pk], due)
+        url = reverse("repairs:assignment", args=[task.pk])
+        self.client.force_login(self.official)
+
+        bad_400 = self.client.post(url, {
+            "action": "cancel",
+            "version": "2000-01-01T00:00:00+00:00",
+            "reason": "",
+        })
+        self.assertEqual(bad_400.status_code, 400)
+        self.assertEqual(bad_400.context["form"]["version"].value(), task.updated_at.isoformat())
+
+        stale_409 = self.client.post(url, {
+            "action": "cancel",
+            "version": "2000-01-01T00:00:00+00:00",
+            "reason": "Need cancel",
+        })
+        self.assertEqual(stale_409.status_code, 409)
+        refreshed = stale_409.context["form"]["version"].value()
+        self.assertEqual(refreshed, task.updated_at.isoformat())
+
+        ok = self.client.post(url, {"action": "cancel", "version": refreshed, "reason": "Need cancel"})
+        self.assertRedirects(ok, url)
+
+    def test_change_dates_blocks_missing_finish_to_and_pending_request(self):
+        report = self._verified_report(25.9515)
+        task = workflow.assign(
+            self.official.pk, "PATCH-S2-DATES", self.contract.pk, [report.pk], timezone.now() + timedelta(days=5)
+        )
+        today = timezone.localdate()
+        self.client.force_login(self.worker)
+        change_url = reverse("repairs:change_dates", args=[task.pk])
+        self.assertRedirects(self.client.get(change_url), reverse("repairs:assignment", args=[task.pk]))
+        with self.assertRaises(ValueError):
+            workflow.request_dates(self.worker.pk, task.pk, today, today + timedelta(days=2), "No initial dates")
+
+        workflow.start(self.worker.pk, task.pk, today, today + timedelta(days=2))
+        workflow.request_dates(self.worker.pk, task.pk, today, today + timedelta(days=4), "Rain")
+        self.assertRedirects(self.client.get(change_url), reverse("repairs:assignment", args=[task.pk]))
+        with self.assertRaises(ValueError):
+            workflow.request_dates(self.worker.pk, task.pk, today, today + timedelta(days=5), "Overwrite")
+
+    def test_catalog_sync_is_atomic(self):
+        original_price = self.catalog.base_price_per_unit
+        book = PriceBook.objects.create(filename="test.xlsx", sha256="a" * 64, currency="EUR", vat_basis="excl. VAT")
+        DamageCatalog.objects.filter(pk=self.catalog.pk).update(default_repair_method="")
+        with patch.object(registry_catalog, "sync_base_prices", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                registry_catalog.sync_catalog(book=book)
+        self.catalog.refresh_from_db()
+        self.assertEqual(self.catalog.base_price_per_unit, original_price)
+        self.assertEqual(self.catalog.default_repair_method, "")
+        registry_catalog.sync_catalog()
+        self.catalog.refresh_from_db()
+        self.assertTrue(bool(self.catalog.default_repair_method))
+
+
+class WorkflowConcurrencyTests(TransactionTestCase):
+    def setUp(self):
+        call_command("seed_patch", stdout=StringIO())
+        call_command("seed_geography", stdout=StringIO())
+        self.citizen = User.objects.get(email="citizen@patch.local")
+        self.official = User.objects.get(email="inspector@patch.local")
+        self.official2 = User.objects.create_user(
+            email="conc_official2@example.test", full_name="Official Two", role=UserRole.MUNICIPAL_OFFICIAL
+        )
+        self.worker = User.objects.get(email="contractor@patch.local")
+        self.catalog = DamageCatalog.objects.get(damage_code="POTHOLE")
+        self.contract = Contract.objects.get(contract_number="PATCH-DEMO-ROAD")
+
+    def _verified_report(self, lon=25.95):
+        report = workflow.submit(
+            self.citizen.pk, self.catalog.pk, Point(lon, 43.84, srid=4326), f"https://private.example/conc-{lon}"
+        )
+        workflow.moderate(self.official.pk, report.pk, "verified", "OK")
+        return report
+
+    def _run_pair(self, fn1, fn2):
+        barrier = threading.Barrier(2)
+        results = [None, None]
+        errors = [None, None]
+
+        def runner(idx, fn):
+            try:
+                barrier.wait(timeout=10)
+                results[idx] = fn()
+            except Exception as exc:
+                errors[idx] = exc
+            finally:
+                connections.close_all()
+
+        t1 = threading.Thread(target=runner, args=(0, fn1))
+        t2 = threading.Thread(target=runner, args=(1, fn2))
+        t1.start()
+        t2.start()
+        t1.join(timeout=20)
+        t2.join(timeout=20)
+        return results, errors
+
+    def _assert_no_deadlock(self, errors):
+        for err in errors:
+            if err is not None:
+                self.assertNotEqual(workflow.pg_sqlstate(err), "40P01", f"Unexpected deadlock: {err}")
+
+    def test_concurrent_assign_on_same_report_yields_one_winner_and_clean_conflict(self):
+        report = self._verified_report(25.9601)
+        due = timezone.now() + timedelta(days=5)
+
+        def assign_one(num, actor_id):
+            return workflow.assign(actor_id, num, self.contract.pk, [report.pk], due)
+
+        results, errors = self._run_pair(
+            lambda: assign_one("PATCH-CONC-A1", self.official.pk),
+            lambda: assign_one("PATCH-CONC-A2", self.official2.pk),
+        )
+        self._assert_no_deadlock(errors)
+        successes = [r for r in results if r is not None]
+        failures = [e for e in errors if e is not None]
+        self.assertEqual(len(successes), 1)
+        self.assertEqual(len(failures), 1)
+        self.assertIn(workflow.pg_sqlstate(failures[0]), {"P0001", "23505"})
+
+    def test_concurrent_submit_proof_and_cancel_has_no_deadlock(self):
+        report = self._verified_report(25.9602)
+        task = workflow.assign(
+            self.official.pk, "PATCH-CONC-PC", self.contract.pk, [report.pk], timezone.now() + timedelta(days=5)
+        )
+        today = timezone.localdate()
+        workflow.start(self.worker.pk, task.pk, today, today + timedelta(days=2))
+        item = task.repairtaskitem_set.get()
+
+        _results, errors = self._run_pair(
+            lambda: workflow.submit_proof(self.worker.pk, item.pk, "https://private.example/conc-proof", "Done"),
+            lambda: workflow.cancel(self.official.pk, task.pk, "Cancelled concurrently"),
+        )
+        self._assert_no_deadlock(errors)
+        self.assertLessEqual(sum(1 for e in errors if e is None), 2)
+
+    def test_concurrent_inspect_and_cancel_and_double_inspect_have_no_deadlock(self):
+        r1 = self._verified_report(25.9603)
+        t1 = workflow.assign(
+            self.official.pk, "PATCH-CONC-IC", self.contract.pk, [r1.pk], timezone.now() + timedelta(days=5)
+        )
+        today = timezone.localdate()
+        workflow.start(self.worker.pk, t1.pk, today, today + timedelta(days=2))
+        a1 = workflow.submit_proof(self.worker.pk, t1.repairtaskitem_set.get().pk, "https://private.example/conc-ic")
+
+        _res1, err1 = self._run_pair(
+            lambda: workflow.inspect(self.official.pk, a1.pk, accept_visit=True, positive=None, notes="Visit"),
+            lambda: workflow.cancel(self.official2.pk, t1.pk, "Cancel race"),
+        )
+        self._assert_no_deadlock(err1)
+        self.assertEqual(sum(1 for e in err1 if e is None), 1)
+
+        r2 = self._verified_report(25.9604)
+        t2 = workflow.assign(
+            self.official.pk, "PATCH-CONC-II", self.contract.pk, [r2.pk], timezone.now() + timedelta(days=5)
+        )
+        workflow.start(self.worker.pk, t2.pk, today, today + timedelta(days=2))
+        a2 = workflow.submit_proof(self.worker.pk, t2.repairtaskitem_set.get().pk, "https://private.example/conc-ii")
+
+        _res2, err2 = self._run_pair(
+            lambda: workflow.inspect(self.official.pk, a2.pk, accept_visit=True, positive=None, notes="Inspector 1"),
+            lambda: workflow.inspect(self.official2.pk, a2.pk, accept_visit=True, positive=None, notes="Inspector 2"),
+        )
+        self._assert_no_deadlock(err2)
+        self.assertEqual(sum(1 for e in err2 if e is None), 1)
+        self.assertEqual(sum(1 for e in err2 if isinstance(e, ValueError)), 1)
+
+    def test_concurrent_reserve_open_contract_and_contract_category_edit(self):
+        firm = Contractor.objects.create(company_name="Паралелна фирма ООД")
+        w1 = User.objects.create_user(email="cw1@example.test", full_name="CW1", role="contractor", contractor=firm)
+        w2 = User.objects.create_user(email="cw2@example.test", full_name="CW2", role="contractor", contractor=firm)
+        r1 = self._verified_report(25.9605)
+        r2 = self._verified_report(25.9606)
+        day = timezone.localdate() + timedelta(days=2)
+
+        results, errors = self._run_pair(
+            lambda: workflow.reserve(w1.pk, r1.pk, day, day),
+            lambda: workflow.reserve(w2.pk, r2.pk, day, day),
+        )
+        self._assert_no_deadlock(errors)
+        self.assertEqual(errors, [None, None], f"Concurrent open-contract reserve failed: {errors}")
+        self.assertEqual(results[0].contract_id, results[1].contract_id)
+        open_contract = results[0].contract
+
+        def bulk_add_category():
+            with transaction.atomic():
+                Contract.objects.select_for_update().get(pk=open_contract.pk)
+                ContractCategory.objects.bulk_create(
+                    [ContractCategory(contract=open_contract, category="street_lighting")],
+                    ignore_conflicts=True,
+                )
+
+        _cr, ce = self._run_pair(bulk_add_category, bulk_add_category)
+        self._assert_no_deadlock(ce)
+        self.assertEqual(ce, [None, None])
+
+    def test_s3_upload_and_cleanup_execute_outside_db_transaction(self):
+        report = self._verified_report(25.9607)
+        task = workflow.assign(
+            self.official.pk, "PATCH-CONC-S3", self.contract.pk, [report.pk], timezone.now() + timedelta(days=5)
+        )
+        today = timezone.localdate()
+        workflow.start(self.worker.pk, task.pk, today, today + timedelta(days=2))
+        item = task.repairtaskitem_set.get()
+        buf = BytesIO()
+        Image.effect_noise((320, 320), 60).save(buf, "JPEG")
+
+        def upload():
+            return SimpleUploadedFile("p.jpg", buf.getvalue(), content_type="image/jpeg")
+
+        proof_url = reverse("repairs:submit_proof", args=[task.pk, item.pk])
+        self.client.force_login(self.worker)
+        version = self.client.get(proof_url).context["form"].initial["version"]
+
+        flags = []
+
+        def fake_save(_u):
+            flags.append(("save", connection.in_atomic_block))
+            return "https://private.example/tt-s3"
+
+        def fake_delete(_u):
+            flags.append(("delete", connection.in_atomic_block))
+
+        with patch("repairs.proofs.photos.save", side_effect=fake_save), \
+                patch("repairs.proofs.photos.delete", side_effect=fake_delete), \
+                patch("repairs.proofs.workflow.submit_proof", side_effect=ValueError("conflict")):
+            res = self.client.post(proof_url, {"version": version, "notes": "Done", "photo": upload()})
+        self.assertEqual(res.status_code, 409)
+        self.assertEqual(flags, [("save", False), ("delete", False)])
+
+        attempt = workflow.submit_proof(self.worker.pk, item.pk, "https://private.example/tt-proof")
+        workflow.inspect(self.official.pk, attempt.pk, accept_visit=True, positive=None, notes="On site")
+        verdict_url = reverse("repairs:verdict", args=[task.pk, attempt.pk])
+        self.client.force_login(self.official)
+        flags.clear()
+        with patch("repairs.inspections.photos.save", side_effect=fake_save), \
+                patch("repairs.inspections.photos.delete", side_effect=fake_delete), \
+                patch("repairs.inspections.workflow.inspect", side_effect=ValueError("conflict")):
+            res2 = self.client.post(verdict_url, {"decision": "approve", "notes": "OK", "photo": upload()})
+        self.assertEqual(res2.status_code, 409)
+        self.assertEqual(flags, [("save", False), ("delete", False)])

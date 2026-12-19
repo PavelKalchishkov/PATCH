@@ -354,3 +354,36 @@ class PhotoResponseAndBeforeAfterTests(TestCase):
         proto.save(update_fields=["is_spam"])
         spam_res = self.client.get(reverse("reports:before_after", args=[proto.pk]))
         self.assertEqual(spam_res.status_code, 302)
+
+    def test_location_accuracy_rejects_non_finite_and_out_of_range_values(self):
+        from reports.forms import ConfirmationForm, ReportSubmitForm
+
+        buf = BytesIO()
+        Image.effect_noise((320, 320), 60).save(buf, "JPEG")
+        base_data = {
+            "catalog": self.damage.pk,
+            "latitude": "43.84",
+            "longitude": "25.95",
+            "captured_at": int(time.time() * 1000),
+        }
+        for bad_value in ("Infinity", "-Infinity", "NaN", "-1", "10001"):
+            with self.subTest(bad_value=bad_value):
+                submit_form = ReportSubmitForm(
+                    {**base_data, "location_accuracy": bad_value},
+                    {"original_image": SimpleUploadedFile("p.jpg", buf.getvalue(), "image/jpeg")},
+                )
+                self.assertFalse(submit_form.is_valid())
+                self.assertIn("location_accuracy", submit_form.errors)
+
+                confirm_form = ConfirmationForm(
+                    {**base_data, "location_accuracy": bad_value},
+                    {"photo": SimpleUploadedFile("p.jpg", buf.getvalue(), "image/jpeg")},
+                )
+                self.assertFalse(confirm_form.is_valid())
+                self.assertIn("location_accuracy", confirm_form.errors)
+
+        ok_form = ReportSubmitForm(
+            {**base_data, "location_accuracy": "10000"},
+            {"original_image": SimpleUploadedFile("p.jpg", buf.getvalue(), "image/jpeg")},
+        )
+        self.assertNotIn("location_accuracy", ok_form.errors)

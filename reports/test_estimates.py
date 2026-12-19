@@ -249,3 +249,21 @@ class DemoEstimateTests(TestCase):
         })
         self.assertEqual(low_preview.context["total"], Decimal("3.36"))
         self.assertEqual(high_preview.context["total"], Decimal("19.32"))
+
+    def test_universal_estimate_handles_confirm_value_error_without_500(self):
+        lamp = DamageCatalog.objects.get(damage_code="STREETLIGHT_OUT")
+        report = workflow.submit(self.citizen.pk, lamp.pk, Point(25.955, 43.84, srid=4326), "https://private.example/lamp-race")
+        url = reverse("reports:universal_estimate", args=[report.pk])
+        self.client.force_login(self.official)
+        preview = self.client.post(url, {"mode": "quick", "quantity": "1", "unit_rate": "50.00", "action": "preview"})
+        self.assertEqual(preview.status_code, 200)
+        with patch("reports.universal_estimate.universal_cost.confirm", side_effect=ValueError("Already confirmed")):
+            conflict = self.client.post(url, {
+                "mode": "quick",
+                "quantity": "1",
+                "unit_rate": "50.00",
+                "preview": preview.context["preview"],
+                "action": "confirm",
+            })
+        self.assertEqual(conflict.status_code, 400)
+        self.assertIn("Already confirmed", conflict.context["errors"])

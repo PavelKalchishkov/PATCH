@@ -1159,6 +1159,7 @@ BG = {
     "Valid until": "Валиден до",
     "Valid until must be on or after valid from.": "Крайната дата трябва да е след или равна на началната дата.",
     "Contract saved.": "Договорът е запазен.",
+    "A contract with this number already exists.": "Вече съществува договор с този номер.",
     "Contractor saved.": "Фирмата изпълнител е запазена.",
     "Contracts": "Договори",
     "Contracts define which contractor companies can repair each category of damage.": "Договорите определят кои фирми изпълнители могат да ремонтират всяка категория повреди.",

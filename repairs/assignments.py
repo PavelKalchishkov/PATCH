@@ -81,7 +81,7 @@ def create(request):
             workflow.assign(request.user.pk, f"PATCH-{uuid4().hex.upper()}", data["contract"].pk,
                             [report.pk for report in data["reports"]], data["deadline"], data["instructions"])
         except DatabaseError as error:
-            if getattr(error.__cause__, "sqlstate", None) not in {"P0001", "23505"}:
+            if workflow.pg_sqlstate(error) not in {"P0001", "23505"}:
                 raise
             form.add_error(None, _("Assignment changed. Check the contract and available reports."))
         else:
@@ -228,10 +228,21 @@ def change_dates(request, task_id):
     task = own_task(request, task_id)
     if task.stage not in {"reserved", "progress"}:
         raise PermissionDenied
-    initial = {"finish_from": task.finish_from, "finish_to": task.finish_to} if task.finish_to else suggested_dates()
+    if not task.finish_to or task.requested_to:
+        messages.error(request, _("The assignment changed. Reopen it before submitting."))
+        return redirect("repairs:assignment", task.pk)
+    initial = {"finish_from": task.finish_from, "finish_to": task.finish_to}
     form = DateChangeForm(request.POST or None, initial=initial)
     if form.is_valid():
-        workflow.request_dates(request.user.pk, task.pk, **form.cleaned_data)
+        try:
+            workflow.request_dates(request.user.pk, task.pk, **form.cleaned_data)
+        except PermissionError:
+            raise PermissionDenied
+        except (ValueError, DatabaseError) as error:
+            if isinstance(error, DatabaseError) and workflow.pg_sqlstate(error) not in workflow.CONFLICT_SQLSTATES:
+                raise
+            messages.error(request, _("The assignment changed. Reopen it before submitting."))
+            return redirect("repairs:assignment", task.pk)
         messages.success(request, _("Sent to the admin. The old dates stay until it is approved."))
         return redirect("repairs:assignments")
     return render(request, "repairs/dates_form.html", {"task": task, "form": form},
@@ -300,19 +311,31 @@ def detail(request, task_id):
     if action or posting:
         if action not in actions:
             raise PermissionDenied
-        form = ActionForm(action, task, request.POST if posting else None)
+        post_data = request.POST.copy() if posting else None
+        form = ActionForm(action, task, post_data)
         if posting and form.is_valid():
             values = form.cleaned_data
             if values["version"] != task.updated_at.isoformat():
+                post_data["version"] = task.updated_at.isoformat()
                 form.add_error(None, _("The assignment changed. Reopen it before submitting."))
                 status = 409
             else:
-                if action == "revise":
-                    workflow.revise(request.user.pk, task.pk, values["deadline"], values["instructions"], values["reason"])
+                try:
+                    if action == "revise":
+                        workflow.revise(request.user.pk, task.pk, values["deadline"], values["instructions"], values["reason"])
+                    else:
+                        workflow.cancel(request.user.pk, task.pk, values["reason"])
+                except (ValueError, DatabaseError) as error:
+                    if isinstance(error, DatabaseError) and workflow.pg_sqlstate(error) not in workflow.CONFLICT_SQLSTATES:
+                        raise
+                    task.refresh_from_db()
+                    post_data["version"] = task.updated_at.isoformat()
+                    form.add_error(None, _("The assignment changed. Reopen it before submitting."))
+                    status = 409
                 else:
-                    workflow.cancel(request.user.pk, task.pk, values["reason"])
-                return redirect("repairs:assignment", task.pk)
+                    return redirect("repairs:assignment", task.pk)
         elif posting:
+            post_data["version"] = task.updated_at.isoformat()
             status = 400
     return render(request, "repairs/assignment_detail.html", {
         "task": task, "actions": [(key, ACTION_LABELS[key]) for key in actions], "form": form,
