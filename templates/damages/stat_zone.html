@@ -61,7 +61,7 @@
             {% for report_id in photos %}
               {% url 'damages:public_photo' report_id as photo_url %}
               <a class="street-photo-link" href="{{ photo_url }}" aria-haspopup="dialog">
-                <img src="{{ photo_url }}" alt="{% trans 'Photo of the damage' %}"
+                <img src="{{ photo_url }}?size=thumb" alt="{% trans 'Photo of the damage' %}"
                      width="52" height="38" loading="lazy">
               </a>
             {% endfor %}

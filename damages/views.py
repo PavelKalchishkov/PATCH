@@ -46,7 +46,7 @@ def _awaiting_review(user):
                               "url": reverse(page, args=[report.pk]) if can_open else "",
                               "description": (report.citizen_description or "") if can_open else "",
                               "decide": reverse("reports:decide", args=[report.pk]) if reviewer else "",
-                              "photo": reverse("reports:original", args=[report.pk]) if can_open else ""}}
+                              "photo": f"{reverse('reports:original', args=[report.pk])}?size=thumb" if can_open else ""}}
 
 
 def _taken_note(user, status):
@@ -80,7 +80,7 @@ def map_geojson(request):
                             "reserve": reverse("repairs:reserve_report", args=[report_id])
                                        if report_id in reservable else "",
                             "note": str(_taken_note(request.user, status)),
-                            "photo": reverse("damages:public_photo", args=[report_id])}}
+                            "photo": f"{reverse('damages:public_photo', args=[report_id])}?size=thumb"}}
             for report_id, lng, lat, status, code, damage, zone, street, zone_id in cursor
         ]
     return JsonResponse({"type": "FeatureCollection",
@@ -118,10 +118,14 @@ def public_report(request, report_id):
 
 
 @require_safe
-@never_cache
 def public_photo(request, report_id):
     report = _published_report(report_id)
-    return private_photo_response(request, report.annotated_image_url or report.original_image_url)
+    return private_photo_response(
+        request,
+        report.annotated_image_url or report.original_image_url,
+        public=True,
+        thumb=request.GET.get("size") == "thumb",
+    )
 
 
 def public_register(request):

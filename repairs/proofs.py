@@ -7,7 +7,6 @@ from django.db import DatabaseError, transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext_lazy as _
-from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
 from PATCH.errors import error_page
@@ -106,7 +105,6 @@ def submit(request, task_id, item_id):
 
 
 @login_required
-@never_cache
 @require_safe
 def photo(request, attempt_id, control=False):
     attempts = TaskInspection.objects.all()
@@ -120,4 +118,4 @@ def photo(request, attempt_id, control=False):
     url = attempt.inspection_image_url if control else attempt.contractor_proof_image_url
     if not url:
         raise Http404
-    return private_photo_response(request, url)
+    return private_photo_response(request, url, public=False, thumb=request.GET.get("size") == "thumb")

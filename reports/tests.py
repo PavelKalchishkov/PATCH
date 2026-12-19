@@ -248,12 +248,20 @@ class PhotoSecurityTests(SimpleTestCase):
             with patch("registry.photos.client", return_value=fake_client):
                 photos.save(upload)
 
-        fake_client.put_object.assert_called_once()
-        kwargs = fake_client.put_object.call_args.kwargs
-        self.assertEqual(kwargs["ContentType"], "image/jpeg")
-        with Image.open(BytesIO(kwargs["Body"])) as stored:
+        self.assertEqual(fake_client.put_object.call_count, 2)
+        orig_kwargs = fake_client.put_object.call_args_list[0].kwargs
+        thumb_kwargs = fake_client.put_object.call_args_list[1].kwargs
+        self.assertTrue(orig_kwargs["Key"].startswith("originals/"))
+        self.assertTrue(thumb_kwargs["Key"].startswith("thumbnails/"))
+        self.assertEqual(orig_kwargs["ContentType"], "image/jpeg")
+        self.assertEqual(thumb_kwargs["ContentType"], "image/jpeg")
+        with Image.open(BytesIO(orig_kwargs["Body"])) as stored:
             self.assertEqual(stored.format, "JPEG")
             self.assertEqual(len(stored.getexif()), 0)
+        with Image.open(BytesIO(thumb_kwargs["Body"])) as thumb:
+            self.assertEqual(thumb.format, "JPEG")
+            self.assertEqual(len(thumb.getexif()), 0)
+            self.assertLessEqual(max(thumb.size), photos.THUMBNAIL_MAX_WIDTH)
 
     def test_sanitize_image_rejects_unsupported_format_oversize_and_dimensions(self):
         bmp_buf = BytesIO()
@@ -298,6 +306,74 @@ class PhotoSecurityTests(SimpleTestCase):
                 validate_photo(valid_buf)
             self.assertEqual(ctx.exception.code, "invalid_image")
         self.assertEqual(valid_buf.tell(), 12)
+
+    def test_s3_client_is_cached_singleton_and_rebuilds_on_config_change(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        photos.clear_client_cache()
+        try:
+            with TemporaryDirectory() as tmp:
+                secret_path = Path(tmp) / "s3_secret"
+                secret_path.write_text("top-secret-1", encoding="utf-8")
+                with override_settings(
+                    PATCH_S3_ENDPOINT="https://storage.example",
+                    PATCH_S3_BUCKET="patch-originals",
+                    PATCH_S3_SECRET_FILE=str(secret_path),
+                    PATCH_S3_SECRET="",
+                ), patch("registry.photos.boto3.client", side_effect=[MagicMock(name="c1"), MagicMock(name="c2")]) as mk, \
+                        patch("registry.photos.Path.read_text", return_value="top-secret-1\n") as read_secret:
+                    first = photos.client()
+                    second = photos.client()
+                    self.assertIs(first, second)
+                    self.assertEqual(mk.call_count, 1)
+                    self.assertEqual(read_secret.call_count, 1)
+                    self.assertEqual(mk.call_args.kwargs["config"].max_pool_connections, 25)
+
+                    with override_settings(PATCH_S3_ENDPOINT="https://other-storage.example"):
+                        third = photos.client()
+                    self.assertIsNot(first, third)
+                    self.assertEqual(mk.call_count, 2)
+        finally:
+            photos.clear_client_cache()
+
+    def test_thumbnail_generation_fallback_and_delete(self):
+        from botocore.exceptions import ClientError
+
+        large_buf = BytesIO()
+        Image.new("RGB", (1200, 800), (10, 20, 30)).save(large_buf, format="JPEG")
+        large_thumb = photos.make_thumbnail(large_buf.getvalue())
+        with Image.open(BytesIO(large_thumb)) as im:
+            self.assertEqual(im.format, "JPEG")
+            self.assertLessEqual(im.width, 400)
+            self.assertLessEqual(im.height, 400)
+            self.assertEqual(im.size, (400, 267))
+
+        small_buf = BytesIO()
+        Image.new("RGB", (200, 150), (40, 50, 60)).save(small_buf, format="JPEG")
+        small_thumb = photos.make_thumbnail(small_buf.getvalue())
+        with Image.open(BytesIO(small_thumb)) as im:
+            self.assertEqual(im.size, (200, 150))
+
+        hex_key = "a" * 32
+        url = f"https://storage.example/patch-originals/originals/{hex_key}"
+        missing_err = ClientError(
+            {"Error": {"Code": "NoSuchKey", "Message": "Missing"}, "ResponseMetadata": {"HTTPStatusCode": 404}},
+            "GetObject",
+        )
+        fake_client = MagicMock()
+        fake_client.get_object.side_effect = [missing_err, {"Body": BytesIO(b"orig"), "ContentType": "image/jpeg"}]
+        with override_settings(PATCH_S3_ENDPOINT="https://storage.example", PATCH_S3_BUCKET="patch-originals"), \
+                patch("registry.photos.client", return_value=fake_client):
+            result = photos.open_thumbnail(url)
+            self.assertEqual(result["Body"].read(), b"orig")
+            self.assertEqual(fake_client.get_object.call_count, 2)
+            self.assertEqual(fake_client.get_object.call_args_list[0].kwargs["Key"], f"thumbnails/{hex_key}")
+            self.assertEqual(fake_client.get_object.call_args_list[1].kwargs["Key"], f"originals/{hex_key}")
+
+            photos.delete(url)
+            deleted_keys = [call.kwargs["Key"] for call in fake_client.delete_object.call_args_list]
+            self.assertEqual(deleted_keys, [f"originals/{hex_key}", f"thumbnails/{hex_key}"])
 
 
 class PhotoResponseAndBeforeAfterTests(TestCase):
@@ -387,3 +463,65 @@ class PhotoResponseAndBeforeAfterTests(TestCase):
             {"original_image": SimpleUploadedFile("p.jpg", buf.getvalue(), "image/jpeg")},
         )
         self.assertNotIn("location_accuracy", ok_form.errors)
+
+    def test_photo_http_caching_etag_304_and_thumb_query_in_lists(self):
+        pub_url = reverse("damages:public_photo", args=[self.report.pk])
+        with patch("registry.photos.open_original", return_value={"Body": BytesIO(b"orig"), "ContentType": "image/jpeg"}) as open_orig:
+            pub = self.client.get(pub_url)
+            self.assertEqual(pub.status_code, 200)
+            self.assertEqual(pub["Cache-Control"], "public, max-age=86400")
+            self.assertIn("ETag", pub.headers)
+            pub_etag = pub["ETag"]
+            open_orig.assert_called_once()
+
+            pub_304 = self.client.get(pub_url, headers={"If-None-Match": pub_etag})
+            self.assertEqual(pub_304.status_code, 304)
+            self.assertEqual(pub_304["ETag"], pub_etag)
+            open_orig.assert_called_once()
+
+        with patch("registry.photos.open_thumbnail", return_value={"Body": BytesIO(b"thumb"), "ContentType": "image/jpeg"}) as open_thumb:
+            pub_thumb = self.client.get(f"{pub_url}?size=thumb")
+            self.assertEqual(pub_thumb.status_code, 200)
+            self.assertEqual(pub_thumb["Cache-Control"], "public, max-age=86400")
+            self.assertNotEqual(pub_thumb["ETag"], pub_etag)
+            open_thumb.assert_called_once()
+
+        priv_url = reverse("reports:original", args=[self.report.pk])
+        self.client.force_login(self.citizen)
+        with patch("registry.photos.open_original", return_value={"Body": BytesIO(b"priv"), "ContentType": "image/jpeg"}) as open_orig:
+            priv = self.client.get(priv_url)
+            self.assertEqual(priv.status_code, 200)
+            self.assertEqual(priv["Cache-Control"], "private, max-age=300")
+            self.assertIn("Cookie", priv["Vary"])
+            priv_etag = priv["ETag"]
+
+            priv_304 = self.client.get(priv_url, headers={"If-None-Match": priv_etag})
+            self.assertEqual(priv_304.status_code, 304)
+            open_orig.assert_called_once()
+
+        mine_page = self.client.get(reverse("reports:mine"))
+        self.assertContains(mine_page, f'src="{priv_url}?size=thumb"')
+
+        self.client.force_login(self.official)
+        pending = workflow.submit(
+            self.citizen.pk,
+            self.damage.pk,
+            "POINT(25.951 43.84)",
+            "https://storage.example/patch-originals/originals/" + ("b" * 32),
+            "Pending thumb",
+            zone_id=self.zone.pk,
+        )
+        mod_page = self.client.get(reverse("reports:moderation"))
+        self.assertContains(mod_page, f'src="{reverse("reports:original", args=[pending.pk])}?size=thumb"')
+
+        zone_page = self.client.get(reverse("damages:stat_zone", args=[self.zone.pk]))
+        self.assertContains(zone_page, f'href="{pub_url}"')
+        self.assertContains(zone_page, f'src="{pub_url}?size=thumb"')
+
+        street_page = (
+            self.client.get(reverse("damages:stat_street", args=[self.zone.pk, self.report.street_id]))
+            if self.report.street_id
+            else self.client.get(reverse("damages:stat_without_street", args=[self.zone.pk]))
+        )
+        self.assertContains(street_page, f'href="{pub_url}"')
+        self.assertContains(street_page, f'src="{pub_url}?size=thumb"')

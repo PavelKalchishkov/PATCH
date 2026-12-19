@@ -353,7 +353,7 @@ def street(request, zone_id, street_id=None):
             reports.append((pk, damage, label, PRIORITY_LABELS[priority], created, status_class))
             pins.append({"number": len(reports), "lat": lat, "lng": lng, "name": str(damage), "status": str(label),
                          "repaired": status_class == "repaired", "url": reverse("damages:public_report", args=[pk]),
-                         "photo": reverse("damages:public_photo", args=[pk])})
+                         "photo": f"{reverse('damages:public_photo', args=[pk])}?size=thumb"})
     line = json.loads(road.line_geom.geojson) if road is not None and road.line_geom else None
     return render(request, "damages/stat_street.html", {"zone": area, "street": road, "reports": reports,
                   "snapshot": {"line": line, "pins": pins}})

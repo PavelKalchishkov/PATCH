@@ -86,7 +86,7 @@
             <span class="street-pin {{ status_class }}">{{ forloop.counter }}</span>
             {% url 'damages:public_photo' id as photo_url %}
             <a class="street-photo-link" href="{{ photo_url }}" aria-haspopup="dialog">
-              <img src="{{ photo_url }}" alt="{% trans 'Photo of the damage' %}"
+              <img src="{{ photo_url }}?size=thumb" alt="{% trans 'Photo of the damage' %}"
                    width="76" height="56" loading="lazy">
             </a>
             <a class="street-report-name" href="{% url 'damages:public_report' id %}">{{ name }}</a>

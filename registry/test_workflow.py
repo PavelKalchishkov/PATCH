@@ -263,7 +263,7 @@ class RepairWorkflowTests(TestCase):
         self.assertContains(east_page, photo)
         self.assertContains(street, photo)
         self.assertContains(street, 'class="street-pin unrepaired"')
-        self.assertEqual([(pin["number"], pin["photo"]) for pin in street.context["snapshot"]["pins"]], [(1, photo)])
+        self.assertEqual([(pin["number"], pin["photo"]) for pin in street.context["snapshot"]["pins"]], [(1, f"{photo}?size=thumb")])
         self.assertNotContains(street, str(private.pk)[:8])
         self.assertNotContains(street, other.original_image_url)
         self.assertEqual(self.client.get(reverse("damages:stat_street", args=[west.pk, east_street.pk])).status_code, 404)

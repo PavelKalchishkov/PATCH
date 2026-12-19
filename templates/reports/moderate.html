@@ -22,7 +22,7 @@
   <ul class="review-list">{% for report in registry_reports %}
     <li>
       <a class="review-card" href="{% url 'damages:map' %}?report={{ report.pk }}">
-        <img class="review-thumb" src="{% url 'reports:original' report.pk %}" alt="" loading="lazy">
+        <img class="review-thumb" src="{% url 'reports:original' report.pk %}?size=thumb" alt="" loading="lazy">
         <span class="review-body">
           <strong>{{ report.catalog.name }}</strong>
           <span class="muted">{% if report.street %}{{ report.street.street_type }} {{ report.street.name_bg }}, {% endif %}{{ report.zone_label }}</span>

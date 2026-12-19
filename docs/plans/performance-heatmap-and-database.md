@@ -31,6 +31,8 @@
 
 ## Етап 2. S3 пул, миниатюри и HTTP кеширане
 
+**Етапът е реализиран и проверен.**
+
 - **Споделен S3 клиент ([registry/photos.py](../../registry/photos.py)):**
   - Използвайте кеширан singleton (напр. с `@lru_cache` или thread-safe инициализация при променена конфигурация) за `boto3.client("s3")`, за да се преизползват SSL контекстът, urllib3 пулът и тайната от `PATCH_S3_SECRET_FILE`.
 - **Генериране на миниатюри и кеш хедъри ([registry/photos.py](../../registry/photos.py), [damages/views.py](../../damages/views.py), [reports/views.py](../../reports/views.py)):**

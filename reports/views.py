@@ -1,3 +1,4 @@
+import hashlib
 import logging
 
 from botocore.exceptions import BotoCoreError, ClientError
@@ -7,7 +8,7 @@ from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 from django.contrib.gis.geos import Point
-from django.http import FileResponse, Http404, HttpResponseForbidden, JsonResponse
+from django.http import FileResponse, Http404, HttpResponseForbidden, HttpResponseNotModified, JsonResponse
 from django.views.decorators.cache import never_cache
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
@@ -20,6 +21,7 @@ from django.utils.translation import gettext as _
 from PATCH.errors import error_page
 from accounts.mixins import role_required
 from accounts.models import SPAM_STRIKE_LIMIT, User, UserRole
+from damages.statistics import etag_matches
 from reports import antispam
 from reports.forms import ConfirmationForm, DuplicateConfirmationForm, RegistryReviewForm, ReportSubmitForm
 from registry import estimates, photos, workflow
@@ -368,15 +370,28 @@ def confirm_duplicate(request, report_id):
 
 
 @login_required
-@never_cache
 def original_photo(request, report_id):
     report = private_report(request, report_id)
-    return private_photo_response(request, report.original_image_url)
+    return private_photo_response(
+        request, report.original_image_url, public=False, thumb=request.GET.get("size") == "thumb"
+    )
 
 
-def private_photo_response(request, url):
+def private_photo_response(request, url, *, public=False, thumb=False):
+    variant = "thumb" if thumb else "orig"
+    etag = f'"{hashlib.sha256(f"{variant}:{url}".encode("utf-8")).hexdigest()[:24]}"'
+    cache_control = "public, max-age=86400" if public else "private, max-age=300"
+    if etag_matches(request.headers.get("If-None-Match", ""), etag):
+        response = HttpResponseNotModified()
+        response["ETag"] = etag
+        response["Cache-Control"] = cache_control
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+        if not public:
+            response["Vary"] = "Cookie"
+        return response
     try:
-        obj = photos.open_original(url)
+        obj = photos.open_thumbnail(url) if thumb else photos.open_original(url)
     except ValueError:
         raise Http404
     except ClientError as error:
@@ -399,6 +414,13 @@ def private_photo_response(request, url):
     response["X-Content-Type-Options"] = "nosniff"
     response["Content-Disposition"] = disposition
     response["Content-Security-Policy"] = "default-src 'none'; sandbox"
+    if raw_type in photos.ALLOWED_SERVED_MIME_TYPES:
+        response["ETag"] = etag
+        response["Cache-Control"] = cache_control
+        if not public:
+            response["Vary"] = "Cookie"
+    else:
+        response["Cache-Control"] = "private, no-store"
     return response
 
 
