@@ -7,13 +7,19 @@ from django.db import connection
 from django.db.models import F
 from django.utils import timezone
 
+from PATCH import ratelimit
 from accounts.models import User, UserRole
 from registry.models import RoadReport as RegistryRoadReport
 from reports.models import ReportStatus, RoadReport, SubmissionLog
 
-HOURLY_LIMIT = 3
-DAILY_LIMIT = 10
+HOURLY_LIMIT = 15
+DAILY_LIMIT = 50
+IP_HOURLY_LIMIT = 30
+IP_DAILY_LIMIT = 100
+UNVERIFIED_TOTAL_LIMIT = 1
 DUPLICATE_RADIUS_M = 10
+
+client_ip = ratelimit.client_ip
 # A confirmation must be close to the report it confirms; GPS drift gets a little slack.
 CONFIRMATION_MAX_DISTANCE_M = 60
 OPEN_STATUSES = (
@@ -42,6 +48,33 @@ class Quota:
 
 def is_exempt(user):
     return user.is_superuser or user.role in (UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+
+
+def unverified_limit_reached(user) -> bool:
+    if is_exempt(user) or user.email_verified:
+        return False
+    return (
+        SubmissionLog.objects.filter(user=user).count() >= UNVERIFIED_TOTAL_LIMIT
+        or RegistryRoadReport.objects.filter(user=user).count() >= UNVERIFIED_TOTAL_LIMIT
+    )
+
+
+def ip_quota_for(ip: str) -> Quota:
+    hour = ratelimit.check_limit("report_ip_hour", ip, IP_HOURLY_LIMIT, 3600)
+    day = ratelimit.check_limit("report_ip_day", ip, IP_DAILY_LIMIT, 86400)
+    if hour.allowed and day.allowed:
+        return Quota(True, hour.remaining, day.remaining)
+    candidates = []
+    if not hour.allowed:
+        candidates.append(hour.reset_at)
+    if not day.allowed:
+        candidates.append(day.reset_at)
+    return Quota(False, hour.remaining, day.remaining, max(candidates))
+
+
+def record_ip_submission(ip: str) -> None:
+    ratelimit.record_hit("report_ip_hour", ip, IP_HOURLY_LIMIT, 3600)
+    ratelimit.record_hit("report_ip_day", ip, IP_DAILY_LIMIT, 86400)
 
 
 def quota_for(user) -> Quota:

@@ -176,6 +176,8 @@ LOGIN_REDIRECT_URL = "home"
 LOGOUT_REDIRECT_URL = "home"
 
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+# Number of reverse proxies in front of Django that append to X-Forwarded-For (1 on Railway).
+TRUSTED_PROXY_COUNT = max(0, int(os.environ.get("DJANGO_TRUSTED_PROXY_COUNT", "1" if ON_RAILWAY else "0")))
 
 if not DEBUG:
     # Railway ends HTTPS at its proxy and forwards plain HTTP; this header says the original was HTTPS.

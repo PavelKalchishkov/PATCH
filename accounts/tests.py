@@ -336,3 +336,122 @@ class AccountSecurityTests(TestCase):
         with connection.cursor() as cursor:
             cursor.execute("SELECT count(*) FROM patch_cache")
             self.assertGreaterEqual(cursor.fetchone()[0], 1)
+
+
+@override_settings(MAILERS={"default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}})
+class AuthRateLimitTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            email="ratelimit@example.com",
+            full_name="Rate Limit User",
+            password="Correct-Password-2026!",
+            role=UserRole.CITIZEN,
+        )
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_login_rate_limit_blocks_after_five_failures_and_resets_on_success(self):
+        from accounts.views import LOGIN_ACCOUNT_LIMIT
+
+        login_url = reverse("accounts:login")
+        ip = "203.0.113.55"
+
+        # 3 failed attempts followed by a successful login clears the account counter.
+        for _ in range(3):
+            res = self.client.post(
+                login_url,
+                {"username": self.user.email, "password": "wrong-password"},
+                REMOTE_ADDR=ip,
+            )
+            self.assertEqual(res.status_code, 200)
+        ok = self.client.post(
+            login_url,
+            {"username": self.user.email, "password": "Correct-Password-2026!"},
+            REMOTE_ADDR=ip,
+        )
+        self.assertRedirects(ok, reverse("home"))
+        self.client.post(reverse("accounts:logout"))
+
+        # Now 5 consecutive failures trigger 429 on the 6th attempt even with the right password.
+        for _ in range(LOGIN_ACCOUNT_LIMIT):
+            res = self.client.post(
+                login_url,
+                {"username": self.user.email, "password": "wrong-password"},
+                REMOTE_ADDR=ip,
+            )
+            self.assertEqual(res.status_code, 200)
+
+        blocked = self.client.post(
+            login_url,
+            {"username": self.user.email, "password": "Correct-Password-2026!"},
+            REMOTE_ADDR=ip,
+        )
+        self.assertEqual(blocked.status_code, 429)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_register_rate_limit_per_ip(self):
+        from accounts.views import REGISTER_IP_LIMIT
+
+        url = reverse("accounts:register")
+        ip = "198.51.100.20"
+        other_ip = "198.51.100.21"
+        for i in range(REGISTER_IP_LIMIT):
+            res = self.client.post(
+                url,
+                {
+                    "email": f"bulk_{i}@example.com",
+                    "full_name": f"Bulk {i}",
+                    "role": "citizen",
+                    "password1": "Welcome-PATCH-3256",
+                    "password2": "Welcome-PATCH-3256",
+                },
+                REMOTE_ADDR=ip,
+            )
+            self.assertRedirects(res, reverse("home"))
+            self.client.post(reverse("accounts:logout"))
+
+        blocked = self.client.post(
+            url,
+            {
+                "email": "bulk_blocked@example.com",
+                "full_name": "Bulk Blocked",
+                "role": "citizen",
+                "password1": "Welcome-PATCH-3256",
+                "password2": "Welcome-PATCH-3256",
+            },
+            REMOTE_ADDR=ip,
+        )
+        self.assertEqual(blocked.status_code, 429)
+        self.assertFalse(User.objects.filter(email="bulk_blocked@example.com").exists())
+
+        allowed = self.client.post(
+            url,
+            {
+                "email": "bulk_other_ip@example.com",
+                "full_name": "Bulk Other",
+                "role": "citizen",
+                "password1": "Welcome-PATCH-3256",
+                "password2": "Welcome-PATCH-3256",
+            },
+            REMOTE_ADDR=other_ip,
+        )
+        self.assertRedirects(allowed, reverse("home"))
+        self.assertTrue(User.objects.filter(email="bulk_other_ip@example.com").exists())
+
+    def test_password_reset_rate_limit_per_email_and_ip(self):
+        from accounts.views import PASSWORD_RESET_EMAIL_LIMIT
+
+        url = reverse("accounts:password_reset")
+        ip = "192.0.2.44"
+        mail.outbox.clear()
+        for _ in range(PASSWORD_RESET_EMAIL_LIMIT):
+            res = self.client.post(url, {"email": self.user.email}, REMOTE_ADDR=ip)
+            self.assertRedirects(res, reverse("accounts:password_reset_done"))
+        self.assertEqual(len(mail.outbox), PASSWORD_RESET_EMAIL_LIMIT)
+
+        blocked = self.client.post(url, {"email": self.user.email}, REMOTE_ADDR=ip)
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(len(mail.outbox), PASSWORD_RESET_EMAIL_LIMIT)

@@ -1,5 +1,7 @@
 from django.conf import settings
 from django.contrib import messages
+from django.core.exceptions import NON_FIELD_ERRORS
+from django.forms.utils import ErrorDict
 from django.contrib.auth import login, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import (
@@ -22,6 +24,7 @@ from django.urls import reverse, reverse_lazy
 from django.utils.translation import gettext as _
 from django.utils.translation import pgettext
 
+from PATCH import ratelimit
 from PATCH.errors import error_page
 from accounts import verification
 from accounts.forms import (
@@ -38,10 +41,61 @@ from accounts.mixins import role_required
 from accounts.models import SPAM_STRIKE_LIMIT, ContractorProfile, User, UserRole
 
 
+LOGIN_ACCOUNT_LIMIT = 5
+LOGIN_IP_LIMIT = 20
+LOGIN_WINDOW_SECONDS = 15 * 60
+REGISTER_IP_LIMIT = 5
+REGISTER_WINDOW_SECONDS = 60 * 60
+PASSWORD_RESET_IP_LIMIT = 5
+PASSWORD_RESET_EMAIL_LIMIT = 3
+PASSWORD_RESET_WINDOW_SECONDS = 15 * 60
+
+
+def _normalized_email(value):
+    return (value or "").strip().lower()
+
+
+def _rate_limited_form(form, message):
+    form._errors = ErrorDict({NON_FIELD_ERRORS: form.error_class([message])})
+    return form
+
+
 class PatchLoginView(LoginView):
     template_name = "accounts/login.html"
     authentication_form = LoginForm
     redirect_authenticated_user = True
+
+    def post(self, request, *args, **kwargs):
+        ip = ratelimit.client_ip(request)
+        email = _normalized_email(request.POST.get("username"))
+        ip_status = ratelimit.check_limit("login_ip", ip, LOGIN_IP_LIMIT, LOGIN_WINDOW_SECONDS)
+        acct_allowed = True
+        if email:
+            acct_allowed = ratelimit.check_limit(
+                "login_account", f"{ip}:{email}", LOGIN_ACCOUNT_LIMIT, LOGIN_WINDOW_SECONDS
+            ).allowed
+        if not ip_status.allowed or not acct_allowed:
+            form = _rate_limited_form(
+                self.form_class(request=request, initial={"username": request.POST.get("username", "")}),
+                _("Too many failed sign-in attempts. Please wait a few minutes and try again."),
+            )
+            return self.render_to_response(self.get_context_data(form=form), status=429)
+        return super().post(request, *args, **kwargs)
+
+    def form_valid(self, form):
+        ip = ratelimit.client_ip(self.request)
+        email = _normalized_email(self.request.POST.get("username"))
+        if email:
+            ratelimit.clear_limit("login_account", f"{ip}:{email}", LOGIN_WINDOW_SECONDS)
+        return super().form_valid(form)
+
+    def form_invalid(self, form):
+        ip = ratelimit.client_ip(self.request)
+        email = _normalized_email(self.request.POST.get("username"))
+        ratelimit.record_hit("login_ip", ip, LOGIN_IP_LIMIT, LOGIN_WINDOW_SECONDS)
+        if email:
+            ratelimit.record_hit("login_account", f"{ip}:{email}", LOGIN_ACCOUNT_LIMIT, LOGIN_WINDOW_SECONDS)
+        return super().form_invalid(form)
 
 
 class PatchLogoutView(LogoutView):
@@ -54,6 +108,28 @@ class PatchPasswordResetView(PasswordResetView):
     subject_template_name = "accounts/email/password_reset_subject.txt"
     form_class = StyledPasswordResetForm
     success_url = reverse_lazy("accounts:password_reset_done")
+
+    def post(self, request, *args, **kwargs):
+        ip = ratelimit.client_ip(request)
+        email = _normalized_email(request.POST.get("email"))
+        ip_status = ratelimit.check_limit("password_reset_ip", ip, PASSWORD_RESET_IP_LIMIT, PASSWORD_RESET_WINDOW_SECONDS)
+        email_allowed = True
+        if email:
+            email_allowed = ratelimit.check_limit(
+                "password_reset_email", f"{ip}:{email}", PASSWORD_RESET_EMAIL_LIMIT, PASSWORD_RESET_WINDOW_SECONDS
+            ).allowed
+        if not ip_status.allowed or not email_allowed:
+            form = _rate_limited_form(
+                self.form_class(initial={"email": request.POST.get("email", "")}),
+                _("Too many password reset requests. Please wait a few minutes and try again."),
+            )
+            return self.render_to_response(self.get_context_data(form=form), status=429)
+        ratelimit.record_hit("password_reset_ip", ip, PASSWORD_RESET_IP_LIMIT, PASSWORD_RESET_WINDOW_SECONDS)
+        if email:
+            ratelimit.record_hit(
+                "password_reset_email", f"{ip}:{email}", PASSWORD_RESET_EMAIL_LIMIT, PASSWORD_RESET_WINDOW_SECONDS
+            )
+        return super().post(request, *args, **kwargs)
 
 
 class PatchPasswordResetDoneView(PasswordResetDoneView):
@@ -73,9 +149,21 @@ class PatchPasswordResetCompleteView(PasswordResetCompleteView):
 def register(request):
     if request.user.is_authenticated:
         return redirect("home")
+    ip = ratelimit.client_ip(request)
+    if request.method == "POST":
+        if not ratelimit.check_limit("register_ip", ip, REGISTER_IP_LIMIT, REGISTER_WINDOW_SECONDS).allowed:
+            form = _rate_limited_form(
+                RegisterForm(initial={
+                    "email": request.POST.get("email", ""),
+                    "full_name": request.POST.get("full_name", ""),
+                }),
+                _("Too many registration attempts from this network. Please try again later."),
+            )
+            return render(request, "accounts/register.html", {"form": form}, status=429)
     form = RegisterForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         user = form.save()
+        ratelimit.record_hit("register_ip", ip, REGISTER_IP_LIMIT, REGISTER_WINDOW_SECONDS)
         login(request, user)
         _report_sending(request, verification.send_verification_email(request, user, force=True), user)
         if user.has_pending_role_request:

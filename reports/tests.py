@@ -21,8 +21,12 @@ class RegistrySubmissionTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         call_command("seed_geography", stdout=StringIO())
-        cls.citizen = User.objects.create_user(email="a@example.test", full_name="Citizen A", role="citizen")
-        cls.other = User.objects.create_user(email="b@example.test", full_name="Citizen B", role="citizen")
+        cls.citizen = User.objects.create_user(
+            email="a@example.test", full_name="Citizen A", role="citizen", email_verified=True
+        )
+        cls.other = User.objects.create_user(
+            email="b@example.test", full_name="Citizen B", role="citizen", email_verified=True
+        )
         cls.official = User.objects.create_user(email="m@example.test", full_name="Official", role="municipal_official")
         cls.damage = DamageCatalog.objects.get(damage_code="POTHOLE")
         cls.west = Zone.objects.get(code="DEMO_RUSE")
@@ -531,8 +535,12 @@ class RegistryStageOneFeatureTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         call_command("seed_geography", stdout=StringIO())
-        cls.citizen = User.objects.create_user(email="s1_c@example.test", full_name="Citizen One", role="citizen")
-        cls.other = User.objects.create_user(email="s1_o@example.test", full_name="Citizen Two", role="citizen")
+        cls.citizen = User.objects.create_user(
+            email="s1_c@example.test", full_name="Citizen One", role="citizen", email_verified=True
+        )
+        cls.other = User.objects.create_user(
+            email="s1_o@example.test", full_name="Citizen Two", role="citizen", email_verified=True
+        )
         cls.official = User.objects.create_user(
             email="s1_m@example.test", full_name="Inspector One", role="municipal_official"
         )
@@ -844,3 +852,125 @@ class RegistryStageOneFeatureTests(TestCase):
                 {"reason": "Remove final item"},
             )
         self.assertFalse(RepairTask.objects.filter(pk=multi_task.pk).exists())
+
+
+class StageTwoAntiSpamTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_geography", stdout=StringIO())
+        cls.damage = DamageCatalog.objects.get(damage_code="POTHOLE")
+        buf = BytesIO()
+        Image.effect_noise((320, 320), 60).save(buf, "JPEG")
+        cls.photo = buf.getvalue()
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+        storage = patch("reports.views.photos.save", return_value="https://storage.example/original")
+        self.save = storage.start()
+        self.addCleanup(storage.stop)
+
+    def _post_report(self, *, remote_addr="203.0.113.10", forwarded_for=None, lon="25.95", lat="43.84"):
+        extra = {"REMOTE_ADDR": remote_addr}
+        if forwarded_for is not None:
+            extra["HTTP_X_FORWARDED_FOR"] = forwarded_for
+        return self.client.post(
+            reverse("reports:submit"),
+            {
+                "catalog": self.damage.pk,
+                "latitude": lat,
+                "longitude": lon,
+                "location_accuracy": 3,
+                "captured_at": int(time.time() * 1000),
+                "original_image": SimpleUploadedFile("damage.jpg", self.photo, content_type="image/jpeg"),
+            },
+            **extra,
+        )
+
+    def test_client_ip_trusts_only_rightmost_configured_proxy_hops(self):
+        from django.test import RequestFactory
+        from PATCH import ratelimit
+
+        rf = RequestFactory()
+        req = rf.get("/", REMOTE_ADDR="10.0.0.1", HTTP_X_FORWARDED_FOR="1.2.3.4, 203.0.113.9")
+        with override_settings(TRUSTED_PROXY_COUNT=0):
+            self.assertEqual(ratelimit.client_ip(req), "10.0.0.1")
+        with override_settings(TRUSTED_PROXY_COUNT=1):
+            self.assertEqual(ratelimit.client_ip(req), "203.0.113.9")
+        with override_settings(TRUSTED_PROXY_COUNT=2):
+            self.assertEqual(ratelimit.client_ip(req), "1.2.3.4")
+        bad = rf.get("/", REMOTE_ADDR="10.0.0.1", HTTP_X_FORWARDED_FOR="not-an-ip")
+        with override_settings(TRUSTED_PROXY_COUNT=1):
+            self.assertEqual(ratelimit.client_ip(bad), "10.0.0.1")
+
+    def test_unverified_account_limited_to_one_report_until_verified(self):
+        user = User.objects.create_user(email="unv@example.test", full_name="Unverified Citizen", role="citizen")
+        self.client.force_login(user)
+
+        get_page = self.client.get(reverse("reports:submit"))
+        self.assertTrue(get_page.context["unverified_notice"])
+        self.assertContains(get_page, reverse("accounts:profile"))
+
+        first = self._post_report()
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(self.save.call_count, 1)
+
+        second = self._post_report()
+        self.assertEqual(second.status_code, 403)
+        self.assertEqual(self.save.call_count, 1)
+        self.assertContains(second, reverse("accounts:profile"), status_code=403)
+
+        user.email_verified = True
+        user.save(update_fields=["email_verified"])
+        third = self._post_report()
+        self.assertEqual(third.status_code, 302)
+        self.assertEqual(self.save.call_count, 2)
+
+    def test_ip_quota_blocks_multiple_verified_accounts_from_same_ip(self):
+        from reports import antispam
+
+        self.assertEqual(
+            (antispam.HOURLY_LIMIT, antispam.DAILY_LIMIT, antispam.IP_HOURLY_LIMIT, antispam.IP_DAILY_LIMIT),
+            (15, 50, 30, 100),
+        )
+        with patch.object(antispam, "IP_HOURLY_LIMIT", 4):
+            users = [
+                User.objects.create_user(
+                    email=f"ip_{i}@example.test", full_name=f"IP Citizen {i}", role="citizen", email_verified=True
+                )
+                for i in range(antispam.IP_HOURLY_LIMIT + 1)
+            ]
+            shared_ip = "198.51.100.42"
+            other_ip = "198.51.100.99"
+            for i in range(antispam.IP_HOURLY_LIMIT):
+                self.client.force_login(users[i])
+                res = self._post_report(remote_addr=shared_ip)
+                self.assertEqual(res.status_code, 302)
+
+            self.client.force_login(users[-1])
+            blocked = self._post_report(remote_addr=shared_ip)
+            self.assertEqual(blocked.status_code, 429)
+            self.assertEqual(self.save.call_count, antispam.IP_HOURLY_LIMIT)
+
+            # Same user from a different IP can still submit.
+            allowed = self._post_report(remote_addr=other_ip)
+            self.assertEqual(allowed.status_code, 302)
+            self.assertEqual(self.save.call_count, antispam.IP_HOURLY_LIMIT + 1)
+
+    def test_failed_submission_does_not_consume_ip_quota(self):
+        from PATCH import ratelimit
+        from reports import antispam
+
+        user = User.objects.create_user(
+            email="rollback_ip@example.test", full_name="Rollback User", role="citizen", email_verified=True
+        )
+        self.client.force_login(user)
+        ip = "203.0.113.77"
+        with patch("reports.views.photos.delete"), \
+                patch("reports.views.antispam.log_submission", side_effect=RuntimeError("boom")):
+            with self.assertLogs("reports.views", level="ERROR"):
+                res = self._post_report(remote_addr=ip)
+        self.assertEqual(res.status_code, 503)
+        self.assertEqual(ratelimit.check_limit("report_ip_hour", ip, antispam.IP_HOURLY_LIMIT, 3600).count, 0)

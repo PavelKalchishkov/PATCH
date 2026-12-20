@@ -20,12 +20,15 @@
 
     {% if report_block %}
       <div class="limit-notice {% if report_block == 'banned' %}is-banned{% endif %}" role="alert">
-        <strong>{% if report_block == "banned" %}{% trans "Reporting is switched off for your account" %}{% else %}{% trans "You've sent the maximum number of reports for now" %}{% endif %}</strong>
+        <strong>{% if report_block == "banned" %}{% trans "Reporting is switched off for your account" %}{% elif report_block == "unverified" %}{% trans "Verify your email to send more reports" %}{% elif report_block == "ip_limit" %}{% trans "Too many reports from your network" %}{% else %}{% trans "You've sent the maximum number of reports for now" %}{% endif %}</strong>
         <span>{{ block_message }}</span>
+        {% if report_block == "unverified" %}<a class="btn btn-sm" href="{% url 'accounts:profile' %}">{% trans "Verify email" %}</a>{% endif %}
         <a class="btn ghost btn-sm" href="{% url 'reports:mine' %}">{% trans "See my reports" %}</a>
       </div>
     {% else %}
-    {% if quota and not user.can_moderate %}
+    {% if unverified_notice %}
+      <p class="field-hint quota-hint">{% trans "You can send 1 report before verifying your email. Verify your email in your profile for full limits." %} <a href="{% url 'accounts:profile' %}">{% trans "Verify email" %}</a></p>
+    {% elif quota and not user.can_moderate %}
       <p class="field-hint quota-hint">{% blocktrans with hour=quota.remaining_hour day=quota.remaining_day max_hour=limits.hour max_day=limits.day %}You can send {{ hour }} more of {{ max_hour }} reports this hour and {{ day }} more of {{ max_day }} today.{% endblocktrans %}</p>
     {% endif %}
     <p class="zone-notice" id="zone-notice" role="status" hidden></p>

@@ -46,13 +46,19 @@ def _unconfirmed_estimate(report):
             and not findings.filter(is_selected=True).exists())
 
 
-def _reporting_block(user):
-    """Why this user can't send a report right now ("banned", "limit" or None), plus their quota."""
+def _reporting_block(user, ip=None):
+    """Why this user can't send a report right now ("banned", "unverified", "limit", "ip_limit" or None)."""
     if user.reporting_banned:
         return "banned", None
+    if antispam.unverified_limit_reached(user):
+        return "unverified", None
     quota = antispam.quota_for(user)
     if not quota.allowed:
         return "limit", quota
+    if ip and not antispam.is_exempt(user):
+        ip_quota = antispam.ip_quota_for(ip)
+        if not ip_quota.allowed:
+            return "ip_limit", ip_quota
     return None, quota
 
 
@@ -64,9 +70,40 @@ def _limit_message(quota):
     }
 
 
+def _ip_limit_message(quota):
+    return _("This network has reached the temporary limit of %(hour)s reports an hour and %(day)s a day. "
+             "You can try again at %(time)s.") % {
+        "hour": antispam.IP_HOURLY_LIMIT, "day": antispam.IP_DAILY_LIMIT,
+        "time": timezone.localtime(quota.next_allowed_at).strftime("%H:%M"),
+    }
+
+
+def _unverified_message():
+    return _("Unverified accounts can send only %(limit)s report. "
+             "Confirm your email address from your profile to keep reporting.") % {
+        "limit": antispam.UNVERIFIED_TOTAL_LIMIT,
+    }
+
+
 def _banned_message():
     return _("Your account can no longer send reports because %(limit)s of your reports were marked as spam. "
              "If you think this is a mistake, contact an administrator.") % {"limit": SPAM_STRIKE_LIMIT}
+
+
+def _block_message(block, quota):
+    if block == "banned":
+        return _banned_message()
+    if block == "unverified":
+        return _unverified_message()
+    if block == "ip_limit":
+        return _ip_limit_message(quota)
+    if block == "limit":
+        return _limit_message(quota)
+    return ""
+
+
+def _block_status(block):
+    return 429 if block in ("limit", "ip_limit") else 403
 
 
 @login_required
@@ -76,21 +113,23 @@ def submit_report(request):
         return redirect("repairs:available")
     if not request.user.is_citizen:
         return redirect("reports:moderation")
-    block, quota = _reporting_block(request.user)
+    ip = antispam.client_ip(request)
+    block, quota = _reporting_block(request.user, ip=ip)
     form = ReportSubmitForm(request.POST or None, request.FILES or None)
     context = {
         "form": form,
         # Not "block": inside {% block %} tags Django already uses that name.
         "report_block": block,
         "quota": quota,
-        "block_message": _banned_message() if block == "banned" else (_limit_message(quota) if block else ""),
+        "block_message": _block_message(block, quota),
+        "unverified_notice": not request.user.email_verified and not antispam.is_exempt(request.user),
         "limits": {"hour": antispam.HOURLY_LIMIT, "day": antispam.DAILY_LIMIT},
     }
     if request.method != "POST":
         return render(request, "reports/submit.html", context)
     if block:
         return render(request, "reports/submit.html", {**context, "problems": [context["block_message"]]},
-                      status=429 if block == "limit" else 403)
+                      status=_block_status(block))
     if not form.is_valid():
         # One line per problem; the location fields share a single message.
         problems = list(dict.fromkeys(str(e) for errors in form.errors.values() for e in errors))
@@ -100,11 +139,11 @@ def submit_report(request):
     try:
         with transaction.atomic():
             actor = User.objects.select_for_update().get(pk=request.user.pk)
-            block, quota = _reporting_block(actor)
+            block, quota = _reporting_block(actor, ip=ip)
             if block:
-                context.update(report_block=block, quota=quota,
-                               block_message=_banned_message() if block == "banned" else _limit_message(quota))
-                return render(request, "reports/submit.html", context, status=403 if block == "banned" else 429)
+                context.update(report_block=block, quota=quota, block_message=_block_message(block, quota))
+                return render(request, "reports/submit.html", {**context, "problems": [context["block_message"]]},
+                              status=_block_status(block))
             url = photos.save(data["original_image"])
             report = workflow.submit(actor.pk, data["catalog"].pk, data["point"], url,
                                      data["description"], zone_id=data["zone"], street_id=data["street"], device_metadata={
@@ -121,6 +160,11 @@ def submit_report(request):
                 logger.exception("Removing unreferenced original failed: %s", url)
         return error_page(request, None, _("Your report wasn't submitted"),
                           _("Please try again."), status=503, retry_url=reverse("reports:submit"))
+    if not antispam.is_exempt(actor):
+        try:
+            antispam.record_ip_submission(ip)
+        except Exception:
+            logger.warning("Failed to record IP submission rate limit", exc_info=True)
     return redirect("reports:registry_detail", report_id=report.pk)
 
 
@@ -171,15 +215,14 @@ def confirm_report(request, report_id):
     report = get_object_or_404(RoadReport, pk=report_id)
     if request.method != "POST":
         return redirect("reports:detail", report_id=report.id)
-    block, quota = _reporting_block(request.user)
+    ip = antispam.client_ip(request)
+    block, quota = _reporting_block(request.user, ip=ip)
     form = ConfirmationForm(request.POST, request.FILES)
     problem = None
     if request.user.role == UserRole.CONTRACTOR:
         problem = _("Contractor accounts don't file damage reports. Pick up verified damage from Available work.")
-    elif block == "banned":
-        problem = _banned_message()
-    elif block == "limit":
-        problem = _limit_message(quota)
+    elif block:
+        problem = _block_message(block, quota)
     elif report.user_id == request.user.id:
         problem = _("You already reported this problem.")
     elif report.status not in antispam.OPEN_STATUSES or report.is_spam:

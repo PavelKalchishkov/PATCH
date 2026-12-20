@@ -1225,4 +1225,13 @@ BG = {
     "Your report": "Ваш сигнал",
     "View report": "Виж сигнала",
     "{m} m away": "на {m} м",
+    "This network has reached the temporary limit of %(hour)s reports an hour and %(day)s a day. You can try again at %(time)s.": "Тази мрежа достигна временния лимит от %(hour)s сигнала на час и %(day)s на ден. Опитайте отново в %(time)s.",
+    "Unverified accounts can send only %(limit)s report. Confirm your email address from your profile to keep reporting.": "Непотвърдените акаунти могат да подадат само %(limit)s сигнал. Потвърдете имейл адреса си от профила, за да продължите да подавате сигнали.",
+    "Verify your email to send more reports": "Потвърдете имейла си, за да подавате още сигнали",
+    "Too many reports from your network": "Твърде много сигнали от вашата мрежа",
+    "Verify email": "Потвърди имейла",
+    "You can send 1 report before verifying your email. Verify your email in your profile for full limits.": "Можете да подадете 1 сигнал преди да потвърдите имейла си. Потвърдете имейла от профила си за пълния лимит.",
+    "Too many failed sign-in attempts. Please wait a few minutes and try again.": "Твърде много неуспешни опита за вход. Изчакайте няколко минути и опитайте отново.",
+    "Too many registration attempts from this network. Please try again later.": "Твърде много опити за регистрация от тази мрежа. Моля, опитайте отново по-късно.",
+    "Too many password reset requests. Please wait a few minutes and try again.": "Твърде много заявки за смяна на парола. Изчакайте няколко минути и опитайте отново.",
 }
