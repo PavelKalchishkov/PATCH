@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 23:05+0200\n"
+"POT-Creation-Date: 2026-12-20 23:13+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -352,75 +352,90 @@ msgstr "Критична"
 msgid "Unnamed street"
 msgstr "Улица без име"
 
-#: damages/statistics.py:260 damages/views.py:113 registry/models.py:236
+#: damages/statistics.py:260 damages/views.py:117 registry/models.py:236
 #: templates/damages/stat_street.html:64 templates/damages/stat_street.html:68
-#: templates/damages/stat_zones.html:18 templates/reports/submit.html:109
+#: templates/damages/stat_zones.html:18 templates/reports/submit.html:110
 msgid "Outside registered zones"
 msgstr "Извън регистрираните зони"
 
-#: damages/views.py:69 reports/views.py:192 reports/views.py:196
+#: damages/views.py:73 reports/views.py:193 reports/views.py:197
 #: templates/damages/map.html:69 templates/damages/map.html:95
 #: templates/damages/report.html:29 templates/reports/moderate.html:23
 msgid "Awaiting review"
 msgstr "Чакат преглед"
 
-#: damages/views.py:83
+#: damages/views.py:87
 msgid "Already reserved."
 msgstr "Вече е запазен."
 
-#: damages/views.py:85
+#: damages/views.py:89
 msgid "Repaired, waiting for the inspector's check."
 msgstr "Ремонтиран, чака проверка от инспектор."
 
-#: damages/views.py:223 templates/damages/catalog.html:125
-msgid "Not saved: enter a price of 0 or more."
-msgstr "Не е записано: въведете цена 0 или повече."
+#: damages/views.py:192 damages/views.py:195 damages/views.py:199
+msgid "The price list file is not available."
+msgstr "Файлът с ценоразписа не е наличен."
 
-#: damages/zones.py:137 damages/zones.py:248
+#: damages/views.py:244
+#, python-format
+msgid "Not saved: price for %(item)s exceeds the maximum allowed amount."
+msgstr "Не е запазено: цената за %(item)s надвишава максимално допустимата стойност."
+
+#: damages/views.py:246
+#, python-format
+msgid "Not saved: use up to 2 decimal places for %(item)s."
+msgstr "Не е запазено: използвайте до 2 знака след десетичната запетая за %(item)s."
+
+#: damages/views.py:248
+#, python-format
+msgid "Not saved: enter a valid price of 0 or more for %(item)s."
+msgstr "Не е запазено: въведете валидна цена от 0 или повече за %(item)s."
+
+#: damages/zones.py:138 damages/zones.py:249
 msgid "The zone couldn't be read."
 msgstr "Зоната не можа да бъде прочетена."
 
-#: damages/zones.py:139 damages/zones.py:142
+#: damages/zones.py:140 damages/zones.py:143
 msgid "Give the zone a name of up to 100 characters."
 msgstr "Дайте на зоната име до 100 знака."
 
-#: damages/zones.py:148
+#: damages/zones.py:149
 msgid "The outline needs at least 3 points and its lines must not cross."
 msgstr "Очертанието трябва да има поне 3 точки и линиите му да не се пресичат."
 
-#: damages/zones.py:151
+#: damages/zones.py:152
 msgid "Draw the outline of the zone first."
 msgstr "Първо начертайте очертанието на зоната."
 
-#: damages/zones.py:159
+#: damages/zones.py:160
 msgid "Inactive zones cannot be edited."
 msgstr "Неактивните зони не могат да се редактират."
 
-#: damages/zones.py:161 damages/zones.py:211
+#: damages/zones.py:162 damages/zones.py:212
 msgid "Another zone already has this name."
 msgstr "Вече има зона с това име."
 
-#: damages/zones.py:176
+#: damages/zones.py:177
 #, python-format
 msgid "This outline overlaps an existing zone (%(zone)s)."
 msgstr "Очертанието се припокрива със съществуваща зона (%(zone)s)."
 
-#: damages/zones.py:180
+#: damages/zones.py:181
 #, python-format
 msgid "This outline would leave %(count)s existing reports outside the zone."
 msgstr "С това очертание извън зоната остават %(count)s съществуващи сигнала."
 
-#: damages/zones.py:196
+#: damages/zones.py:197
 #, python-format
 msgid "This outline would leave %(count)s existing streets outside the zone."
 msgstr "Това очертание ще остави %(count)s съществуващи улици извън зоната."
 
-#: damages/zones.py:251
+#: damages/zones.py:252
 msgid ""
 "This zone has streets or reports, so deleting it needs an extra confirmation."
 msgstr "В тази зона има улици или сигнали, затова изтриването изисква допълнително потвърждение."
 
-#: damages/zones.py:265 damages/zones.py:271
+#: damages/zones.py:266 damages/zones.py:272
 msgid "The name doesn't match, so nothing was deleted."
 msgstr "Името не съвпада, затова нищо не беше изтрито."
 
@@ -589,7 +604,7 @@ msgstr "Повредата и КСС са потвърдени след прег
 msgid "This finding does not belong to this submission."
 msgstr "Резултатът не принадлежи към това подаване."
 
-#: registry/estimates.py:71 registry/estimates.py:73 reports/views.py:323
+#: registry/estimates.py:71 registry/estimates.py:73 reports/views.py:324
 msgid "This report has already been reviewed."
 msgstr "Този сигнал вече е прегледан."
 
@@ -767,7 +782,7 @@ msgstr "Общинска инспекция"
 msgid "Report update"
 msgstr "Промяна по сигнал"
 
-#: registry/templatetags/app_text.py:20 reports/views.py:335
+#: registry/templatetags/app_text.py:20 reports/views.py:336
 msgid "Approved after review"
 msgstr "Одобрен след преглед"
 
@@ -1084,14 +1099,14 @@ msgid "Control photo"
 msgstr "Контролна снимка"
 
 #: repairs/inspections.py:74 repairs/proofs.py:60 repairs/proofs.py:91
-#: repairs/proofs.py:94 reports/views.py:522 reports/views.py:525
+#: repairs/proofs.py:94 reports/views.py:523 reports/views.py:526
 msgid "Photo unavailable"
 msgstr "Снимката е недостъпна"
 
 #: repairs/inspections.py:74 repairs/inspections.py:103
 #: repairs/inspections.py:106 repairs/proofs.py:60 repairs/proofs.py:91
-#: repairs/proofs.py:94 reports/views.py:161 reports/views.py:522
-#: reports/views.py:525
+#: repairs/proofs.py:94 reports/views.py:162 reports/views.py:523
+#: reports/views.py:526
 msgid "Please try again."
 msgstr "Опитайте отново."
 
@@ -1183,15 +1198,16 @@ msgstr "Изберете статус „Отхвърлен“, за да мар
 msgid "Select a status or priority."
 msgstr "Изберете статус или приоритет."
 
-#: reports/forms.py:65 templates/reports/submit.html:105
+#: reports/forms.py:65 templates/reports/submit.html:106
 msgid "Take a photo of the damage with the camera."
 msgstr "Снимайте повредата с камерата."
 
-#: reports/forms.py:66 reports/photo_quality.py:85
+#: reports/forms.py:66 reports/photo_quality.py:97
+#: templates/reports/submit.html:124
 msgid "The photo couldn't be read. Please take it again."
 msgstr "Снимката не можа да бъде прочетена. Моля, снимайте отново."
 
-#: reports/forms.py:67 reports/forms.py:81 templates/reports/submit.html:106
+#: reports/forms.py:67 reports/forms.py:81 templates/reports/submit.html:107
 msgid ""
 "Your location wasn't captured. Allow location access and take the photo "
 "again."
@@ -1201,15 +1217,15 @@ msgstr "Местоположението ви не беше определено
 msgid "Take the photo with the camera on this page, then send the report."
 msgstr "Снимайте с камерата на тази страница и след това изпратете сигнала."
 
-#: reports/forms.py:90 templates/reports/submit.html:107
+#: reports/forms.py:90 templates/reports/submit.html:108
 msgid "The photo is too old. Take a new photo and send the report right away."
 msgstr "Снимката е твърде стара. Направете нова снимка и изпратете сигнала веднага."
 
-#: reports/forms.py:132 templates/reports/submit.html:114
+#: reports/forms.py:132 templates/reports/submit.html:115
 msgid "This zone is closed for new reports."
 msgstr "Тази зона е затворена за нови сигнали."
 
-#: reports/forms.py:134 reports/forms.py:136 templates/reports/submit.html:110
+#: reports/forms.py:134 reports/forms.py:136 templates/reports/submit.html:111
 msgid "Choose a zone covering this location."
 msgstr "Изберете една от зоните, в които попада точката."
 
@@ -1217,7 +1233,7 @@ msgstr "Изберете една от зоните, в които попада 
 msgid "Choose a nearby street in the selected zone."
 msgstr "Изберете близка улица в избраната зона."
 
-#: reports/forms.py:143 templates/reports/submit.html:111
+#: reports/forms.py:143 templates/reports/submit.html:112
 msgid "Choose the street where the damage is located."
 msgstr "Изберете улицата, на която е повредата."
 
@@ -1267,42 +1283,42 @@ msgstr "Точен"
 msgid "Spam"
 msgstr "Спам"
 
-#: reports/photo_quality.py:27 templates/reports/submit.html:126
+#: reports/photo_quality.py:39 templates/reports/submit.html:129
 msgid "The photo is too small. Take it with the camera on this page."
 msgstr "Снимката е твърде малка. Снимайте с камерата на тази страница."
 
-#: reports/photo_quality.py:28 templates/reports/submit.html:127
+#: reports/photo_quality.py:40 templates/reports/submit.html:130
 msgid ""
 "The photo is too dark. Make sure nothing covers the camera and there is "
 "enough light, then take it again."
 msgstr "Снимката е твърде тъмна. Уверете се, че нищо не закрива камерата и има достатъчно светлина, и снимайте отново."
 
-#: reports/photo_quality.py:29 templates/reports/submit.html:128
+#: reports/photo_quality.py:41 templates/reports/submit.html:131
 msgid ""
 "The photo is almost white. Don't point the camera at the sun or a bright "
 "light, then take it again."
 msgstr "Снимката е почти бяла. Не насочвайте камерата към слънцето или силна светлина и снимайте отново."
 
-#: reports/photo_quality.py:30 templates/reports/submit.html:129
+#: reports/photo_quality.py:42 templates/reports/submit.html:132
 msgid ""
 "The photo looks blank, with no detail. Point the camera at the road damage "
 "and take it again."
 msgstr "Снимката изглежда празна, без детайли. Насочете камерата към повредата на пътя и снимайте отново."
 
-#: reports/photo_quality.py:31 templates/reports/submit.html:130
+#: reports/photo_quality.py:43 templates/reports/submit.html:133
 msgid ""
 "The photo is too blurry. Hold the phone still for a moment and take it again."
 msgstr "Снимката е твърде размазана. Задръжте телефона неподвижно за момент и снимайте отново."
 
-#: reports/photo_quality.py:32
+#: reports/photo_quality.py:44 templates/reports/submit.html:125
 msgid "The photo file is too large (maximum 10 MB). Please take it again."
 msgstr "Файлът със снимката е твърде голям (максимум 10 MB). Направете нова снимка."
 
-#: reports/photo_quality.py:33
+#: reports/photo_quality.py:45
 msgid "Only JPEG, PNG and WebP photos are supported."
 msgstr "Поддържат се само снимки във формат JPEG, PNG и WebP."
 
-#: reports/photo_quality.py:34
+#: reports/photo_quality.py:46
 msgid ""
 "The photo resolution is too large. Please take it with the camera on this "
 "page."
@@ -1393,56 +1409,56 @@ msgid ""
 "Available work."
 msgstr "Изпълнителите не подават сигнали за повреди. Изберете потвърдена повреда от „Налична работа“."
 
-#: reports/views.py:160
+#: reports/views.py:161
 msgid "Your report wasn't submitted"
 msgstr "Сигналът ви не беше изпратен"
 
-#: reports/views.py:235 templates/base.html:42
+#: reports/views.py:236 templates/base.html:42
 msgid "My reports"
 msgstr "Моите сигнали"
 
-#: reports/views.py:266 reports/views.py:332
+#: reports/views.py:267 reports/views.py:333
 msgid "Confirm the damage estimate below."
 msgstr "Потвърдете повредата чрез нейната КСС."
 
-#: reports/views.py:326
+#: reports/views.py:327
 msgid "A report cannot be approved and marked as spam at the same time."
 msgstr "Сигналът не може да бъде едновременно одобрен и маркиран като спам."
 
-#: reports/views.py:329
+#: reports/views.py:330
 msgid "Write why you are rejecting the report."
 msgstr "Напишете защо отхвърляте сигнала."
 
-#: reports/views.py:336
+#: reports/views.py:337
 msgid "Report approved. It is now public."
 msgstr "Сигналът е одобрен и вече е публичен."
 
-#: reports/views.py:341
+#: reports/views.py:342
 msgid "Report rejected and marked as spam."
 msgstr "Сигналът е отхвърлен и маркиран като спам."
 
-#: reports/views.py:341
+#: reports/views.py:342
 msgid "Report rejected."
 msgstr "Сигналът е отхвърлен."
 
-#: reports/views.py:436
+#: reports/views.py:437
 msgid "Enter a reason for removing this report."
 msgstr "Въведете причина за премахването на този сигнал."
 
-#: reports/views.py:448
+#: reports/views.py:449
 #, python-format
 msgid "The report \"%(title)s\" and everything attached to it were deleted."
 msgstr "Сигналът „%(title)s“ и всичко свързано с него бяха изтрити."
 
-#: reports/views.py:485
+#: reports/views.py:486
 msgid "This pair of reports can no longer be linked."
 msgstr "Тези два сигнала вече не могат да бъдат свързани."
 
-#: reports/views.py:487
+#: reports/views.py:488
 msgid "Duplicate confirmed."
 msgstr "Дубликатът е потвърден."
 
-#: reports/views.py:489
+#: reports/views.py:490
 msgid "Select a report and enter a reason of up to 2000 characters."
 msgstr "Изберете сигнал и въведете мотив до 2000 знака."
 
@@ -1513,7 +1529,7 @@ msgid "No account yet?"
 msgstr "Нямате профил?"
 
 #: templates/accounts/login.html:19 templates/accounts/register.html:3
-#: templates/accounts/register.html:22 templates/base.html:114
+#: templates/accounts/register.html:24 templates/base.html:114
 msgid "Register"
 msgstr "Регистрация"
 
@@ -2024,7 +2040,11 @@ msgstr "Още не е записано: ще се използва вместо
 msgid "Not saved yet: custom price will be removed"
 msgstr "Още не е записано: въведената цена ще бъде премахната"
 
-#: templates/damages/catalog.html:126 templates/damages/zone_editor.html:124
+#: templates/damages/catalog.html:125
+msgid "Not saved: enter a price of 0 or more."
+msgstr "Не е записано: въведете цена 0 или повече."
+
+#: templates/damages/catalog.html:126 templates/damages/zone_editor.html:125
 msgid "Saving…"
 msgstr "Записване…"
 
@@ -2032,7 +2052,11 @@ msgstr "Записване…"
 msgid "Prices saved."
 msgstr "Цените са запазени."
 
-#: templates/damages/catalog.html:128 templates/damages/zone_editor.html:129
+#: templates/damages/catalog.html:128
+msgid "Your session expired. Reload the page and sign in again."
+msgstr "Сесията ви изтече. Презаредете страницата и влезте отново."
+
+#: templates/damages/catalog.html:129 templates/damages/zone_editor.html:132
 msgid "Not saved. Check your connection and try again."
 msgstr "Не е записано. Проверете връзката си и опитайте отново."
 
@@ -2085,7 +2109,7 @@ msgstr "Улици извън регистрираните зони"
 msgid "Reports without a matched street"
 msgstr "Сигнали без определена улица"
 
-#: templates/damages/heatmap.html:19 templates/reports/submit.html:121
+#: templates/damages/heatmap.html:19 templates/reports/submit.html:122
 msgid "View report"
 msgstr "Виж сигнала"
 
@@ -2454,7 +2478,7 @@ msgid ""
 "lost that way."
 msgstr "Ако искате само да спрете новите сигнали, затворете зоната. Така нищо не се губи."
 
-#: templates/damages/zone_editor.html:73 templates/damages/zone_editor.html:131
+#: templates/damages/zone_editor.html:73 templates/damages/zone_editor.html:134
 #: templates/repairs/contract_form.html:12
 #: templates/repairs/contractor_form.html:12
 msgid "Cancel"
@@ -2468,162 +2492,171 @@ msgstr "Вместо това затвори зоната"
 msgid "Delete everything"
 msgstr "Изтрий всичко"
 
-#: templates/damages/zone_editor.html:91
+#: templates/damages/zone_editor.html:92
 #, python-brace-format
 msgid "Delete “{name}” and everything in it?"
 msgstr "Да се изтрие ли „{name}“ с всичко в нея?"
 
-#: templates/damages/zone_editor.html:92
+#: templates/damages/zone_editor.html:93
 #, python-brace-format
 msgid "To confirm, type the zone name: {name}"
 msgstr "За потвърждение напишете името на зоната: {name}"
 
-#: templates/damages/zone_editor.html:94
+#: templates/damages/zone_editor.html:95
 #, python-brace-format
 msgid "Reports, with their history, estimates and repair proofs: {n}"
 msgstr "Сигнали, с историята, оценките и доказателствата за ремонт: {n}"
 
-#: templates/damages/zone_editor.html:95
+#: templates/damages/zone_editor.html:96
 #, python-brace-format
 msgid ""
 "Of those, reports in other zones that are duplicates of reports here: {n}"
 msgstr "От тях сигнали в други зони, които дублират сигнали тук: {n}"
 
-#: templates/damages/zone_editor.html:96
+#: templates/damages/zone_editor.html:97
 #, python-brace-format
 msgid "Streets: {n}"
 msgstr "Улици: {n}"
 
-#: templates/damages/zone_editor.html:97
+#: templates/damages/zone_editor.html:98
 #, python-brace-format
 msgid "Repair tasks: {n}"
 msgstr "Задачи за ремонт: {n}"
 
-#: templates/damages/zone_editor.html:98
+#: templates/damages/zone_editor.html:99
 #, python-brace-format
 msgid "Repair tasks that stay but lose reports: {n}"
 msgstr "Задачи за ремонт, които остават, но губят сигнали: {n}"
 
-#: templates/damages/zone_editor.html:100
+#: templates/damages/zone_editor.html:101
 msgid "New zone"
 msgstr "Нова зона"
 
-#: templates/damages/zone_editor.html:101
+#: templates/damages/zone_editor.html:102
 msgid "Edit zone"
 msgstr "Редактиране на зона"
 
-#: templates/damages/zone_editor.html:102
+#: templates/damages/zone_editor.html:103
 #, python-brace-format
 msgid "Zone {n}"
 msgstr "Зона {n}"
 
-#: templates/damages/zone_editor.html:103
+#: templates/damages/zone_editor.html:104
 #, python-brace-format
 msgid "Click on the map to place the corners ({n} placed)."
 msgstr "Щракнете по картата, за да поставите ъглите (поставени: {n})."
 
-#: templates/damages/zone_editor.html:104
+#: templates/damages/zone_editor.html:105
 msgid "Click the large point to close the shape."
 msgstr "Щракнете върху голямата точка, за да затворите формата."
 
-#: templates/damages/zone_editor.html:105
+#: templates/damages/zone_editor.html:106
 msgid "Click to close"
 msgstr "Щракнете за затваряне"
 
-#: templates/damages/zone_editor.html:106
+#: templates/damages/zone_editor.html:107
 msgid "Right-click removes the last point."
 msgstr "Десен бутон премахва последната точка."
 
-#: templates/damages/zone_editor.html:107
+#: templates/damages/zone_editor.html:108
 msgid "Click one corner of the rectangle."
 msgstr "Щракнете в единия ъгъл на правоъгълника."
 
-#: templates/damages/zone_editor.html:108
+#: templates/damages/zone_editor.html:109
 msgid "Now click the opposite corner."
 msgstr "Сега щракнете в срещуположния ъгъл."
 
-#: templates/damages/zone_editor.html:109
+#: templates/damages/zone_editor.html:110
 msgid "Drag the points to adjust the outline."
 msgstr "Влачете точките, за да коригирате очертанието."
 
-#: templates/damages/zone_editor.html:110
+#: templates/damages/zone_editor.html:111
 msgid "This is a suggested outline."
 msgstr "Това е предложено очертание."
 
-#: templates/damages/zone_editor.html:111
+#: templates/damages/zone_editor.html:112
 msgid "Click the map at each corner of the zone."
 msgstr "Щракнете по картата на всеки ъгъл на зоната."
 
-#: templates/damages/zone_editor.html:112
+#: templates/damages/zone_editor.html:113
 msgid "Made a mistake? Right-click to remove the last point."
 msgstr "Сгрешихте? Щракнете с десен бутон, за да премахнете последната точка."
 
-#: templates/damages/zone_editor.html:113
+#: templates/damages/zone_editor.html:114
 msgid "Click the first point again to close the shape."
 msgstr "Щракнете отново върху първата точка, за да затворите формата."
 
-#: templates/damages/zone_editor.html:114
-#: templates/damages/zone_editor.html:117
+#: templates/damages/zone_editor.html:115
+#: templates/damages/zone_editor.html:118
 msgid "Rename it if you like, then select “Save”."
 msgstr "Ако желаете, преименувайте зоната и натиснете „Запази“."
 
-#: templates/damages/zone_editor.html:115
+#: templates/damages/zone_editor.html:116
 msgid "Click one corner on the map."
 msgstr "Щракнете в единия ъгъл на картата."
 
-#: templates/damages/zone_editor.html:116
+#: templates/damages/zone_editor.html:117
 msgid "Click the opposite corner."
 msgstr "Щракнете в срещуположния ъгъл."
 
-#: templates/damages/zone_editor.html:118
+#: templates/damages/zone_editor.html:119
 msgid "Drag a white point to move a corner."
 msgstr "Влачете бяла точка, за да преместите ъгъл."
 
-#: templates/damages/zone_editor.html:119
+#: templates/damages/zone_editor.html:120
 msgid "Drag a small point between two corners to add one."
 msgstr "Влачете малка точка между два ъгъла, за да добавите нов."
 
-#: templates/damages/zone_editor.html:120
+#: templates/damages/zone_editor.html:121
 msgid "Click a corner to remove it."
 msgstr "Щракнете върху ъгъл, за да го премахнете."
 
-#: templates/damages/zone_editor.html:121
+#: templates/damages/zone_editor.html:122
 msgid "This zone has several parts, so only its name can be changed here."
 msgstr "Тази зона има няколко части, затова тук може да се промени само името ѝ."
 
-#: templates/damages/zone_editor.html:122
+#: templates/damages/zone_editor.html:123
 msgid "Unsaved changes"
 msgstr "Незаписани промени"
 
-#: templates/damages/zone_editor.html:123
+#: templates/damages/zone_editor.html:124
 msgid "Discard the unsaved changes?"
 msgstr "Да се отхвърлят ли незаписаните промени?"
 
-#: templates/damages/zone_editor.html:125
+#: templates/damages/zone_editor.html:126
 msgid "Zone saved."
 msgstr "Зоната е запазена."
 
-#: templates/damages/zone_editor.html:126
+#: templates/damages/zone_editor.html:127
 msgid "Select “Add this zone”, then “Save”."
 msgstr "Натиснете „Добави тази зона“, след това „Запази“."
 
-#: templates/damages/zone_editor.html:127
+#: templates/damages/zone_editor.html:128
 msgid "Not saved: close the shape first."
 msgstr "Не е записано: първо затворете формата."
 
-#: templates/damages/zone_editor.html:128
+#: templates/damages/zone_editor.html:129
 msgid "Not saved: the zone needs a name."
 msgstr "Не е записано: зоната трябва да има име."
 
 #: templates/damages/zone_editor.html:130
+#, python-brace-format
+msgid "Not saved: the outline has more than {max} points."
+msgstr "Не е запазено: очертанието има повече от {max} точки."
+
+#: templates/damages/zone_editor.html:131
+msgid "Not saved: the outline lines must not cross."
+msgstr "Не е запазено: линиите на очертанието не трябва да се пресичат."
+
+#: templates/damages/zone_editor.html:133
 msgid "Done"
 msgstr "Готово"
 
-#: templates/damages/zone_editor.html:132
+#: templates/damages/zone_editor.html:135
 msgid "Zone deleted."
 msgstr "Зоната е изтрита."
 
-#: templates/damages/zone_editor.html:133
+#: templates/damages/zone_editor.html:136
 msgid "Delete this zone?"
 msgstr "Да се изтрие ли тази зона?"
 
@@ -3193,7 +3226,7 @@ msgid ""
 "more of %(max_day)s today."
 msgstr "Можете да изпратите още %(hour)s от %(max_hour)s сигнала този час и още %(day)s от %(max_day)s днес."
 
-#: templates/reports/submit.html:39 templates/reports/submit.html:92
+#: templates/reports/submit.html:39 templates/reports/submit.html:93
 msgid "Starting the camera…"
 msgstr "Включване на камерата…"
 
@@ -3209,7 +3242,7 @@ msgstr "Снимай"
 msgid "Retake photo"
 msgstr "Снимай отново"
 
-#: templates/reports/submit.html:52 templates/reports/submit.html:99
+#: templates/reports/submit.html:52 templates/reports/submit.html:100
 msgid "Getting your location…"
 msgstr "Определяне на местоположението…"
 
@@ -3231,106 +3264,106 @@ msgid ""
 "priority or might not be approved."
 msgstr "Оцветените зони са регистрирани. Сигнали от други места може да не са с приоритет или да не бъдат одобрени."
 
-#: templates/reports/submit.html:93
+#: templates/reports/submit.html:94
 msgid ""
 "The camera and location only work over a secure connection (HTTPS). Open "
 "PATCH through its https:// address."
 msgstr "Камерата и местоположението работят само през защитена връзка (HTTPS). Отворете PATCH през адреса му с https://."
 
-#: templates/reports/submit.html:94
+#: templates/reports/submit.html:95
 msgid ""
 "This browser can't use the camera. Try a current version of Chrome, Safari, "
 "Firefox or Edge."
 msgstr "Този браузър не може да използва камерата. Опитайте с актуална версия на Chrome, Safari, Firefox или Edge."
 
-#: templates/reports/submit.html:95
+#: templates/reports/submit.html:96
 msgid ""
 "Camera access is blocked. Allow the camera for this site in your browser "
 "settings, then reload the page."
 msgstr "Достъпът до камерата е блокиран. Разрешете камерата за този сайт в настройките на браузъра и презаредете страницата."
 
-#: templates/reports/submit.html:96
+#: templates/reports/submit.html:97
 msgid "No camera was found on this device."
 msgstr "На това устройство не е открита камера."
 
-#: templates/reports/submit.html:97
+#: templates/reports/submit.html:98
 msgid "The camera is being used by another app. Close it and reload the page."
 msgstr "Камерата се използва от друго приложение. Затворете го и презаредете страницата."
 
-#: templates/reports/submit.html:98
+#: templates/reports/submit.html:99
 msgid "The camera couldn't be started. Reload the page to try again."
 msgstr "Камерата не можа да се включи. Презаредете страницата, за да опитате отново."
 
-#: templates/reports/submit.html:100
+#: templates/reports/submit.html:101
 #, python-brace-format
 msgid "Location found (± {m} m)."
 msgstr "Местоположението е намерено (± {m} м)."
 
-#: templates/reports/submit.html:101
+#: templates/reports/submit.html:102
 #, python-brace-format
 msgid "Photo taken here (± {m} m)."
 msgstr "Снимката е направена тук (± {m} м)."
 
-#: templates/reports/submit.html:102
+#: templates/reports/submit.html:103
 msgid "Photo taken. Waiting for your location…"
 msgstr "Снимката е направена. Изчакване на местоположението…"
 
-#: templates/reports/submit.html:103
+#: templates/reports/submit.html:104
 msgid ""
 "Location access is blocked. Allow location for this site in your browser "
 "settings, then reload the page."
 msgstr "Достъпът до местоположението е блокиран. Разрешете го за този сайт в настройките на браузъра и презаредете страницата."
 
-#: templates/reports/submit.html:104
+#: templates/reports/submit.html:105
 msgid ""
 "Your location couldn't be found. Turn on location services, step outside if "
 "you can, and retake the photo."
 msgstr "Местоположението ви не можа да бъде определено. Включете услугите за местоположение, излезте навън, ако можете, и снимайте отново."
 
-#: templates/reports/submit.html:108
+#: templates/reports/submit.html:109
 msgid "Sending…"
 msgstr "Изпращане…"
 
-#: templates/reports/submit.html:112
+#: templates/reports/submit.html:113
 msgid "Zone lookup failed. Please retry."
 msgstr "Зоната не беше намерена. Опитайте отново."
 
-#: templates/reports/submit.html:113
+#: templates/reports/submit.html:114
 msgid "Choose a damage type."
 msgstr "Изберете вид повреда."
 
-#: templates/reports/submit.html:115
+#: templates/reports/submit.html:116
 #, python-brace-format
 msgid "You are in a registered zone: {zone}"
 msgstr "Намирате се в регистрирана зона: {zone}"
 
-#: templates/reports/submit.html:116
+#: templates/reports/submit.html:117
 msgid ""
 "You are not in a registered zone. You can still send a report, but it might "
 "not be a priority or might not be approved."
 msgstr "Не сте в регистрирана зона. Можете да изпратите сигнал, но той може да не е с приоритет или да не бъде одобрен."
 
-#: templates/reports/submit.html:117
+#: templates/reports/submit.html:118
 msgid ""
 "This place is not a registered zone. The report might not be a priority or "
 "might not be approved."
 msgstr "Това място не е регистрирана зона. Сигналът може да не е с приоритет или да не бъде одобрен."
 
-#: templates/reports/submit.html:118
+#: templates/reports/submit.html:119
 msgid "Possible duplicate nearby"
 msgstr "Възможен дубликат наблизо"
 
-#: templates/reports/submit.html:119
+#: templates/reports/submit.html:120
 msgid ""
 "There are already open reports close to this location. Check them before "
 "sending a duplicate."
 msgstr "Наблизо вече има отворени сигнали. Проверете ги, преди да изпратите дубликат."
 
-#: templates/reports/submit.html:120
+#: templates/reports/submit.html:121
 msgid "Your report"
 msgstr "Ваш сигнал"
 
-#: templates/reports/submit.html:122
+#: templates/reports/submit.html:123
 #, python-brace-format
 msgid "{m} m away"
 msgstr "на {m} м"

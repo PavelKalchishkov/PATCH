@@ -24,7 +24,7 @@ from PATCH.errors import error_page
 from accounts.mixins import role_required
 from accounts.models import SPAM_STRIKE_LIMIT, User, UserRole
 from damages.statistics import etag_matches
-from reports import antispam
+from reports import antispam, photo_quality
 from reports.forms import DuplicateConfirmationForm, RegistryReviewForm, ReportSubmitForm
 from registry import estimates, photos, workflow
 from registry.geography import nearby_streets
@@ -121,6 +121,7 @@ def submit_report(request):
         "block_message": _block_message(block, quota),
         "unverified_notice": not request.user.email_verified and not antispam.is_exempt(request.user),
         "limits": {"hour": antispam.HOURLY_LIMIT, "day": antispam.DAILY_LIMIT},
+        "photo_quality": photo_quality.client_thresholds(),
     }
     if request.method != "POST":
         return render(request, "reports/submit.html", context)

@@ -153,7 +153,7 @@
       .addTo(map);
     bounds.extend([pin.lat, pin.lng]);
   });
-  map.fitBounds(bounds, {padding: [30, 30], maxZoom: 18});
+  if (bounds.isValid()) map.fitBounds(bounds, {padding: [30, 30], maxZoom: 18});
 })();
 </script>
 {% endblock %}

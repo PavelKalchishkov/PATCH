@@ -1,5 +1,5 @@
 (() => {
-  const {saveUrl, deleteUrl, contentsUrl, text: T} = window.ZONE_EDITOR;
+  const {saveUrl, deleteUrl, contentsUrl, maxPoints = 2000, text: T} = window.ZONE_EDITOR;
   const el = id => document.getElementById(id);
   const saveButton = el('zone-save');
   const zones = JSON.parse(el('zone-data').textContent);
@@ -26,7 +26,52 @@
     return polygons[0][0].slice(0, -1).map(latlng);
   }
 
-  // Fallback for multi-part or holed suggestions: extract the outer ring of the largest part.
+  function ringArea(ring) {
+    let twice = 0;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      twice += ring[j][0] * ring[i][1] - ring[i][0] * ring[j][1];
+    }
+    return Math.abs(twice) / 2;
+  }
+
+  function orient(a, b, c) {
+    return (b[1] - a[1]) * (c[0] - b[0]) - (b[0] - a[0]) * (c[1] - b[1]);
+  }
+
+  function onSegment(a, b, p) {
+    return (
+      Math.min(a[0], b[0]) <= p[0] && p[0] <= Math.max(a[0], b[0]) &&
+      Math.min(a[1], b[1]) <= p[1] && p[1] <= Math.max(a[1], b[1])
+    );
+  }
+
+  function segmentsIntersect(a, b, c, d) {
+    const o1 = orient(a, b, c);
+    const o2 = orient(a, b, d);
+    const o3 = orient(c, d, a);
+    const o4 = orient(c, d, b);
+    if ((o1 > 0) !== (o2 > 0) && (o3 > 0) !== (o4 > 0)) return true;
+    if (o1 === 0 && onSegment(a, b, c)) return true;
+    if (o2 === 0 && onSegment(a, b, d)) return true;
+    if (o3 === 0 && onSegment(c, d, a)) return true;
+    if (o4 === 0 && onSegment(c, d, b)) return true;
+    return false;
+  }
+
+  function hasSelfIntersection(points) {
+    const n = points.length;
+    if (n < 3 || ringArea(points) === 0) return true;
+    for (let i = 0; i < n; i++) {
+      const a = points[i], b = points[(i + 1) % n];
+      for (let j = i + 1; j < n; j++) {
+        if (j === i + 1 || (i === 0 && j === n - 1)) continue;
+        if (segmentsIntersect(a, b, points[j], points[(j + 1) % n])) return true;
+      }
+    }
+    return false;
+  }
+
+  // Fallback for multi-part or holed suggestions: extract the outer ring of the largest part by area.
   function largestRingOf(feature) {
     const g = feature?.geometry;
     if (!g) return [];
@@ -35,7 +80,7 @@
     const ring = polygons
       .map(poly => poly?.[0])
       .filter(r => Array.isArray(r) && r.length >= 4)
-      .sort((a, b) => b.length - a.length)[0];
+      .sort((a, b) => ringArea(b) - ringArea(a))[0];
     return ring ? ring.slice(0, -1).map(latlng) : [];
   }
 
@@ -54,6 +99,8 @@
     if (d.suggestion) return T.notAdded;
     if (!d.closed) return T.notClosed;
     if (!d.name.trim()) return T.needName;
+    if (!d.fixed && d.points.length > maxPoints) return T.tooManyPoints.replace('{max}', maxPoints);
+    if (!d.fixed && hasSelfIntersection(d.points)) return T.selfIntersects;
     return '';
   }
 
@@ -229,6 +276,12 @@
     points.forEach((p, i) => {
       const next = points[(i + 1) % points.length];
       handle([(p[0] + next[0]) / 2, (p[1] + next[1]) / 2], 'zone-midpoint', 12).addTo(sketch).on('dragend', event => {
+        if (draft.state === 'saving' || draft.state === 'deleting') { renderSketch(); return; }
+        if (points.length >= maxPoints) {
+          setState(draft, 'error', T.tooManyPoints.replace('{max}', maxPoints));
+          renderSketch();
+          return;
+        }
         checkpoint();
         const at = event.target.getLatLng();
         points.splice(i + 1, 0, [at.lat, at.lng]);
@@ -242,13 +295,14 @@
         outline.setLatLngs(preview);
       });
       corner.on('dragend', event => {
+        if (draft.state === 'saving' || draft.state === 'deleting') { renderSketch(); return; }
         checkpoint();
         const at = event.target.getLatLng();
         points[i] = [at.lat, at.lng];
         changed();
       });
       corner.on('click', () => {
-        if (points.length <= 3) return;
+        if (points.length <= 3 || draft.state === 'saving' || draft.state === 'deleting') return;
         checkpoint();
         points.splice(i, 1);
         changed();
@@ -259,10 +313,17 @@
   function renderStatus() {
     const busy = draft?.state === 'saving' || draft?.state === 'deleting';
     if (saveButton) saveButton.disabled = busy || !isDirty(draft) || Boolean(blocker(draft));
+    el('zone-new').disabled = busy;
+    el('zone-name').disabled = busy;
+    el('zone-closed').disabled = busy;
+    el('zone-undo').disabled = busy || !draft?.history.length;
+    el('zone-redraw').disabled = busy;
+    el('zone-done').disabled = busy;
+    el('zone-add').disabled = busy;
+    el('zone-delete').disabled = busy;
     if (!draft) return;
     el('zone-status').textContent = draft.message;
     el('zone-status').dataset.state = draft.state;
-    el('zone-delete').disabled = busy;
   }
 
   function renderForm() {
@@ -336,16 +397,21 @@
   }
 
   map.on('click', event => {
-    if (!draft || draft.closed) return;
+    if (!draft || draft.closed || draft.state === 'saving' || draft.state === 'deleting') return;
     const point = [event.latlng.lat, event.latlng.lng];
-    checkpoint();
     if (draft.shape === 'box' && draft.points.length === 1) {
       const [a, b] = [draft.points[0], point];
       if (a[0] === b[0] || a[1] === b[1]) return;
+      checkpoint();
       draft.points = [a, [a[0], b[1]], b, [b[0], a[1]]];
       closeShape();
       return;
     }
+    if (draft.points.length >= maxPoints) {
+      setState(draft, 'error', T.tooManyPoints.replace('{max}', maxPoints));
+      return;
+    }
+    checkpoint();
     draft.points.push(point);
     changed();
   });
@@ -413,7 +479,8 @@
     setState(d, 'deleting', '');
     try {
       await post(deleteUrl.replace('/0/', '/' + d.id + '/'), body);
-      zones.features.splice(zones.features.findIndex(f => f.properties.id === d.id), 1);
+      const idx = zones.features.findIndex(f => f.properties.id === d.id);
+      if (idx >= 0) zones.features.splice(idx, 1);
       if (draft === d) { draft = null; guide.setLatLngs([]).remove(); }
       render();
       notify(T.deleted);
@@ -458,6 +525,7 @@
       d.reportsClosed = true;
       if (draft === d) el('zone-closed').checked = true;
       updateDraftStatus(d);
+      save();
     };
     el('zone-danger').showModal();
   };

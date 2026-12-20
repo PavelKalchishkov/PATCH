@@ -148,6 +148,24 @@
   const zoneShapes = new Map();
   showBoundaries.checked = params.get('boundaries') !== 'hidden';
   let zoneLayer = null;
+  let zonesSeq = 0;
+  let zonesLoaded = false;
+  let loadSeq = 0;
+  let reportsLoaded = false;
+  let wantedHandled = !wantedReport;
+
+  function maybeOpenWanted() {
+    if (!reportsLoaded || (activeZones.size && !zonesLoaded) || wantedHandled) return false;
+    wantedHandled = true;
+    const wanted = featuresById[wantedReport]?.properties;
+    const openWanted = wanted && inSelectedZones(wanted) && FILTERS[activeFilter](wanted);
+    applyFilter(activeFilter, { fit: !openWanted });
+    if (openWanted) {
+      map.setView(markers[wantedReport].getLatLng(), 16, { animate: false });
+      selectProblem(wantedReport, { pan: false });
+    }
+    return true;
+  }
 
   function inSelectedZones(props) {
     return !activeZones.size || activeZones.has(props.zone_id == null ? 'outside' : String(props.zone_id));
@@ -224,10 +242,16 @@
   });
 
   function loadZones() {
+    const seq = ++zonesSeq;
+    const zoneError = document.getElementById('map-zone-error');
+    zoneError.hidden = true;
     fetch("{% url 'damages:zones_geojson' %}").then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json();
     }).then((data) => {
+      if (seq !== zonesSeq) return;
+      if (zoneLayer) { zoneLayer.remove(); zoneLayer = null; }
+      zoneShapes.clear();
       zoneLayer = PatchZones.draw(map, data, (zone) => toggleZone(zone.id));
       for (const layer of zoneLayer.getLayers()) {
         const id = String(layer.feature.properties.id);
@@ -235,15 +259,19 @@
         layer.on('add', () => bindZoneKeys(layer, id));
         bindZoneKeys(layer, id);
       }
-      for (const id of activeZones) {
+      for (const id of [...activeZones]) {
         if (id !== 'outside' && !zoneShapes.has(id)) activeZones.delete(id);
       }
       showBoundaries.disabled = !zoneShapes.size;
+      zonesLoaded = true;
       syncZoneControls();
       syncBoundaryLayer();
-      applyFilter(activeFilter, { fit: activeZones.size > 0 && !selectedId });
+      if (!maybeOpenWanted()) applyFilter(activeFilter, { fit: activeZones.size > 0 && !selectedId && wantedHandled });
     }).catch(() => {
-      document.getElementById('map-zone-error').hidden = false;
+      if (seq !== zonesSeq) return;
+      zonesLoaded = true;
+      zoneError.hidden = false;
+      maybeOpenWanted();
     });
   }
 
@@ -268,9 +296,12 @@
   let activeFilter = Object.hasOwn(FILTERS, params.get('show')) ? params.get('show') : 'all';
 
   function esc(value) {
-    const node = document.createElement('span');
-    node.textContent = value == null ? '' : String(value);
-    return node.innerHTML;
+    return String(value == null ? '' : value)
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
   }
 
   function titleFor(props) {
@@ -343,18 +374,30 @@
   }
 
   function setSelection(id) {
+    const prevId = selectedId;
     selectedId = id;
-    showDetail(id && featuresById[id].properties);
-    Object.entries(markers).forEach(([mid, marker]) => marker.setStyle(markerStyle(featuresById[mid].properties, mid === id)));
-    Object.entries(listItems).forEach(([lid, item]) => {
-      const selected = lid === id;
-      item.classList.toggle('is-selected', selected);
-      item.setAttribute('aria-pressed', String(selected));
-    });
+    if (prevId && prevId !== id) {
+      if (markers[prevId] && featuresById[prevId]) {
+        markers[prevId].setStyle(markerStyle(featuresById[prevId].properties, false));
+      }
+      if (listItems[prevId]) {
+        listItems[prevId].classList.remove('is-selected');
+        listItems[prevId].setAttribute('aria-pressed', 'false');
+      }
+    }
+    showDetail(id && featuresById[id]?.properties);
+    if (id && markers[id] && featuresById[id]) {
+      markers[id].setStyle(markerStyle(featuresById[id].properties, true));
+    }
+    if (id && listItems[id]) {
+      listItems[id].classList.add('is-selected');
+      listItems[id].setAttribute('aria-pressed', 'true');
+    }
   }
 
   function selectProblem(id, { pan = true } = {}) {
     const marker = markers[id];
+    if (!marker) return;
     setSelection(id);
     if (pan) map.setView(marker.getLatLng(), Math.max(map.getZoom(), 15), { animate: true });
     marker.bringToFront();
@@ -415,6 +458,7 @@
   }
 
   function load() {
+    const seq = ++loadSeq;
     errorEl.hidden = true;
     fetch('{% url "damages:map_geojson" %}')
       .then((r) => {
@@ -422,8 +466,17 @@
         return r.json();
       })
       .then((geo) => {
+        if (seq !== loadSeq) return;
+        markerLayer.clearLayers();
+        for (const id of Object.keys(markers)) delete markers[id];
+        for (const id of Object.keys(featuresById)) delete featuresById[id];
+        for (const id of Object.keys(listItems)) delete listItems[id];
+        selectedId = null;
+        showDetail(null);
+
         const features = geo.features || [];
         hintEl.textContent = features.length ? problemHint : T.empty;
+        const fragment = document.createDocumentFragment();
         features.forEach((f) => {
           const props = f.properties;
           const [lng, lat] = f.geometry.coordinates;
@@ -444,25 +497,21 @@
             ${badgeFor(props)}
           `;
           btn.addEventListener('click', () => selectProblem(props.id));
-          listEl.appendChild(btn);
+          fragment.appendChild(btn);
           listItems[props.id] = btn;
         });
-        const wanted = featuresById[wantedReport]?.properties;
-        const openWanted = wanted && inSelectedZones(wanted) && FILTERS[activeFilter](wanted);
-        applyFilter(activeFilter, { fit: !openWanted });
-        // Arriving from the review list: open that report straight away.
-        if (openWanted) {
-          map.setView(markers[wantedReport].getLatLng(), 16, { animate: false });
-          selectProblem(wantedReport, { pan: false });
-        }
+        listEl.replaceChildren(fragment);
+        reportsLoaded = true;
+        if (!maybeOpenWanted()) applyFilter(activeFilter, { fit: wantedHandled });
       })
       .catch(() => {
+        if (seq !== loadSeq) return;
         hintEl.textContent = '';
         errorEl.hidden = false;
       });
   }
 
-  document.getElementById('map-retry').addEventListener('click', load);
+  document.getElementById('map-retry').addEventListener('click', () => { load(); loadZones(); });
   syncZoneControls();
   applyFilter(activeFilter, { fit: false });
   load();

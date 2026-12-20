@@ -1,12 +1,14 @@
+import logging
 import math
 from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
 
 from django import forms
 from django.contrib import messages
 from django.contrib.gis.geos import Polygon
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models import Q, Sum
 from django.db.models.expressions import RawSQL
 from registry.catalog import price_list_details
@@ -16,7 +18,9 @@ from registry.estimates import REVIEWERS
 from registry.models import DamageCatalog, PRIORITY_LABELS, PriceBook, damage_name, public_status
 from registry.models import DamageDetection as RegistryDetection
 from registry.models import RoadReport as RegistryReport
-from django.http import FileResponse, JsonResponse
+from django.http import FileResponse, Http404, JsonResponse
+
+logger = logging.getLogger(__name__)
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
@@ -181,16 +185,28 @@ def public_register(request):
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def price_source(request):
-    return FileResponse(PRICE_LIST.open("rb"), as_attachment=True, filename=PRICE_LIST.name)
+    book = PriceBook.objects.order_by("-pk").first()
+    reference_dir = PRICE_LIST.parent.resolve()
+    if book is not None:
+        if not book.filename or Path(book.filename).name != book.filename:
+            raise Http404(_("The price list file is not available."))
+        target = (reference_dir / book.filename).resolve()
+        if target.parent != reference_dir or not target.is_file():
+            raise Http404(_("The price list file is not available."))
+    else:
+        target = PRICE_LIST.resolve()
+        if not target.is_file():
+            raise Http404(_("The price list file is not available."))
+    return FileResponse(target.open("rb"), as_attachment=True, filename=target.name)
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def catalog_list(request):
-    items = list(DamageCatalog.objects.order_by("category", "name_bg"))
     if request.method == "POST":
         if not request.user.is_admin_role:
             raise PermissionDenied
-        return _save_prices(request, items)
+        return _save_prices(request)
+    items = list(DamageCatalog.objects.order_by("category", "name_bg"))
     book = PriceBook.objects.order_by("-pk").first()
     details = price_list_details(book)
     for item in items:
@@ -207,22 +223,35 @@ def catalog_list(request):
     })
 
 
-def _save_prices(request, items):
-    """Save the custom prices sent by the page, or none of them when one is not a valid amount."""
+def _save_prices(request):
+    """Save the custom prices sent by the page atomically, or none of them when one is invalid."""
     field = forms.DecimalField(min_value=0, max_digits=10, decimal_places=2)
-    changed = []
-    for item in items:
-        value = request.POST.get(f"custom-{item.pk}")
-        if value is None:
-            continue
-        value = value.strip().replace(",", ".")
-        try:
-            # An empty box removes the custom price.
-            price = field.clean(value) if value else None
-        except ValidationError:
-            return JsonResponse({"error": _("Not saved: enter a price of 0 or more.")}, status=400)
-        if price != item.custom_price:
-            item.custom_price = price
-            changed.append(item)
-    DamageCatalog.objects.bulk_update(changed, ["custom_price"])
+    with transaction.atomic():
+        items = list(DamageCatalog.objects.select_for_update().order_by("category", "name_bg"))
+        changed = []
+        audit_entries = []
+        for item in items:
+            value = request.POST.get(f"custom-{item.pk}")
+            if value is None:
+                continue
+            value = value.strip().replace(",", ".")
+            try:
+                # An empty box removes the custom price.
+                price = field.clean(value) if value else None
+            except ValidationError as exc:
+                codes = {e.code for e in getattr(exc, "error_list", []) if e.code}
+                if codes & {"max_digits", "max_whole_digits"}:
+                    msg = _("Not saved: price for %(item)s exceeds the maximum allowed amount.") % {"item": item.name}
+                elif "max_decimal_places" in codes:
+                    msg = _("Not saved: use up to 2 decimal places for %(item)s.") % {"item": item.name}
+                else:
+                    msg = _("Not saved: enter a valid price of 0 or more for %(item)s.") % {"item": item.name}
+                return JsonResponse({"error": msg}, status=400)
+            if price != item.custom_price:
+                audit_entries.append(f"{item.damage_code}: {item.custom_price} -> {price}")
+                item.custom_price = price
+                changed.append(item)
+        if changed:
+            DamageCatalog.objects.bulk_update(changed, ["custom_price"])
+            logger.info("Catalog custom prices updated by user %s: %s", request.user.pk, ", ".join(audit_entries))
     return JsonResponse({})

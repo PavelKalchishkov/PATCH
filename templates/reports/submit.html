@@ -76,6 +76,7 @@
     <p class="muted small map-note">{% trans "The pin shows where the photo was taken. It can't be moved by hand." %} {% trans "Coloured zones are registered. Reports from elsewhere might not be a priority or might not be approved." %} {% trans "Grey zones with a lock are closed." %}</p>
   </div>
 </section>
+{% if not report_block %}{{ photo_quality|json_script:"photo-quality-config" }}{% endif %}
 {% endblock %}
 {% block extra_js %}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -120,6 +121,8 @@
     nearbyYours: "{% filter escapejs %}{% trans 'Your report' %}{% endfilter %}",
     nearbyView: "{% filter escapejs %}{% trans 'View report' %}{% endfilter %}",
     nearbyMeters: "{% filter escapejs %}{% trans '{m} m away' %}{% endfilter %}",
+    photoFailed: "{% filter escapejs %}{% trans "The photo couldn't be read. Please take it again." %}{% endfilter %}",
+    photoTooLarge: "{% filter escapejs %}{% trans 'The photo file is too large (maximum 10 MB). Please take it again.' %}{% endfilter %}",
   };
   // Same wording as reports/photo_quality.py, which checks again on the server.
   T.photoProblem = {
@@ -298,8 +301,8 @@
     }
   }
 
-  // ---- Photo quality: mirrors reports/photo_quality.py (same thresholds and measurements) ----
-  const QUALITY = { minSide: 240, minBrightness: 30, maxBrightness: 235, minContrast: 10, minSharpness: 6, size: 256 };
+  // ---- Photo quality: synced from reports/photo_quality.py ----
+  const QUALITY = JSON.parse(document.getElementById('photo-quality-config').textContent);
   function photoProblem(source) {
     if (Math.min(source.width, source.height) < QUALITY.minSide) return 'too_small';
     const scale = Math.min(1, QUALITY.size / Math.max(source.width, source.height));
@@ -361,6 +364,18 @@
       return;
     }
     const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+    if (!blob) {
+      setCameraStatus(T.photoFailed);
+      cameraStatus.classList.add('is-bad');
+      shutter.disabled = false;
+      return;
+    }
+    if (QUALITY.maxBytes && blob.size > QUALITY.maxBytes) {
+      setCameraStatus(T.photoTooLarge);
+      cameraStatus.classList.add('is-bad');
+      shutter.disabled = false;
+      return;
+    }
     stopCamera();
 
     // Put the photo into the form's file field: this page is the only way to add one.
@@ -408,8 +423,12 @@
     retake.hidden = true;
     clearPhotoPin();
     clearZones();
-    lastFix = null;
     startWatching();
+    if (lastFix && Date.now() - lastFix.timestamp < USABLE_FIX_MS) {
+      showHere(lastFix);
+      checkZone(lastFix);
+      setLocation('ok', T.located.replace('{m}', metres(lastFix)));
+    }
     startCamera();
   }
 

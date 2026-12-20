@@ -14,12 +14,34 @@
   <form method="post" novalidate>{% csrf_token %}
     {{ form.non_field_errors }}
     {% for field in form %}
-      <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-      {{ field }}
-      {% if field.help_text %}<p class="field-hint">{{ field.help_text|safe }}</p>{% endif %}
-      {{ field.errors }}
+      <div class="form-field"{% if field.name == 'company_name' or field.name == 'license_number' or field.name == 'address' %} data-contractor-field{% endif %}>
+        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+        {{ field }}
+        {% if field.help_text %}<p class="field-hint">{{ field.help_text|safe }}</p>{% endif %}
+        {{ field.errors }}
+      </div>
     {% endfor %}
     <button class="btn" type="submit">{% trans "Register" %}</button>
   </form>
 </section>
+{% endblock %}
+{% block extra_js %}
+<script>
+  (() => {
+    const roleSelect = document.getElementById('id_role');
+    if (!roleSelect) return;
+    const contractorFields = [...document.querySelectorAll('[data-contractor-field]')];
+    const companyInput = document.getElementById('id_company_name');
+    function syncContractorFields() {
+      const isContractor = roleSelect.value === 'contractor';
+      for (const wrapper of contractorFields) {
+        const hasErrors = Boolean(wrapper.querySelector('.errorlist'));
+        wrapper.hidden = !isContractor && !hasErrors;
+      }
+      if (companyInput) companyInput.required = isContractor;
+    }
+    roleSelect.addEventListener('change', syncContractorFields);
+    syncContractorFields();
+  })();
+</script>
 {% endblock %}

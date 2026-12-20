@@ -23,6 +23,18 @@ MIN_CONTRAST = 10
 MIN_SHARPNESS = 6
 ANALYSIS_SIZE = 256
 
+
+def client_thresholds() -> dict:
+    return {
+        "minSide": MIN_SIDE_PX,
+        "minBrightness": MIN_BRIGHTNESS,
+        "maxBrightness": MAX_BRIGHTNESS,
+        "minContrast": MIN_CONTRAST,
+        "minSharpness": MIN_SHARPNESS,
+        "size": ANALYSIS_SIZE,
+        "maxBytes": MAX_PHOTO_BYTES,
+    }
+
 MESSAGES = {
     "too_small": _("The photo is too small. Take it with the camera on this page."),
     "too_dark": _("The photo is too dark. Make sure nothing covers the camera and there is enough light, then take it again."),

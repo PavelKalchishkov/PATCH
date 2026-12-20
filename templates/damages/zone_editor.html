@@ -87,6 +87,7 @@
     saveUrl: "{% url 'damages:save_zone' %}",
     deleteUrl: "{% url 'damages:delete_zone' 0 %}",
     contentsUrl: "{% url 'damages:zone_contents' 0 %}",
+    maxPoints: {{ max_points }},
     text: {
       dangerTitle: "{% filter escapejs %}{% trans 'Delete “{name}” and everything in it?' %}{% endfilter %}",
       dangerType: "{% filter escapejs %}{% trans 'To confirm, type the zone name: {name}' %}{% endfilter %}",
@@ -126,6 +127,8 @@
       notAdded: "{% filter escapejs %}{% trans 'Select “Add this zone”, then “Save”.' %}{% endfilter %}",
       notClosed: "{% filter escapejs %}{% trans 'Not saved: close the shape first.' %}{% endfilter %}",
       needName: "{% filter escapejs %}{% trans 'Not saved: the zone needs a name.' %}{% endfilter %}",
+      tooManyPoints: "{% filter escapejs %}{% trans 'Not saved: the outline has more than {max} points.' %}{% endfilter %}",
+      selfIntersects: "{% filter escapejs %}{% trans 'Not saved: the outline lines must not cross.' %}{% endfilter %}",
       failed: "{% filter escapejs %}{% trans 'Not saved. Check your connection and try again.' %}{% endfilter %}",
       done: "{% filter escapejs %}{% trans 'Done' %}{% endfilter %}",
       cancel: "{% filter escapejs %}{% trans 'Cancel' %}{% endfilter %}",

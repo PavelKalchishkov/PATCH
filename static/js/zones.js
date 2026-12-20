@@ -30,9 +30,22 @@ window.PatchZones = (() => {
       box.style.maxWidth = `${width - 8}px`;
       tooltip.update();
     };
-    const watch = () => { layer._map.on('zoomend', fit); fit(); };
+    let boundMap = null;
+    const unwatch = () => {
+      if (boundMap) {
+        boundMap.off('zoomend', fit);
+        boundMap = null;
+      }
+    };
+    const watch = () => {
+      unwatch();
+      if (!layer._map) return;
+      boundMap = layer._map;
+      boundMap.on('zoomend', fit);
+      fit();
+    };
     layer.on('add', watch);
-    layer.on('remove', () => layer._map.off('zoomend', fit));
+    layer.on('remove', unwatch);
     if (layer._map) watch();
   }
 

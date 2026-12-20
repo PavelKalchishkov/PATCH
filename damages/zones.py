@@ -97,6 +97,7 @@ def zone_editor(request):
     return render(request, "damages/zone_editor.html", {
         "zones": _collection([_feature(z) for z in zones]),
         "suggestions": suggestions,
+        "max_points": MAX_POINTS,
     })
 
 

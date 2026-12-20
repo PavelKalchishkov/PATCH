@@ -1238,4 +1238,11 @@ BG = {
     "Inactive zones cannot be edited.": "Неактивните зони не могат да се редактират.",
     "This outline overlaps an existing zone (%(zone)s).": "Очертанието се припокрива със съществуваща зона (%(zone)s).",
     "This outline would leave %(count)s existing streets outside the zone.": "Това очертание ще остави %(count)s съществуващи улици извън зоната.",
+    "Not saved: the outline has more than {max} points.": "Не е запазено: очертанието има повече от {max} точки.",
+    "Not saved: the outline lines must not cross.": "Не е запазено: линиите на очертанието не трябва да се пресичат.",
+    "Your session expired. Reload the page and sign in again.": "Сесията ви изтече. Презаредете страницата и влезте отново.",
+    "Not saved: price for %(item)s exceeds the maximum allowed amount.": "Не е запазено: цената за %(item)s надвишава максимално допустимата стойност.",
+    "Not saved: use up to 2 decimal places for %(item)s.": "Не е запазено: използвайте до 2 знака след десетичната запетая за %(item)s.",
+    "Not saved: enter a valid price of 0 or more for %(item)s.": "Не е запазено: въведете валидна цена от 0 или повече за %(item)s.",
+    "The price list file is not available.": "Файлът с ценоразписа не е наличен.",
 }

@@ -125,6 +125,7 @@
     invalid: "{% filter escapejs %}{% trans 'Not saved: enter a price of 0 or more.' %}{% endfilter %}",
     saving: "{% filter escapejs %}{% trans 'Saving…' %}{% endfilter %}",
     saved: "{% filter escapejs %}{% trans 'Prices saved.' %}{% endfilter %}",
+    sessionExpired: "{% filter escapejs %}{% trans 'Your session expired. Reload the page and sign in again.' %}{% endfilter %}",
     failed: "{% filter escapejs %}{% trans 'Not saved. Check your connection and try again.' %}{% endfilter %}",
   };
   (function () {
@@ -177,13 +178,22 @@
       render();
       showStatus(NOTES.saving);
       try {
-        const response = await fetch(location.pathname, {method: 'POST', body});
+        const response = await fetch(location.pathname, {
+          method: 'POST',
+          body,
+          headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'},
+        });
+        const contentType = response.headers.get('content-type') || '';
+        const isJson = contentType.includes('application/json');
+        if (response.redirected || response.status === 401 || response.status === 403 || !isJson) {
+          throw new Error(NOTES.sessionExpired);
+        }
         const result = await response.json();
         if (!response.ok) throw new Error(result.error || NOTES.failed);
         for (const [input, value] of changes) saved.set(input, value);
         showStatus(inputs.some(isDirty) ? '' : NOTES.saved);
       } catch (error) {
-        showStatus(error instanceof TypeError || error instanceof SyntaxError ? NOTES.failed : error.message);
+        showStatus(error instanceof TypeError ? NOTES.failed : error.message);
       } finally {
         saving = false;
         render();

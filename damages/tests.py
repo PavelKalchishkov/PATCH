@@ -556,3 +556,129 @@ class ZonesAndStatisticsStageOneTests(TestCase):
         without_page = self.client.get(reverse("damages:stat_without_street", args=[self.west.pk]))
         self.assertEqual(without_page.status_code, 200)
         self.assertEqual([row[0] for row in without_page.context["reports"]], [r_old_street.pk])
+
+
+class FrontendAndCatalogStageTwoTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_patch", stdout=StringIO())
+        call_command("seed_geography", stdout=StringIO())
+        cls.admin = User.objects.get(email="admin@patch.local")
+        cls.official = User.objects.get(email="inspector@patch.local")
+        cls.citizen = User.objects.get(email="citizen@patch.local")
+        cls.pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
+        cls.curb = DamageCatalog.objects.get(damage_code="BROKEN_CURB")
+
+    def test_price_source_serves_latest_book_and_blocks_missing_or_traversal(self):
+        from registry.models import PriceBook
+
+        self.client.force_login(self.official)
+        url = reverse("damages:price_source")
+
+        # Without a PriceBook row, falls back to the default reference Excel file.
+        res = self.client.get(url)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("Ceni_Remont_Patishta_BG_2026.xlsx", res["Content-Disposition"])
+        b"".join(res.streaming_content)
+
+        # Latest PriceBook pointing to a missing file returns 404.
+        PriceBook.objects.create(
+            filename="missing_book_2099.xlsx",
+            sha256="1" * 64,
+            currency="EUR",
+            vat_basis="EUR без ДДС",
+        )
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        # Path traversal attempt returns 404.
+        PriceBook.objects.create(
+            filename="../requirements.txt",
+            sha256="2" * 64,
+            currency="EUR",
+            vat_basis="EUR без ДДС",
+        )
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+        # Latest PriceBook pointing to an existing reference file succeeds.
+        PriceBook.objects.create(
+            filename="Ceni_Remont_Patishta_BG_2026.xlsx",
+            sha256="3" * 64,
+            currency="EUR",
+            vat_basis="EUR без ДДС",
+        )
+        ok = self.client.get(url)
+        self.assertEqual(ok.status_code, 200)
+        self.assertIn("Ceni_Remont_Patishta_BG_2026.xlsx", ok["Content-Disposition"])
+        b"".join(ok.streaming_content)
+
+    def test_catalog_save_prices_is_atomic_validates_details_and_logs_audit(self):
+        self.client.force_login(self.admin)
+        url = reverse("damages:catalog")
+
+        # Valid + invalid in the same POST saves neither.
+        res = self.client.post(url, {f"custom-{self.pothole.pk}": "25.00", f"custom-{self.curb.pk}": "12.345"})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("2", res.json()["error"])
+        self.pothole.refresh_from_db()
+        self.curb.refresh_from_db()
+        self.assertIsNone(self.pothole.custom_price)
+        self.assertIsNone(self.curb.custom_price)
+
+        # Overflow error reports maximum allowed amount.
+        overflow = self.client.post(url, {f"custom-{self.pothole.pk}": "999999999.99"})
+        self.assertEqual(overflow.status_code, 400)
+        self.assertIn(self.pothole.name, overflow.json()["error"])
+
+        # Negative value error reports invalid price for the item.
+        neg = self.client.post(url, {f"custom-{self.pothole.pk}": "-5"})
+        self.assertEqual(neg.status_code, 400)
+        self.assertIn(self.pothole.name, neg.json()["error"])
+
+        # Valid update logs an INFO audit message with old -> new price.
+        with self.assertLogs("damages.views", level="INFO") as logs:
+            ok = self.client.post(url, {f"custom-{self.pothole.pk}": "42.50"})
+        self.assertEqual(ok.status_code, 200)
+        self.pothole.refresh_from_db()
+        self.assertEqual(str(self.pothole.custom_price), "42.50")
+        self.assertTrue(any("POTHOLE: None -> 42.50" in line for line in logs.output))
+
+    def test_submit_map_editor_street_and_register_stage_two_fixes(self):
+        from reports import photo_quality
+
+        # submit.html exposes server photo quality thresholds, null-blob guard, and keeps lastFix on retake.
+        self.client.force_login(self.citizen)
+        submit_page = self.client.get(reverse("reports:submit"))
+        self.assertEqual(submit_page.status_code, 200)
+        self.assertEqual(submit_page.context["photo_quality"], photo_quality.client_thresholds())
+        self.assertContains(submit_page, 'id="photo-quality-config"')
+        self.assertContains(submit_page, "if (!blob)")
+        self.assertNotContains(submit_page, "lastFix = null;")
+
+        # map.html escapes quotes, uses DocumentFragment, clears markers, and retries loadZones.
+        map_page = self.client.get(reverse("damages:map"))
+        self.assertEqual(map_page.status_code, 200)
+        self.assertContains(map_page, ".replaceAll('\"', '&quot;')")
+        self.assertContains(map_page, "document.createDocumentFragment()")
+        self.assertContains(map_page, "markerLayer.clearLayers();")
+        self.assertContains(map_page, "() => { load(); loadZones(); }")
+
+        # zone_editor.html exposes maxPoints and client validation messages.
+        self.client.force_login(self.admin)
+        editor_page = self.client.get(reverse("damages:zone_editor"))
+        self.assertEqual(editor_page.status_code, 200)
+        self.assertContains(editor_page, "maxPoints: 2000")
+        self.assertContains(editor_page, "tooManyPoints:")
+        self.assertContains(editor_page, "selfIntersects:")
+
+        # stat_street.html guards fitBounds with bounds.isValid().
+        west = Zone.objects.get(code="DEMO_RUSE")
+        street_page = self.client.get(reverse("damages:stat_without_street", args=[west.pk]))
+        self.assertEqual(street_page.status_code, 200)
+        self.assertContains(street_page, "if (bounds.isValid()) map.fitBounds(")
+
+        # register.html marks contractor fields for dynamic toggling.
+        self.client.logout()
+        reg_page = self.client.get(reverse("accounts:register"))
+        self.assertEqual(reg_page.status_code, 200)
+        self.assertContains(reg_page, '<div class="form-field" data-contractor-field>', count=3)
+        self.assertContains(reg_page, "syncContractorFields")
