@@ -327,3 +327,232 @@ class PerformanceStageThreeTests(TestCase):
             self.assertEqual(mod_page.status_code, 200)
             self.assertEqual(len(mod_page.context["registry_reports"]), 1)
             self.assertContains(mod_page, "?page=2")
+
+
+class ZonesAndStatisticsStageOneTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_patch", stdout=StringIO())
+        call_command("seed_geography", stdout=StringIO())
+        cls.admin = User.objects.get(email="admin@patch.local")
+        cls.official = User.objects.get(email="inspector@patch.local")
+        cls.worker = User.objects.get(email="contractor@patch.local")
+        cls.citizen = User.objects.get(email="citizen@patch.local")
+        cls.pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
+        cls.west = Zone.objects.get(code="DEMO_RUSE")
+        cls.east = Zone.objects.get(code="DEMO_RUSE_EAST")
+
+    def _rect(self, west, south, east, north):
+        return [[west, south], [east, south], [east, north], [west, north]]
+
+    def test_save_zone_blocks_overlap_invalid_name_inactive_and_outside_streets(self):
+        self.client.force_login(self.admin)
+        url = reverse("damages:save_zone")
+
+        def post_json(body):
+            return self.client.post(url, data=json.dumps(body), content_type="application/json")
+
+        # Partial overlap, nested zone, and identical outline are rejected.
+        for label, points in (
+            ("partial", self._rect(25.95, 43.835, 25.97, 43.845)),
+            ("nested", self._rect(25.945, 43.835, 25.955, 43.845)),
+            ("identical", self._rect(25.94, 43.83, 25.96, 43.85)),
+        ):
+            with self.subTest(overlap=label):
+                res = post_json({"name": f"Припокриваща {label}", "points": points})
+                self.assertEqual(res.status_code, 400)
+                self.assertFalse(Zone.objects.filter(name_bg=f"Припокриваща {label}").exists())
+
+        # Adjacent touching zone (shared border, zero overlap area) succeeds.
+        adj = post_json({"name": "Съседна зона", "points": self._rect(25.98, 43.83, 26.00, 43.85)})
+        self.assertEqual(adj.status_code, 200, adj.content)
+        adj_id = adj.json()["zone"]["properties"]["id"]
+
+        # Non-string / null names are rejected instead of becoming "None".
+        for bad_name in (None, 123, ["x"], "   "):
+            with self.subTest(bad_name=bad_name):
+                res = post_json({"id": adj_id, "name": bad_name})
+                self.assertEqual(res.status_code, 400)
+                self.assertEqual(Zone.objects.get(pk=adj_id).name_bg, "Съседна зона")
+
+        # Inactive zone cannot be edited.
+        Zone.objects.filter(pk=adj_id).update(is_active=False)
+        self.assertEqual(post_json({"id": adj_id, "name": "Опит за редакция"}).status_code, 400)
+        self.assertEqual(Zone.objects.get(pk=adj_id).name_bg, "Съседна зона")
+
+        # Reshaping an active zone to exclude an active street or report is rejected.
+        too_small_for_street = self._rect(25.96, 43.83, 25.98, 43.835)
+        res_street = post_json({"id": self.east.pk, "name": self.east.name_bg, "points": too_small_for_street})
+        self.assertEqual(res_street.status_code, 400)
+        self.assertIn("улиц", res_street.json()["error"].lower())
+
+        report = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.965, 43.848, srid=4326), "https://private.example/keep-in"
+        )
+        self.assertEqual(report.zone_id, self.east.pk)
+        # Keep the east street inside, leave the report outside.
+        too_small_for_report = self._rect(25.96, 43.83, 25.98, 43.845)
+        res_report = post_json({"id": self.east.pk, "name": self.east.name_bg, "points": too_small_for_report})
+        self.assertEqual(res_report.status_code, 400)
+        self.assertIn("сигнал", res_report.json()["error"].lower())
+
+    def test_closed_zone_blocks_submit_and_derived_report_ignores_deactivated_geodata(self):
+        from django.db import DatabaseError, transaction
+        from registry import estimates
+        from registry.models import RoadReport, Street
+
+        # Close east zone: both explicit zone_id and auto-lookup (zone_id=None) are blocked by DB trigger.
+        Zone.objects.filter(pk=self.east.pk).update(is_closed=True)
+        for explicit_zone in (self.east.pk, None):
+            with self.subTest(explicit_zone=explicit_zone):
+                with self.assertRaises(DatabaseError), transaction.atomic():
+                    workflow.submit(
+                        self.citizen.pk, self.pothole.pk, Point(25.97, 43.84, srid=4326),
+                        "https://private.example/closed", zone_id=explicit_zone,
+                    )
+
+        # Submit into open west zone, prepare demo findings, then close & deactivate zone and street.
+        source = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.95, 43.84, srid=4326), "https://private.example/source-deact"
+        )
+        estimates.prepare_demo(self.official.pk, source.pk)
+        west_street = Street.objects.get(zone=self.west)
+        Zone.objects.filter(pk=self.west.pk).update(is_closed=True, is_active=False)
+        Street.objects.filter(pk=west_street.pk).update(is_active=False)
+
+        curb_finding = source.damagedetection_set.get(catalog__damage_code="BROKEN_CURB")
+        estimates.confirm_finding(self.official.pk, source.pk, curb_finding.pk)
+        derived = RoadReport.objects.get(source_report=source)
+        self.assertEqual((derived.zone_id, derived.street_id, derived.status), (source.zone_id, source.street_id, "verified"))
+
+        # Derived report cannot spoof a different location from its source report.
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            RoadReport.objects.create(
+                source_report=source,
+                user_id=source.user_id,
+                catalog_id=curb_finding.catalog_id,
+                original_image_url=source.original_image_url,
+                geom=Point(25.97, 43.84, srid=4326),
+                zone_id=source.zone_id,
+                street_id=source.street_id,
+            )
+
+    def test_delete_zone_cleans_unreferenced_s3_and_recalculates_multizone_task(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from registry.models import Contract, RepairTask, RoadReport
+
+        shared_url = "https://private.example/shared-photo"
+        orig_west = "https://private.example/west-orig"
+        proof_west = "https://private.example/west-proof"
+        control_west = "https://private.example/west-control"
+        orig_east = "https://private.example/east-orig"
+
+        r_west = workflow.submit(self.citizen.pk, self.pothole.pk, Point(25.95, 43.84, srid=4326), orig_west)
+        RoadReport.objects.filter(pk=r_west.pk).update(annotated_image_url=shared_url)
+        r_east = workflow.submit(self.citizen.pk, self.pothole.pk, Point(25.97, 43.84, srid=4326), orig_east)
+        RoadReport.objects.filter(pk=r_east.pk).update(annotated_image_url=shared_url)
+        for report in (r_west, r_east):
+            workflow.moderate(self.official.pk, report.pk, "verified", "OK")
+
+        contract = Contract.objects.get(contract_number="PATCH-DEMO-ROAD")
+        task = workflow.assign(
+            self.official.pk, "MULTI-ZONE-DEL", contract.pk, [r_west.pk, r_east.pk], timezone.now() + timedelta(days=5)
+        )
+        workflow.respond(self.worker.pk, task.pk, "accepted", team="Team 1")
+
+        item_east = task.repairtaskitem_set.get(report=r_east)
+        att_east = workflow.submit_proof(self.worker.pk, item_east.pk, "https://private.example/east-proof")
+        workflow.inspect(self.official.pk, att_east.pk, positive=True, photo="https://private.example/east-control")
+
+        item_west = task.repairtaskitem_set.get(report=r_west)
+        att_west = workflow.submit_proof(self.worker.pk, item_west.pk, proof_west)
+        workflow.inspect(self.official.pk, att_west.pk, positive=False, photo=control_west, notes="Redo")
+
+        task.refresh_from_db()
+        self.assertEqual(task.status, "rework_required")
+        self.assertIsNone(task.completed_at)
+
+        self.client.force_login(self.admin)
+        with patch("damages.zones.photos.delete") as mock_delete:
+            res = self.client.post(
+                reverse("damages:delete_zone", args=[self.west.pk]),
+                data=json.dumps({"confirm_name": self.west.name_bg}),
+                content_type="application/json",
+            )
+        self.assertEqual(res.status_code, 200)
+        deleted_urls = {call.args[0] for call in mock_delete.call_args_list}
+        self.assertEqual(deleted_urls, {orig_west, proof_west, control_west})
+        self.assertNotIn(shared_url, deleted_urls)
+        self.assertNotIn(orig_east, deleted_urls)
+
+        self.assertFalse(Zone.objects.filter(pk=self.west.pk).exists())
+        task.refresh_from_db()
+        self.assertEqual(task.status, "approved")
+        self.assertIsNotNone(task.completed_at)
+        self.assertEqual(task.repairtaskitem_set.count(), 1)
+        with connection.cursor() as cursor:
+            cursor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+
+    def test_statistics_filter_active_zones_streets_and_show_outside_row(self):
+        from django.contrib.gis.geos import LineString, MultiLineString
+        from registry.models import Street
+
+        # Active street and deactivated street inside west zone.
+        west_active = Street.objects.get(zone=self.west)
+        west_inactive = Street.objects.create(
+            zone=self.west,
+            name_bg="Деактивирана улица",
+            street_type="ул.",
+            line_geom=MultiLineString(LineString((25.94, 43.835), (25.96, 43.835)), srid=4326),
+        )
+        r_active = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.95, 43.84, srid=4326), "https://private.example/st-a",
+            zone_id=self.west.pk, street_id=west_active.pk,
+        )
+        r_old_street = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.95, 43.835, srid=4326), "https://private.example/st-old",
+            zone_id=self.west.pk, street_id=west_inactive.pk,
+        )
+        r_east = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.97, 43.84, srid=4326), "https://private.example/st-e"
+        )
+        r_outside = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.50, 43.50, srid=4326), "https://private.example/st-out"
+        )
+        for report in (r_active, r_old_street, r_east, r_outside):
+            workflow.moderate(self.official.pk, report.pk, "verified", "OK")
+
+        east_street = Street.objects.get(zone=self.east)
+        Zone.objects.filter(pk=self.east.pk).update(is_active=False)
+        Street.objects.filter(pk=west_inactive.pk).update(is_active=False)
+
+        # Statistics index shows only active zones + outside row.
+        index = self.client.get(reverse("damages:statistics"))
+        self.assertEqual(index.status_code, 200)
+        self.assertEqual([(z[0], z[2]) for z in index.context["zones"]], [(self.west.pk, 2)])
+        self.assertEqual(index.context["outside_count"], 1)
+        self.assertContains(index, reverse("damages:stat_outside"))
+        self.assertNotContains(index, self.east.name_bg)
+
+        # Outside page lists the outside report cleanly.
+        outside_page = self.client.get(reverse("damages:stat_outside"))
+        self.assertEqual(outside_page.status_code, 200)
+        self.assertEqual([row[0] for row in outside_page.context["reports"]], [r_outside.pk])
+
+        # Inactive zone and its streets return 404.
+        self.assertEqual(self.client.get(reverse("damages:stat_zone", args=[self.east.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("damages:stat_street", args=[self.east.pk, east_street.pk])).status_code, 404)
+
+        # Active zone hides deactivated street by name and rolls its historical report into None row.
+        west_page = self.client.get(reverse("damages:stat_zone", args=[self.west.pk]))
+        self.assertEqual(west_page.status_code, 200)
+        self.assertNotContains(west_page, "Деактивирана улица")
+        street_rows = {row[0]: row[2] for row in west_page.context["streets"]}
+        self.assertEqual(street_rows, {west_active.pk: 1, None: 1})
+
+        # Inactive street page returns 404, while without-street includes the historical report.
+        self.assertEqual(self.client.get(reverse("damages:stat_street", args=[self.west.pk, west_inactive.pk])).status_code, 404)
+        without_page = self.client.get(reverse("damages:stat_without_street", args=[self.west.pk]))
+        self.assertEqual(without_page.status_code, 200)
+        self.assertEqual([row[0] for row in without_page.context["reports"]], [r_old_street.pk])

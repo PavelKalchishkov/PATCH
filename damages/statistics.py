@@ -212,12 +212,15 @@ def zones(request):
         cursor.execute("""
             SELECT d.id, d.name_bg, COALESCE(sum(s.report_count), 0)
             FROM zones d LEFT JOIN patch_zone_stats s ON s.zone_id = d.id
+            WHERE d.is_active
             GROUP BY d.id ORDER BY d.name_bg, d.id
         """)
         rows = cursor.fetchall()
+        cursor.execute("SELECT COALESCE(sum(report_count), 0) FROM patch_zone_stats WHERE zone_id IS NULL")
+        outside_count = cursor.fetchone()[0]
         cursor.execute("SELECT tasks, responded, mean_hours FROM patch_first_response_stats")
         tasks, responded, mean_hours = cursor.fetchone()
-    return render(request, "damages/stat_zones.html", {"zones": rows, "tasks": tasks,
+    return render(request, "damages/stat_zones.html", {"zones": rows, "outside_count": outside_count, "tasks": tasks,
                   "responded": responded, "mean_hours": mean_hours})
 
 
@@ -292,14 +295,15 @@ def _ruse_road_geometries(base_dir):
 
 @require_safe
 def zone(request, zone_id):
-    area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id)
+    area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id, is_active=True)
     with connection.cursor() as cursor:
         cursor.execute("""
             WITH zone_reports AS MATERIALIZED (
-                SELECT m.id, m.street_id, m.status, m.created_at, c.category,
+                SELECT m.id, s.id AS street_id, m.status, m.created_at, c.category,
                        d.id AS detection_id, d.estimated_repair_cost AS cost
                 FROM patch_public_map m
                 JOIN damage_catalog c ON c.damage_code = m.damage_code
+                LEFT JOIN streets s ON s.id = m.street_id AND s.is_active
                 LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
                 WHERE m.zone_id = %s
             ),
@@ -328,7 +332,7 @@ def zone(request, zone_id):
                 GROUP BY street_id
             ),
             locations AS (
-                SELECT id, street_type || ' ' || name_bg AS name FROM streets WHERE zone_id = %s
+                SELECT id, street_type || ' ' || name_bg AS name FROM streets WHERE zone_id = %s AND is_active
                 UNION ALL
                 SELECT NULL, NULL WHERE EXISTS (SELECT 1 FROM street_stats WHERE street_id IS NULL)
             )
@@ -360,17 +364,43 @@ def zone(request, zone_id):
 
 
 @require_safe
-def street(request, zone_id, street_id=None):
-    area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id)
-    road = get_object_or_404(Street.objects.only("name_bg", "street_type", "line_geom"), pk=street_id,
-                             zone=area) if street_id is not None else None
-    with connection.cursor() as cursor:
-        cursor.execute("""
+def street(request, zone_id=None, street_id=None):
+    if zone_id is None:
+        area = None
+        road = None
+        sql = """
             SELECT id, damage_code, name_bg, status, official_priority, created_at, ST_Y(geom), ST_X(geom)
             FROM patch_public_map
-            WHERE zone_id = %s AND street_id IS NOT DISTINCT FROM %s
+            WHERE zone_id IS NULL
             ORDER BY created_at DESC, id
-        """, [area.pk, street_id])
+        """
+        params = []
+    else:
+        area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id, is_active=True)
+        road = get_object_or_404(Street.objects.only("name_bg", "street_type", "line_geom"), pk=street_id,
+                                 zone=area, is_active=True) if street_id is not None else None
+        if street_id is None:
+            sql = """
+                SELECT m.id, m.damage_code, m.name_bg, m.status, m.official_priority, m.created_at,
+                       ST_Y(m.geom), ST_X(m.geom)
+                FROM patch_public_map m
+                WHERE m.zone_id = %s
+                  AND (m.street_id IS NULL OR NOT EXISTS (
+                      SELECT 1 FROM streets s WHERE s.id = m.street_id AND s.is_active
+                  ))
+                ORDER BY m.created_at DESC, m.id
+            """
+            params = [area.pk]
+        else:
+            sql = """
+                SELECT id, damage_code, name_bg, status, official_priority, created_at, ST_Y(geom), ST_X(geom)
+                FROM patch_public_map
+                WHERE zone_id = %s AND street_id = %s
+                ORDER BY created_at DESC, id
+            """
+            params = [area.pk, street_id]
+    with connection.cursor() as cursor:
+        cursor.execute(sql, params)
         reports, pins = [], []
         for pk, code, name, status, priority, created, lat, lng in cursor:
             damage = damage_name(code, name)

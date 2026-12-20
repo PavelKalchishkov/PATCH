@@ -57,11 +57,15 @@
 <nav class="crumbs" aria-label="{% trans 'You are here' %}">
   <a href="{% url 'damages:map' %}">{% trans "Public map" %}</a>
   <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
-  <a href="{% url 'damages:stat_zone' zone.pk %}">{{ zone.name_bg }}</a>
-  <span aria-current="page">{% if street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</span>
+  {% if zone %}
+    <a href="{% url 'damages:stat_zone' zone.pk %}">{{ zone.name_bg }}</a>
+    <span aria-current="page">{% if street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</span>
+  {% else %}
+    <span aria-current="page">{% trans "Outside registered zones" %}</span>
+  {% endif %}
 </nav>
 <section class="card street-report-page">
-  <h1>{% if street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</h1>
+  <h1>{% if not zone %}{% trans "Outside registered zones" %}{% elif street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</h1>
   {% if snapshot.line or snapshot.pins %}
     <div id="street-map" class="map street-map"></div>
     {% if snapshot.pins %}

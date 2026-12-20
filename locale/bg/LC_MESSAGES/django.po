@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 21:37+0200\n"
+"POT-Creation-Date: 2026-12-20 23:05+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -348,16 +348,17 @@ msgstr "Висока"
 msgid "Critical"
 msgstr "Критична"
 
-#: damages/statistics.py:257
+#: damages/statistics.py:260
 msgid "Unnamed street"
 msgstr "Улица без име"
 
-#: damages/statistics.py:257 damages/views.py:113 registry/models.py:236
-#: templates/reports/submit.html:109
+#: damages/statistics.py:260 damages/views.py:113 registry/models.py:236
+#: templates/damages/stat_street.html:64 templates/damages/stat_street.html:68
+#: templates/damages/stat_zones.html:18 templates/reports/submit.html:109
 msgid "Outside registered zones"
 msgstr "Извън регистрираните зони"
 
-#: damages/views.py:69 reports/views.py:189 reports/views.py:193
+#: damages/views.py:69 reports/views.py:192 reports/views.py:196
 #: templates/damages/map.html:69 templates/damages/map.html:95
 #: templates/damages/report.html:29 templates/reports/moderate.html:23
 msgid "Awaiting review"
@@ -375,37 +376,51 @@ msgstr "Ремонтиран, чака проверка от инспектор.
 msgid "Not saved: enter a price of 0 or more."
 msgstr "Не е записано: въведете цена 0 или повече."
 
-#: damages/zones.py:129 damages/zones.py:199
+#: damages/zones.py:137 damages/zones.py:248
 msgid "The zone couldn't be read."
 msgstr "Зоната не можа да бъде прочетена."
 
-#: damages/zones.py:132
+#: damages/zones.py:139 damages/zones.py:142
 msgid "Give the zone a name of up to 100 characters."
 msgstr "Дайте на зоната име до 100 знака."
 
-#: damages/zones.py:134 damages/zones.py:164
-msgid "Another zone already has this name."
-msgstr "Вече има зона с това име."
-
-#: damages/zones.py:140
+#: damages/zones.py:148
 msgid "The outline needs at least 3 points and its lines must not cross."
 msgstr "Очертанието трябва да има поне 3 точки и линиите му да не се пресичат."
 
-#: damages/zones.py:143
+#: damages/zones.py:151
 msgid "Draw the outline of the zone first."
 msgstr "Първо начертайте очертанието на зоната."
 
-#: damages/zones.py:148
+#: damages/zones.py:159
+msgid "Inactive zones cannot be edited."
+msgstr "Неактивните зони не могат да се редактират."
+
+#: damages/zones.py:161 damages/zones.py:211
+msgid "Another zone already has this name."
+msgstr "Вече има зона с това име."
+
+#: damages/zones.py:176
+#, python-format
+msgid "This outline overlaps an existing zone (%(zone)s)."
+msgstr "Очертанието се припокрива със съществуваща зона (%(zone)s)."
+
+#: damages/zones.py:180
 #, python-format
 msgid "This outline would leave %(count)s existing reports outside the zone."
 msgstr "С това очертание извън зоната остават %(count)s съществуващи сигнала."
 
-#: damages/zones.py:201
+#: damages/zones.py:196
+#, python-format
+msgid "This outline would leave %(count)s existing streets outside the zone."
+msgstr "Това очертание ще остави %(count)s съществуващи улици извън зоната."
+
+#: damages/zones.py:251
 msgid ""
 "This zone has streets or reports, so deleting it needs an extra confirmation."
 msgstr "В тази зона има улици или сигнали, затова изтриването изисква допълнително потвърждение."
 
-#: damages/zones.py:212
+#: damages/zones.py:265 damages/zones.py:271
 msgid "The name doesn't match, so nothing was deleted."
 msgstr "Името не съвпада, затова нищо не беше изтрито."
 
@@ -574,7 +589,7 @@ msgstr "Повредата и КСС са потвърдени след прег
 msgid "This finding does not belong to this submission."
 msgstr "Резултатът не принадлежи към това подаване."
 
-#: registry/estimates.py:71 registry/estimates.py:73 reports/views.py:320
+#: registry/estimates.py:71 registry/estimates.py:73 reports/views.py:323
 msgid "This report has already been reviewed."
 msgstr "Този сигнал вече е прегледан."
 
@@ -596,7 +611,7 @@ msgstr "бр."
 
 #: registry/models.py:188 reports/models.py:10
 #: templates/damages/register.html:10 templates/damages/report.html:37
-#: templates/damages/stat_street.html:71
+#: templates/damages/stat_street.html:75
 msgid "Submitted"
 msgstr "Подаден"
 
@@ -625,7 +640,7 @@ msgid "Awaiting inspection"
 msgstr "Очаква инспекция"
 
 #: registry/models.py:191 registry/models.py:197 reports/models.py:14
-#: templates/damages/stat_street.html:68
+#: templates/damages/stat_street.html:72
 msgid "Repaired"
 msgstr "Ремонтиран"
 
@@ -633,7 +648,7 @@ msgstr "Ремонтиран"
 msgid "Rejected"
 msgstr "Отхвърлен"
 
-#: registry/models.py:197 templates/damages/stat_street.html:68
+#: registry/models.py:197 templates/damages/stat_street.html:72
 msgid "Not repaired"
 msgstr "Неремонтиран"
 
@@ -752,7 +767,7 @@ msgstr "Общинска инспекция"
 msgid "Report update"
 msgstr "Промяна по сигнал"
 
-#: registry/templatetags/app_text.py:20 reports/views.py:332
+#: registry/templatetags/app_text.py:20 reports/views.py:335
 msgid "Approved after review"
 msgstr "Одобрен след преглед"
 
@@ -1069,14 +1084,14 @@ msgid "Control photo"
 msgstr "Контролна снимка"
 
 #: repairs/inspections.py:74 repairs/proofs.py:60 repairs/proofs.py:91
-#: repairs/proofs.py:94 reports/views.py:519 reports/views.py:522
+#: repairs/proofs.py:94 reports/views.py:522 reports/views.py:525
 msgid "Photo unavailable"
 msgstr "Снимката е недостъпна"
 
 #: repairs/inspections.py:74 repairs/inspections.py:103
 #: repairs/inspections.py:106 repairs/proofs.py:60 repairs/proofs.py:91
-#: repairs/proofs.py:94 reports/views.py:158 reports/views.py:519
-#: reports/views.py:522
+#: repairs/proofs.py:94 reports/views.py:161 reports/views.py:522
+#: reports/views.py:525
 msgid "Please try again."
 msgstr "Опитайте отново."
 
@@ -1151,7 +1166,7 @@ msgstr "Нов статус"
 
 #: reports/forms.py:27 templates/damages/heatmap.html:28
 #: templates/damages/register.html:10 templates/damages/report.html:35
-#: templates/damages/stat_street.html:71
+#: templates/damages/stat_street.html:75
 #: templates/reports/registry_detail.html:109
 msgid "Priority"
 msgstr "Приоритет"
@@ -1343,28 +1358,28 @@ msgstr "Единична цена"
 msgid "Unit rate (EUR excl. VAT)"
 msgstr "Единична цена (EUR без ДДС)"
 
-#: reports/views.py:62
+#: reports/views.py:63
 #, python-format
 msgid ""
 "You've reached the limit of %(hour)s reports an hour and %(day)s a day. You "
 "can send the next one at %(time)s."
 msgstr "Достигнахте ограничението от %(hour)s сигнала на час и %(day)s на ден. Следващия можете да изпратите в %(time)s."
 
-#: reports/views.py:70
+#: reports/views.py:71
 #, python-format
 msgid ""
 "This network has reached the temporary limit of %(hour)s reports an hour and "
 "%(day)s a day. You can try again at %(time)s."
 msgstr "Тази мрежа достигна временния лимит от %(hour)s сигнала на час и %(day)s на ден. Опитайте отново в %(time)s."
 
-#: reports/views.py:78
+#: reports/views.py:79
 #, python-format
 msgid ""
 "Unverified accounts can send only %(limit)s report. Confirm your email "
 "address from your profile to keep reporting."
 msgstr "Непотвърдените акаунти могат да подадат само %(limit)s сигнал. Потвърдете имейл адреса си от профила, за да продължите да подавате сигнали."
 
-#: reports/views.py:85
+#: reports/views.py:86
 #, python-format
 msgid ""
 "Your account can no longer send reports because %(limit)s of your reports "
@@ -1372,62 +1387,62 @@ msgid ""
 "administrator."
 msgstr "Профилът ви вече не може да подава сигнали, защото %(limit)s от сигналите ви са отбелязани като спам. Ако смятате, че това е грешка, свържете се с администратор."
 
-#: reports/views.py:108
+#: reports/views.py:109
 msgid ""
 "Contractor accounts don't file damage reports. Pick up verified damage from "
 "Available work."
 msgstr "Изпълнителите не подават сигнали за повреди. Изберете потвърдена повреда от „Налична работа“."
 
-#: reports/views.py:157
+#: reports/views.py:160
 msgid "Your report wasn't submitted"
 msgstr "Сигналът ви не беше изпратен"
 
-#: reports/views.py:232 templates/base.html:42
+#: reports/views.py:235 templates/base.html:42
 msgid "My reports"
 msgstr "Моите сигнали"
 
-#: reports/views.py:263 reports/views.py:329
+#: reports/views.py:266 reports/views.py:332
 msgid "Confirm the damage estimate below."
 msgstr "Потвърдете повредата чрез нейната КСС."
 
-#: reports/views.py:323
+#: reports/views.py:326
 msgid "A report cannot be approved and marked as spam at the same time."
 msgstr "Сигналът не може да бъде едновременно одобрен и маркиран като спам."
 
-#: reports/views.py:326
+#: reports/views.py:329
 msgid "Write why you are rejecting the report."
 msgstr "Напишете защо отхвърляте сигнала."
 
-#: reports/views.py:333
+#: reports/views.py:336
 msgid "Report approved. It is now public."
 msgstr "Сигналът е одобрен и вече е публичен."
 
-#: reports/views.py:338
+#: reports/views.py:341
 msgid "Report rejected and marked as spam."
 msgstr "Сигналът е отхвърлен и маркиран като спам."
 
-#: reports/views.py:338
+#: reports/views.py:341
 msgid "Report rejected."
 msgstr "Сигналът е отхвърлен."
 
-#: reports/views.py:433
+#: reports/views.py:436
 msgid "Enter a reason for removing this report."
 msgstr "Въведете причина за премахването на този сигнал."
 
-#: reports/views.py:445
+#: reports/views.py:448
 #, python-format
 msgid "The report \"%(title)s\" and everything attached to it were deleted."
 msgstr "Сигналът „%(title)s“ и всичко свързано с него бяха изтрити."
 
-#: reports/views.py:482
+#: reports/views.py:485
 msgid "This pair of reports can no longer be linked."
 msgstr "Тези два сигнала вече не могат да бъдат свързани."
 
-#: reports/views.py:484
+#: reports/views.py:487
 msgid "Duplicate confirmed."
 msgstr "Дубликатът е потвърден."
 
-#: reports/views.py:486
+#: reports/views.py:489
 msgid "Select a report and enter a reason of up to 2000 characters."
 msgstr "Изберете сигнал и въведете мотив до 2000 знака."
 
@@ -1737,7 +1752,7 @@ msgid ""
 msgstr "Сменяйте роли или блокирайте и отблокирайте потребители. Блокираните профили не могат да влизат. Не можете да промените собствената си роля или да се блокирате."
 
 #: templates/accounts/users.html:35 templates/damages/map.html:62
-#: templates/damages/register.html:10 templates/damages/stat_street.html:71
+#: templates/damages/register.html:10 templates/damages/stat_street.html:75
 #: templates/home.html:43 templates/repairs/contracts.html:25
 #: templates/repairs/contracts.html:80
 #: templates/reports/registry_detail.html:104 templates/vision/jobs.html:9
@@ -2180,7 +2195,7 @@ msgid "See the whole report"
 msgstr "Вижте целия сигнал"
 
 #: templates/damages/map.html:121 templates/damages/report.html:23
-#: templates/damages/stat_street.html:89 templates/damages/stat_zone.html:64
+#: templates/damages/stat_street.html:93 templates/damages/stat_zone.html:64
 #: templates/repairs/assignment_detail.html:28
 #: templates/repairs/available.html:10 templates/repairs/reserve.html:9
 #: templates/reports/registry_detail.html:17
@@ -2250,7 +2265,7 @@ msgstr "Всички потвърдени сигнали. Ремонтирани
 msgid "Location"
 msgstr "Местоположение"
 
-#: templates/damages/register.html:10 templates/damages/stat_street.html:75
+#: templates/damages/register.html:10 templates/damages/stat_street.html:79
 msgid "Damages"
 msgstr "Повреди"
 
@@ -2258,7 +2273,7 @@ msgstr "Повреди"
 msgid "Cost"
 msgstr "Цена"
 
-#: templates/damages/register.html:26 templates/damages/stat_street.html:100
+#: templates/damages/register.html:26 templates/damages/stat_street.html:104
 msgid "The register is empty."
 msgstr "Регистърът е празен."
 
@@ -2267,8 +2282,8 @@ msgstr "Регистърът е празен."
 msgid "You are here"
 msgstr "Вие сте тук"
 
-#: templates/damages/report.html:13 templates/damages/stat_street.html:61
-#: templates/damages/stat_street.html:64 templates/damages/stat_zone.html:57
+#: templates/damages/report.html:13 templates/damages/stat_street.html:62
+#: templates/damages/stat_street.html:68 templates/damages/stat_zone.html:57
 msgid "Without assigned street"
 msgstr "Без определена улица"
 
@@ -2336,19 +2351,19 @@ msgstr "Няма въведени улици."
 msgid "No zones."
 msgstr "Няма въведени зони."
 
-#: templates/damages/stat_zones.html:19
+#: templates/damages/stat_zones.html:21
 msgid "Time to first contractor response"
 msgstr "Време до първи отговор на изпълнителя"
 
-#: templates/damages/stat_zones.html:20
+#: templates/damages/stat_zones.html:22
 msgid "Average for all zones"
 msgstr "Средно за всички зони"
 
-#: templates/damages/stat_zones.html:20
+#: templates/damages/stat_zones.html:22
 msgid "hours"
 msgstr "часа"
 
-#: templates/damages/stat_zones.html:21
+#: templates/damages/stat_zones.html:23
 #, python-format
 msgid ""
 "%(responded)s of %(tasks)s assignments have a recorded response. Acceptance, "
@@ -3452,7 +3467,7 @@ msgstr "Открити повреди"
 msgid "Log"
 msgstr "Журнал"
 
-#: templates/vision/jobs.html:20
+#: templates/vision/jobs.html:24
 msgid "No jobs have been queued."
 msgstr "Няма задачи на опашката."
 

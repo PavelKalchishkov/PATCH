@@ -18,9 +18,12 @@ from django.views.decorators.http import require_GET, require_POST
 from accounts.mixins import role_required
 from accounts.models import UserRole
 from damages.statistics import HEATMAP_SIMPLIFY_TOLERANCE, etag_matches, refresh_outside_streets
+from registry import photos
 from registry.models import Zone, RoadReport, Street
 
 MAX_POINTS = 2000
+ZONE_MUTATION_LOCK = 784120937
+OVERLAP_TOLERANCE_SQM = 1.0
 logger = logging.getLogger(__name__)
 SUGGESTIONS = "docs/reference/ruse-zones.geojson"
 
@@ -123,15 +126,20 @@ def save_zone(request):
     """Create a zone, or rename and reshape an existing one."""
     try:
         data = json.loads(request.body)
-        zone_id, name = data.get("id"), str(data.get("name", "")).strip()
-        zone_id = None if zone_id is None else int(zone_id)
+        if not isinstance(data, dict):
+            raise ValueError("Expected JSON object")
+        raw_id = data.get("id")
+        if isinstance(raw_id, bool):
+            raise ValueError("Invalid zone id")
+        zone_id = None if raw_id is None else int(raw_id)
+        raw_name = data.get("name")
     except (ValueError, TypeError, AttributeError):
         return _error(_("The zone couldn't be read."))
-    zone = get_object_or_404(Zone, pk=zone_id) if zone_id is not None else None
+    if not isinstance(raw_name, str):
+        return _error(_("Give the zone a name of up to 100 characters."))
+    name = raw_name.strip()
     if not name or len(name) > 100:
         return _error(_("Give the zone a name of up to 100 characters."))
-    if Zone.objects.filter(name_bg__iexact=name).exclude(pk=zone_id).exists():
-        return _error(_("Another zone already has this name."))
 
     boundary = None
     if data.get("points") is not None:
@@ -139,26 +147,65 @@ def save_zone(request):
         if polygon is None:
             return _error(_("The outline needs at least 3 points and its lines must not cross."))
         boundary = MultiPolygon(polygon, srid=4326)
-    elif zone is None:
+    elif zone_id is None:
         return _error(_("Draw the outline of the zone first."))
 
-    if zone and boundary:
-        outside = RoadReport.objects.filter(zone=zone).exclude(geom__coveredby=boundary).count()
-        if outside:
-            return _error(_("This outline would leave %(count)s existing reports outside the zone.") % {"count": outside})
-    is_new = zone is None
-    if is_new:
-        zone = Zone(code=f"ZONE_{uuid.uuid4().hex[:12]}")
-    zone.name_bg = name
-    if "reports_closed" in data:
-        zone.is_closed = data["reports_closed"] is True
-    if boundary:
-        zone.boundary_geom = boundary
-        zone.center_geom = boundary.point_on_surface
     try:
         with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ZONE_MUTATION_LOCK])
+            zone = get_object_or_404(Zone.objects.select_for_update(), pk=zone_id) if zone_id is not None else None
+            if zone is not None and not zone.is_active:
+                return _error(_("Inactive zones cannot be edited."))
+            if Zone.objects.filter(name_bg__iexact=name).exclude(pk=zone_id).exists():
+                return _error(_("Another zone already has this name."))
+            if boundary is not None:
+                wkb = bytes(boundary.wkb)
+                with connection.cursor() as cursor:
+                    cursor.execute("""
+                        SELECT name_bg FROM zones
+                        WHERE is_active
+                          AND (%s IS NULL OR id <> %s)
+                          AND ST_Intersects(boundary_geom, ST_SetSRID(ST_GeomFromWKB(%s), 4326))
+                          AND ST_Area(ST_Intersection(boundary_geom, ST_SetSRID(ST_GeomFromWKB(%s), 4326))::geography) > %s
+                        ORDER BY name_bg
+                        LIMIT 1
+                    """, [zone_id, zone_id, wkb, wkb, OVERLAP_TOLERANCE_SQM])
+                    overlap = cursor.fetchone()
+                if overlap:
+                    return _error(_("This outline overlaps an existing zone (%(zone)s).") % {"zone": overlap[0]})
+            if zone is not None and boundary is not None:
+                outside = RoadReport.objects.filter(zone=zone).exclude(geom__coveredby=boundary).count()
+                if outside:
+                    return _error(_("This outline would leave %(count)s existing reports outside the zone.") % {"count": outside})
+                wkb = bytes(boundary.wkb)
+                with connection.cursor() as cursor:
+                    cursor.execute("""
+                        SELECT count(*) FROM streets
+                        WHERE zone_id = %s
+                          AND is_active
+                          AND line_geom IS NOT NULL
+                          AND NOT ST_IsEmpty(line_geom)
+                          AND (
+                              NOT ST_Intersects(line_geom, ST_SetSRID(ST_GeomFromWKB(%s), 4326))
+                              OR ST_Length(ST_Difference(line_geom, ST_SetSRID(ST_GeomFromWKB(%s), 4326))::geography) > 1.0
+                          )
+                    """, [zone.pk, wkb, wkb])
+                    outside_streets = cursor.fetchone()[0]
+                if outside_streets:
+                    return _error(_("This outline would leave %(count)s existing streets outside the zone.") % {"count": outside_streets})
+
+            is_new = zone is None
+            if is_new:
+                zone = Zone(code=f"ZONE_{uuid.uuid4().hex[:12]}")
+            zone.name_bg = name
+            if "reports_closed" in data:
+                zone.is_closed = data["reports_closed"] is True
+            if boundary is not None:
+                zone.boundary_geom = boundary
+                zone.center_geom = boundary.point_on_surface
             zone.save()
-            if is_new or boundary:
+            if is_new or boundary is not None:
                 refresh_outside_streets()
     except IntegrityError:
         return _error(_("Another zone already has this name."))
@@ -192,29 +239,50 @@ def zone_contents(request, zone_id):
 @require_POST
 def delete_zone(request, zone_id):
     """Delete an unused zone. A zone in use goes only when the admin types its name."""
-    zone = get_object_or_404(Zone, pk=zone_id)
     try:
-        confirm_name = json.loads(request.body or "{}").get("confirm_name")
+        body = json.loads(request.body or "{}")
+        if not isinstance(body, dict):
+            raise ValueError("Expected JSON object")
+        confirm_name = body.get("confirm_name")
     except (ValueError, AttributeError):
         return _error(_("The zone couldn't be read."))
+    removable_urls = []
     if confirm_name is None:
         in_use = _("This zone has streets or reports, so deleting it needs an extra confirmation.")
-        if Street.objects.filter(zone=zone).exists() or RoadReport.objects.filter(zone=zone).exists():
-            return _error(in_use, status=409)
         try:
             with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ZONE_MUTATION_LOCK])
+                zone = get_object_or_404(Zone.objects.select_for_update(), pk=zone_id)
+                if Street.objects.filter(zone=zone).exists() or RoadReport.objects.filter(zone=zone).exists():
+                    return _error(in_use, status=409)
                 zone.delete()
                 refresh_outside_streets()
         except (ProtectedError, IntegrityError):
             return _error(in_use, status=409)
     else:
-        if str(confirm_name).strip() != zone.name_bg:
+        if not isinstance(confirm_name, str):
             return _error(_("The name doesn't match, so nothing was deleted."))
         with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ZONE_MUTATION_LOCK])
+            zone = get_object_or_404(Zone.objects.select_for_update(), pk=zone_id)
+            if confirm_name.strip() != zone.name_bg:
+                return _error(_("The name doesn't match, so nothing was deleted."))
             contents = _contents(zone)
             with connection.cursor() as cursor:
+                cursor.execute("SELECT set_config('patch.actor', %s, true)", [str(request.user.pk)])
                 cursor.execute("SELECT patch_delete_zone(%s, %s)", [zone.pk, request.user.pk])
+                row = cursor.fetchone()
+                removable_urls = list(row[0] or []) if row else []
             refresh_outside_streets()
+        for url in removable_urls:
+            try:
+                photos.delete(url)
+            except ValueError:
+                logger.debug("Skipping non-storage photo URL while deleting zone %s: %s", zone_id, url)
+            except Exception:
+                logger.exception("Removing deleted zone photo failed: %s", url)
         logger.warning("Zone %s (%s) deleted with its contents by user %s: %s",
                        zone_id, zone.name_bg, request.user.pk, contents)
     return JsonResponse({"deleted": zone_id})

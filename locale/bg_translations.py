@@ -1235,4 +1235,7 @@ BG = {
     "Too many registration attempts from this network. Please try again later.": "Твърде много опити за регистрация от тази мрежа. Моля, опитайте отново по-късно.",
     "Too many password reset requests. Please wait a few minutes and try again.": "Твърде много заявки за смяна на парола. Изчакайте няколко минути и опитайте отново.",
     "Repairs awaiting inspection": "Ремонти за проверка",
+    "Inactive zones cannot be edited.": "Неактивните зони не могат да се редактират.",
+    "This outline overlaps an existing zone (%(zone)s).": "Очертанието се припокрива със съществуваща зона (%(zone)s).",
+    "This outline would leave %(count)s existing streets outside the zone.": "Това очертание ще остави %(count)s съществуващи улици извън зоната.",
 }
