@@ -306,7 +306,7 @@ USERS_PAGE_SIZE = 50
 @role_required(UserRole.ADMIN)
 def user_directory(request):
     users_qs = (
-        User.objects.annotate(report_count=Count("road_reports", distinct=True) + Count("roadreport", distinct=True))
+        User.objects.annotate(report_count=Count("roadreport", distinct=True))
         .order_by("-created_at", "pk")
     )
     page = Paginator(users_qs, USERS_PAGE_SIZE).get_page(request.GET.get("page"))
@@ -326,9 +326,7 @@ def user_directory(request):
 def user_reports(request, user_id):
     """Every report one account has sent, whatever its status."""
     account = get_object_or_404(User, pk=user_id)
-    reports = account.road_reports.all()
     return render(request, "reports/list.html", {
-        "reports": reports,
         "title": _("Reports by %(name)s") % {"name": account.full_name},
         "account": account,
         "registry_reports": account.roadreport_set.select_related("catalog", "zone", "street", "parent_report").order_by("-created_at"),

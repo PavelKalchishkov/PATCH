@@ -1,7 +1,6 @@
 from django.db import DatabaseError, connection
 
 from registry.models import AWAITING_REVIEW as REGISTRY_AWAITING_REVIEW
-from reports.models import AWAITING_REVIEW
 
 
 def _nav_counts(request):
@@ -17,10 +16,7 @@ def _nav_counts(request):
     if user.can_moderate:
         selects.append("(SELECT count(*) FROM road_reports WHERE status = ANY(%s::report_status[]))")
         params.append(list(REGISTRY_AWAITING_REVIEW))
-        keys.append("_registry_waiting")
-        selects.append("(SELECT count(*) FROM prototype_road_reports WHERE status = ANY(%s) AND is_spam = false)")
-        params.append(list(AWAITING_REVIEW))
-        keys.append("_prototype_waiting")
+        keys.append("reports_waiting")
     if user.is_admin_role:
         selects.append("(SELECT count(*) FROM users WHERE requested_role <> '' AND requested_role <> role::text)")
         keys.append("pending_role_requests")
@@ -31,12 +27,7 @@ def _nav_counts(request):
     except DatabaseError:
         # Never let the nav badge break a page, least of all the error page itself.
         return {}
-    data = dict(zip(keys, row))
-    result = {"unread_notification_count": data["unread_notification_count"]}
-    if user.can_moderate:
-        result["reports_waiting"] = data["_registry_waiting"] + data["_prototype_waiting"]
-    if user.is_admin_role:
-        result["pending_role_requests"] = data["pending_role_requests"]
+    result = dict(zip(keys, row))
     request._patch_nav_counts = result
     return result
 

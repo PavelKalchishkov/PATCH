@@ -3,22 +3,12 @@
 {% block title %}{% trans "Review" %}{% endblock %}
 {% block content %}
 <section class="card">
-  <h2>{% trans "Review" %}</h2>
-  <p class="muted">{% trans "Verify citizen damage reports, and approve repairs contractors have finished. Click a row to open it." %}</p>
+  <div class="inbox-head">
+    <h2>{% trans "Review" %}</h2>
+    <a class="btn ghost btn-sm" href="{% url 'repairs:assignments' %}?tab=check">{% trans "Repairs awaiting inspection" %}</a>
+  </div>
+  <p class="muted">{% trans "Open a report to see it on the map, then approve or reject it." %}</p>
 
-  <nav class="tabs" role="tablist">
-    <a class="tab {% if tab == 'damages' %}is-active{% endif %}" href="?tab=damages" role="tab"
-       aria-selected="{% if tab == 'damages' %}true{% else %}false{% endif %}">
-      {% trans "Damage reports" %} <span class="tab-count">{{ reports_waiting }}</span>
-    </a>
-    <a class="tab {% if tab == 'repairs' %}is-active{% endif %}" href="?tab=repairs" role="tab"
-       aria-selected="{% if tab == 'repairs' %}true{% else %}false{% endif %}">
-      {% trans "Repairs" %} <span class="tab-count">{{ repairs_count }}</span>
-    </a>
-  </nav>
-
-  {% if tab == "damages" %}
-  <p class="muted small tab-help">{% trans "Open a report to see it on the map, then approve or reject it." %}</p>
   <ul class="review-list">{% for report in registry_reports %}
     <li>
       <a class="review-card" href="{% url 'damages:map' %}?report={{ report.pk }}">
@@ -36,59 +26,12 @@
       </a>
     </li>
   {% endfor %}</ul>
-  {% if not registry_reports and not reports %}<p class="muted">{% trans "No reports to review." %}</p>{% endif %}
-  {% if reports %}
-  <h3>{% trans "Older reports" %}</h3>
-  <table class="table">
-    <thead><tr><th>{% trans "Street" %}</th><th>{% trans "Citizen" %}</th><th>{% trans "Status" %}</th><th>{% trans "Flags" %}</th></tr></thead>
-    <tbody>
-      {% for report in reports %}
-      <tr class="click-row{% if report.status == 'repaired' %} is-repaired{% endif %}">
-        <td>
-          <a class="row-cover" href="{% url 'reports:detail' report.id %}">
-            {{ report.street_name|default:"—" }}
-          </a>
-        </td>
-        <td>
-          {{ report.user.full_name|default:"—" }}
-          {% if report.user %}{% if report.user.email_verified %}<span class="badge verified" title="{% trans 'Verified account' %}">✓</span>{% else %}<span class="badge" title="{% trans 'Unverified account' %}">?</span>{% endif %}{% endif %}
-        </td>
-        <td><span class="badge {{ report.status }}">{{ report.get_status_display }}</span></td>
-        <td>
-          {% if report.is_spam %}<span class="badge rejected">{% trans "Spam" %}</span>{% endif %}
-          {% if report.is_duplicate %}<span class="badge rejected">{% trans "Duplicate" %}</span>{% endif %}
-          {% with n=report.spam_flags %}{% if n %}<span class="badge rejected">{% blocktrans count counter=n %}{{ counter }} spam flag{% plural %}{{ counter }} spam flags{% endblocktrans %}</span>{% endif %}{% endwith %}
-          {% with n=report.accurate_votes %}{% if n %}<span class="badge verified">👍 {{ n }}</span>{% endif %}{% endwith %}
-          {% with n=report.confirmations.count %}{% if n %}<span class="badge processing">{% blocktrans count counter=n %}+{{ counter }} photo{% plural %}+{{ counter }} photos{% endblocktrans %}</span>{% endif %}{% endwith %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% endif %}
-  {% else %}
-  <p class="muted small tab-help">{% trans "Contractors marked these repairs finished. Check the photos, then approve them or send them back. Oldest first." %}</p>
-  <table class="table">
-    <thead><tr><th>{% trans "Repair" %}</th><th>{% trans "Street" %}</th><th>{% trans "Contractor" %}</th><th>{% trans "Finished" %}</th></tr></thead>
-    <tbody>
-      {% for task in repairs %}
-      <tr class="click-row">
-        <td><a class="row-cover" href="{% url 'repairs:detail' task.id %}">{{ task.title }}</a></td>
-        <td>{% with det=task.damages.all|first %}{{ det.report.street_name|default:det.report.zone|default:"—" }}{% endwith %}</td>
-        <td>{{ task.team|default:task.assigned_to.full_name|default:"—" }}</td>
-        <td>{{ task.updated_at|date:"d.m.Y H:i" }}</td>
-      </tr>
-      {% empty %}
-      <tr><td colspan="4" class="muted">{% trans "No finished repairs waiting for approval." %}</td></tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% endif %}
+  {% if not registry_reports %}<p class="muted">{% trans "No reports to review." %}</p>{% endif %}
   {% if page.has_other_pages %}
     <p class="inbox-pages">
-      {% if page.has_previous %}<a href="?tab={{ tab }}&amp;page={{ page.previous_page_number }}">← {{ page.previous_page_number }}</a>{% endif %}
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">← {{ page.previous_page_number }}</a>{% endif %}
       <span>{{ page.number }} / {{ page.paginator.num_pages }}</span>
-      {% if page.has_next %}<a href="?tab={{ tab }}&amp;page={{ page.next_page_number }}">{{ page.next_page_number }} →</a>{% endif %}
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">{{ page.next_page_number }} →</a>{% endif %}
     </p>
   {% endif %}
 </section>

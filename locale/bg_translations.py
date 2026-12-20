@@ -1234,4 +1234,5 @@ BG = {
     "Too many failed sign-in attempts. Please wait a few minutes and try again.": "Твърде много неуспешни опита за вход. Изчакайте няколко минути и опитайте отново.",
     "Too many registration attempts from this network. Please try again later.": "Твърде много опити за регистрация от тази мрежа. Моля, опитайте отново по-късно.",
     "Too many password reset requests. Please wait a few minutes and try again.": "Твърде много заявки за смяна на парола. Изчакайте няколко минути и опитайте отново.",
+    "Repairs awaiting inspection": "Ремонти за проверка",
 }

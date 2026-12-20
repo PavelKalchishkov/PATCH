@@ -11,10 +11,8 @@ from django.urls import reverse
 
 from accounts.models import User, UserRole
 from damages import statistics
-from damages.models import DamageCatalog as ProtoCatalog, DamageDetection as ProtoDetection
 from registry import workflow
 from registry.models import DamageCatalog, Zone
-from reports.models import RoadReport as ProtoReport
 
 
 class DamagesSecurityTests(TestCase):
@@ -30,28 +28,12 @@ class DamagesSecurityTests(TestCase):
             is_superuser=True,
             is_staff=True,
         )
-        proto_report = ProtoReport.objects.create(user=cls.citizen, latitude=43.84, longitude=25.95)
-        proto_cat = ProtoCatalog.objects.first()
-        cls.detection = ProtoDetection.objects.create(report=proto_report, catalog=proto_cat, confidence=0.9, raw_bbox={})
 
-    def test_override_priority_requires_post_and_validates_range(self):
+    def test_legacy_override_priority_url_returns_404(self):
+        from uuid import uuid4
+
         self.client.force_login(self.official)
-        url = reverse("damages:override_priority", args=[self.detection.pk])
-        self.assertEqual(self.client.get(url).status_code, 405)
-
-        for bad in ("abc", "0", "5", "-1"):
-            with self.subTest(bad=bad):
-                self.assertEqual(self.client.post(url, {"priority_override": bad}).status_code, 400)
-
-        res = self.client.post(url, {"priority_override": "2"})
-        self.assertEqual(res.status_code, 302)
-        self.detection.refresh_from_db()
-        self.assertEqual(self.detection.priority_override, 2)
-
-        res_clear = self.client.post(url, {"priority_override": ""})
-        self.assertEqual(res_clear.status_code, 302)
-        self.detection.refresh_from_db()
-        self.assertIsNone(self.detection.priority_override)
+        self.assertEqual(self.client.post(f"/damages/{uuid4()}/priority/", {"priority_override": "2"}).status_code, 404)
 
     def test_superuser_with_non_admin_role_can_purge_zone(self):
         zone = Zone.objects.create(
@@ -344,4 +326,4 @@ class PerformanceStageThreeTests(TestCase):
             mod_page = self.client.get(reverse("reports:moderation"))
             self.assertEqual(mod_page.status_code, 200)
             self.assertEqual(len(mod_page.context["registry_reports"]), 1)
-            self.assertContains(mod_page, "?tab=damages&amp;page=2")
+            self.assertContains(mod_page, "?page=2")

@@ -36,6 +36,5 @@
       </li>
     {% empty %}<li class="inbox-empty">{% trans "Nothing here." %}</li>{% endfor %}
   </ul>
-  {% if not user.is_contractor %}<a class="muted small" href="{% url 'repairs:list' %}">{% trans "Prototype repair tasks" %}</a>{% endif %}
 </section>
 {% endblock %}

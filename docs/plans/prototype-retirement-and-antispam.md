@@ -48,7 +48,7 @@
   - В нова миграция ограничете прекомерните права на `patch_app` ([0006_site_access.py](../../registry/migrations/0006_site_access.py)) — отнемете `DELETE` върху `django_admin_log`, `users_groups`, `users_user_permissions` и старите `prototype_*` таблици.
   - Планирайте окончателното премахване на `prototype_*` таблиците и `ContractorProfile`/`ContractorTeam` ([accounts/models.py](../../accounts/models.py)) след обновяване на базовата миграция за `check_roundtrip`.
 
-**Проверка за приемане (Етап 3).** В `/admin/` има само по един раздел за каталог и задачи; старите прототипни URL-и връщат 404; `/media/` не е достъпен без `DEBUG=True`; `check_upgrade` и целият тестов пакет минават чисто.
+**Проверка за приемане (Етап 3).** В `/admin/` има само по един раздел за каталог и задачи; старите прототипни URL-и връщат 404; `/media/` не е достъпен без `DEBUG=True`; `check_upgrade` и целият тестов пакет минават чисто. **Етапът е реализиран и проверен.**
 
 ## Етап 4. Подготовка на `vision` за `registry`
 

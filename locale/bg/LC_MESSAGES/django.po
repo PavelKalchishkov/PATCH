@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-20 21:19+0200\n"
+"POT-Creation-Date: 2026-12-20 21:37+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -83,13 +83,11 @@ msgid "Phone (optional)"
 msgstr "Телефон (по желание)"
 
 #: accounts/forms.py:38 accounts/models.py:11
-#: templates/reports/moderate.html:43
 msgid "Citizen"
 msgstr "Гражданин"
 
 #: accounts/forms.py:39 accounts/models.py:14 repairs/contracts.py:51
-#: templates/repairs/approval_result.html:26
-#: templates/repairs/contracts.html:24 templates/reports/moderate.html:72
+#: templates/repairs/contracts.html:24
 msgid "Contractor"
 msgstr "Изпълнител"
 
@@ -140,7 +138,7 @@ msgstr "Номер на лиценз"
 msgid "Address"
 msgstr "Адрес"
 
-#: accounts/forms.py:103 templates/reports/detail.html:177
+#: accounts/forms.py:103
 msgid "Notes"
 msgstr "Бележки"
 
@@ -157,7 +155,7 @@ msgstr "Име"
 msgid "Inspector"
 msgstr "Инспектор"
 
-#: accounts/models.py:13 templates/reports/detail.html:199
+#: accounts/models.py:13
 msgid "Administrator"
 msgstr "Администратор"
 
@@ -165,170 +163,167 @@ msgstr "Администратор"
 msgid "Confirm your email address for PATCH"
 msgstr "Потвърдете имейл адреса си в PATCH"
 
-#: accounts/views.py:72
+#: accounts/views.py:80
 msgid ""
 "Too many failed sign-in attempts. Please wait a few minutes and try again."
 msgstr "Твърде много неуспешни опита за вход. Изчакайте няколко минути и опитайте отново."
 
-#: accounts/views.py:114
+#: accounts/views.py:124
 msgid ""
 "Too many password reset requests. Please wait a few minutes and try again."
 msgstr "Твърде много заявки за смяна на парола. Изчакайте няколко минути и опитайте отново."
 
-#: accounts/views.py:148
+#: accounts/views.py:160
 msgid ""
 "Too many registration attempts from this network. Please try again later."
 msgstr "Твърде много опити за регистрация от тази мрежа. Моля, опитайте отново по-късно."
 
-#: accounts/views.py:160
+#: accounts/views.py:173
 msgid ""
 "Welcome to PATCH. Your inspector request was sent to an administrator. You "
 "can use PATCH as a citizen until it is approved."
 msgstr "Добре дошли в PATCH. Заявката ви за инспектор е изпратена до администратор. Дотогава можете да използвате PATCH като гражданин."
 
-#: accounts/views.py:165
+#: accounts/views.py:178
 msgid "Welcome to PATCH."
 msgstr "Добре дошли в PATCH."
 
-#: accounts/views.py:191
+#: accounts/views.py:204
 msgid "Account details updated."
 msgstr "Данните на профила са обновени."
 
-#: accounts/views.py:194
+#: accounts/views.py:207
 msgid "Your email changed, so it needs verifying again."
 msgstr "Имейлът ви е променен и трябва да бъде потвърден отново."
 
-#: accounts/views.py:200
+#: accounts/views.py:213
 msgid "Password changed."
 msgstr "Паролата е сменена."
 
-#: accounts/views.py:204
+#: accounts/views.py:217
 msgid "Contractor profile updated."
 msgstr "Профилът на изпълнителя е обновен."
 
-#: accounts/views.py:216 registry/models.py:189 registry/models.py:379
-#: repairs/models.py:14 repairs/notifications.py:42 repairs/views.py:32
-#: templates/repairs/detail.html:42
+#: accounts/views.py:229 registry/models.py:189 registry/models.py:379
+#: repairs/models.py:14 repairs/notifications.py:42
 msgid "Reserved"
 msgstr "Резервирано"
 
-#: accounts/views.py:217 registry/models.py:379 repairs/models.py:17
-#: repairs/views.py:32 templates/repairs/detail.html:43
+#: accounts/views.py:230 registry/models.py:379 repairs/models.py:17
 msgid "In progress"
 msgstr "В процес"
 
-#: accounts/views.py:218 registry/models.py:379
+#: accounts/views.py:231 registry/models.py:379
 msgid "Waiting for check"
 msgstr "Чака проверка"
 
-#: accounts/views.py:219 registry/models.py:380 repairs/views.py:32
-#: templates/repairs/detail.html:44 templates/reports/moderate.html:72
+#: accounts/views.py:232 registry/models.py:380
 msgid "Finished"
 msgstr "Завършено"
 
-#: accounts/views.py:226 templates/accounts/users.html:35
+#: accounts/views.py:239 templates/accounts/users.html:35
 #: templates/home.html:19
 msgid "Reports"
 msgstr "Сигнали"
 
-#: accounts/views.py:227
+#: accounts/views.py:240
 msgid "Open"
 msgstr "Отворени"
 
-#: accounts/views.py:228 templates/damages/map.html:65
+#: accounts/views.py:241 templates/damages/map.html:65
 #: templates/damages/map.html:93 templates/home.html:21
 msgctxt "count"
 msgid "Repaired"
 msgstr "Ремонтирани"
 
-#: accounts/views.py:256
+#: accounts/views.py:269
 msgid "This verification link doesn't work"
 msgstr "Тази връзка за потвърждение не работи"
 
-#: accounts/views.py:257
+#: accounts/views.py:270
 msgid ""
 "It may have expired, been used for an old email address, or been copied "
 "incompletely. Sign in and send yourself a new link from your profile."
 msgstr "Може да е изтекла, да е за стар имейл адрес или да е копирана непълно. Влезте и си изпратете нова връзка от профила."
 
-#: accounts/views.py:259
+#: accounts/views.py:272
 msgid "Go to my profile"
 msgstr "Към профила ми"
 
-#: accounts/views.py:264
+#: accounts/views.py:277
 msgid "Your email address was already verified."
 msgstr "Имейл адресът ви вече е потвърден."
 
-#: accounts/views.py:266
+#: accounts/views.py:279
 #, python-format
 msgid "Thank you. Your email address %(email)s is verified."
 msgstr "Благодарим ви! Имейл адресът ви %(email)s е потвърден."
 
-#: accounts/views.py:280
+#: accounts/views.py:293
 #, python-format
 msgid "We sent a link to %(email)s. Check your inbox and spam folder."
 msgstr "Изпратихме връзка на %(email)s. Проверете входящата поща и папката за спам."
 
-#: accounts/views.py:282
+#: accounts/views.py:295
 msgid ""
 "Email sending isn't set up on this server, so no email was sent. Use the "
 "verification link on your profile page."
 msgstr "Изпращането на имейли не е настроено на този сървър, затова не е изпратен имейл. Използвайте връзката за потвърждение в профила си."
 
-#: accounts/views.py:285
+#: accounts/views.py:298
 msgid ""
 "The verification email couldn't be sent right now. Try again from your "
 "profile in a few minutes."
 msgstr "Имейлът за потвърждение не можа да бъде изпратен в момента. Опитайте отново от профила си след няколко минути."
 
-#: accounts/views.py:287
+#: accounts/views.py:300
 msgid ""
 "A link was sent less than two minutes ago. Please check your inbox first."
 msgstr "Преди по-малко от две минути беше изпратена връзка. Моля, първо проверете пощата си."
 
-#: accounts/views.py:319
+#: accounts/views.py:330
 #, python-format
 msgid "Reports by %(name)s"
 msgstr "Сигнали от %(name)s"
 
-#: accounts/views.py:331
+#: accounts/views.py:342
 msgid "Invalid decision"
 msgstr "Невалидно решение."
 
-#: accounts/views.py:342
+#: accounts/views.py:353
 #, python-format
 msgid "Approved: %(name)s is now %(role)s."
 msgstr "Одобрено: %(name)s вече е с роля „%(role)s“."
 
-#: accounts/views.py:345
+#: accounts/views.py:356
 #, python-format
 msgid "Declined %(name)s's request to become %(role)s."
 msgstr "Заявката на %(name)s за роля „%(role)s“ е отказана."
 
-#: accounts/views.py:360
+#: accounts/views.py:371
 msgid "You cannot change your own role."
 msgstr "Не можете да промените собствената си роля."
 
-#: accounts/views.py:371
+#: accounts/views.py:382
 #, python-format
 msgid "%(name)s's role is now %(role)s."
 msgstr "Ролята на %(name)s вече е „%(role)s“."
 
-#: accounts/views.py:382
+#: accounts/views.py:393
 #, python-format
 msgid "%(name)s's spam strikes were reset. They can report again."
 msgstr "Нарушенията за спам на %(name)s са нулирани. Отново може да подава сигнали."
 
-#: accounts/views.py:391
+#: accounts/views.py:402
 msgid "You cannot block your own account."
 msgstr "Не можете да блокирате собствения си профил."
 
-#: accounts/views.py:396
+#: accounts/views.py:407
 #, python-format
 msgid "%(name)s was unblocked."
 msgstr "%(name)s е отблокиран."
 
-#: accounts/views.py:398
+#: accounts/views.py:409
 #, python-format
 msgid "%(name)s was blocked."
 msgstr "%(name)s е блокиран."
@@ -357,36 +352,28 @@ msgstr "Критична"
 msgid "Unnamed street"
 msgstr "Улица без име"
 
-#: damages/statistics.py:257 damages/views.py:114 registry/models.py:236
+#: damages/statistics.py:257 damages/views.py:113 registry/models.py:236
 #: templates/reports/submit.html:109
 msgid "Outside registered zones"
 msgstr "Извън регистрираните зони"
 
-#: damages/views.py:70 reports/views.py:193 reports/views.py:197
+#: damages/views.py:69 reports/views.py:189 reports/views.py:193
 #: templates/damages/map.html:69 templates/damages/map.html:95
-#: templates/damages/report.html:29 templates/reports/moderate.html:33
+#: templates/damages/report.html:29 templates/reports/moderate.html:23
 msgid "Awaiting review"
 msgstr "Чакат преглед"
 
-#: damages/views.py:84
+#: damages/views.py:83
 msgid "Already reserved."
 msgstr "Вече е запазен."
 
-#: damages/views.py:86
+#: damages/views.py:85
 msgid "Repaired, waiting for the inspector's check."
 msgstr "Ремонтиран, чака проверка от инспектор."
 
-#: damages/views.py:224 templates/damages/catalog.html:125
+#: damages/views.py:223 templates/damages/catalog.html:125
 msgid "Not saved: enter a price of 0 or more."
 msgstr "Не е записано: въведете цена 0 или повече."
-
-#: damages/views.py:243 damages/views.py:245
-msgid "Priority override must be between 1 and 4."
-msgstr "Приоритетът трябва да е между 1 и 4."
-
-#: damages/views.py:248
-msgid "Priority override saved."
-msgstr "Ръчният приоритет е запазен."
 
 #: damages/zones.py:129 damages/zones.py:199
 msgid "The zone couldn't be read."
@@ -587,8 +574,7 @@ msgstr "Повредата и КСС са потвърдени след прег
 msgid "This finding does not belong to this submission."
 msgstr "Резултатът не принадлежи към това подаване."
 
-#: registry/estimates.py:71 registry/estimates.py:73 reports/views.py:388
-#: reports/views.py:738 templates/reports/detail.html:172
+#: registry/estimates.py:71 registry/estimates.py:73 reports/views.py:320
 msgid "This report has already been reviewed."
 msgstr "Този сигнал вече е прегледан."
 
@@ -626,8 +612,7 @@ msgstr "За ръчна проверка"
 msgid "Verified"
 msgstr "Потвърден"
 
-#: registry/models.py:189 templates/reports/detail.html:21
-#: templates/reports/moderate.html:59
+#: registry/models.py:189
 msgid "Duplicate"
 msgstr "Дубликат"
 
@@ -640,7 +625,7 @@ msgid "Awaiting inspection"
 msgstr "Очаква инспекция"
 
 #: registry/models.py:191 registry/models.py:197 reports/models.py:14
-#: templates/damages/stat_street.html:68 templates/reports/before_after.html:3
+#: templates/damages/stat_street.html:68
 msgid "Repaired"
 msgstr "Ремонтиран"
 
@@ -673,7 +658,6 @@ msgid "Task cancelled"
 msgstr "Прекратена задача"
 
 #: registry/models.py:369 repairs/models.py:19
-#: templates/repairs/approval_result.html:25
 msgid "Approved"
 msgstr "Одобрена"
 
@@ -768,7 +752,7 @@ msgstr "Общинска инспекция"
 msgid "Report update"
 msgstr "Промяна по сигнал"
 
-#: registry/templatetags/app_text.py:20 reports/views.py:400
+#: registry/templatetags/app_text.py:20 reports/views.py:332
 msgid "Approved after review"
 msgstr "Одобрен след преглед"
 
@@ -789,14 +773,10 @@ msgid "Assigned to contractor team"
 msgstr "Възложено на екип на изпълнителя"
 
 #: registry/templatetags/app_text.py:23
-#: templates/repairs/approval_result.html:3
-#: templates/repairs/approval_result.html:14
 msgid "Repair approved"
 msgstr "Ремонтът е одобрен"
 
 #: registry/templatetags/app_text.py:23
-#: templates/repairs/approval_result.html:3
-#: templates/repairs/approval_result.html:14
 msgid "Repair sent back"
 msgstr "Ремонтът е върнат"
 
@@ -991,8 +971,6 @@ msgid "Cancel assignment"
 msgstr "Прекрати възлагането"
 
 #: repairs/assignments.py:281 reports/forms.py:29
-#: templates/repairs/approval_result.html:28 templates/reports/detail.html:180
-#: templates/reports/moderation_result.html:36
 #: templates/reports/registry_detail.html:92
 #: templates/reports/registry_detail.html:124
 msgid "Reason"
@@ -1069,8 +1047,7 @@ msgid "Decline visit"
 msgstr "Откажи огледа"
 
 #: repairs/inspections.py:23 repairs/proofs.py:23
-#: templates/damages/catalog.html:76 templates/repairs/approval_result.html:28
-#: templates/reports/moderation_result.html:36
+#: templates/damages/catalog.html:76
 msgid "Note"
 msgstr "Бележка"
 
@@ -1092,14 +1069,14 @@ msgid "Control photo"
 msgstr "Контролна снимка"
 
 #: repairs/inspections.py:74 repairs/proofs.py:60 repairs/proofs.py:91
-#: repairs/proofs.py:94 reports/views.py:587 reports/views.py:590
+#: repairs/proofs.py:94 reports/views.py:519 reports/views.py:522
 msgid "Photo unavailable"
 msgstr "Снимката е недостъпна"
 
 #: repairs/inspections.py:74 repairs/inspections.py:103
 #: repairs/inspections.py:106 repairs/proofs.py:60 repairs/proofs.py:91
-#: repairs/proofs.py:94 reports/views.py:162 reports/views.py:587
-#: reports/views.py:590
+#: repairs/proofs.py:94 reports/views.py:158 reports/views.py:519
+#: reports/views.py:522
 msgid "Please try again."
 msgstr "Опитайте отново."
 
@@ -1111,8 +1088,7 @@ msgstr "Чернова"
 msgid "Completed"
 msgstr "Завършена"
 
-#: repairs/models.py:133 templates/reports/before_after.html:22
-#: templates/reports/registry_before_after.html:22
+#: repairs/models.py:133 templates/reports/registry_before_after.html:22
 msgid "Before"
 msgstr "Преди"
 
@@ -1165,96 +1141,17 @@ msgid "Date change rejected"
 msgstr "Промяната на датите е отхвърлена"
 
 #: repairs/proofs.py:22 templates/repairs/assignment_detail.html:32
-#: templates/repairs/detail.html:70 templates/repairs/inspection_form.html:8
+#: templates/repairs/inspection_form.html:8
 msgid "Photo of the finished repair"
 msgstr "Снимка на завършения ремонт"
 
-#: repairs/views.py:61
-msgid "Someone else has already reserved this repair."
-msgstr "Някой друг вече е резервирал този ремонт."
-
-#: repairs/views.py:63
-msgid "Repair reserved. It is now in your repairs under Reserved."
-msgstr "Ремонтът е резервиран. Ще го намерите в „Моите ремонти“ под „Резервирано“."
-
-#: repairs/views.py:77
-msgid "Choose the report to repair."
-msgstr "Изберете сигнала за ремонт."
-
-#: repairs/views.py:79
-msgid "Choose the contractor team that will do the repair."
-msgstr "Изберете екипа на изпълнителя, който ще извърши ремонта."
-
-#: repairs/views.py:94
-msgid ""
-"That report is no longer available. It may have been reserved by a "
-"contractor."
-msgstr "Сигналът вече не е наличен. Може да е резервиран от изпълнител."
-
-#: repairs/views.py:96
-msgid "Repair task created."
-msgstr "Задачата за ремонт е създадена."
-
-#: repairs/views.py:108 repairs/views.py:204
-msgid "This task is not assigned to you."
-msgstr "Тази задача не е възложена на вас."
-
-#: repairs/views.py:121
-msgid "Only reservations that have not started can be released."
-msgstr "Могат да се освобождават само резервации, по които не е започната работа."
-
-#: repairs/views.py:124
-msgid ""
-"Reservation released. The damage is available to other contractors again."
-msgstr "Резервацията е освободена. Повредата отново е достъпна за други изпълнители."
-
-#: repairs/views.py:129
-msgid "Work started."
-msgstr "Работата е започната."
-
-#: repairs/views.py:131
-msgid "Marked as finished. An inspector will review it."
-msgstr "Отбелязано като завършено. Инспектор ще го прегледа."
-
-#: repairs/views.py:134
-msgid "Unknown action."
-msgstr "Непознато действие."
-
-#: repairs/views.py:138
-msgid "This task can't do that from its current status."
-msgstr "Това действие не е възможно при текущия статус на задачата."
-
-#: repairs/views.py:150
-msgid "Add a photo of the finished repair before marking it finished."
-msgstr "Добавете снимка на завършения ремонт, преди да го отбележите като завършен."
-
-#: repairs/views.py:164
-msgid ""
-"Only repairs the contractor has marked finished can be approved or sent back."
-msgstr "Могат да се одобряват или връщат само ремонти, които изпълнителят е отбелязал като завършени."
-
-#: repairs/views.py:168
-msgid ""
-"Add a note telling the contractor what to fix before sending the repair back."
-msgstr "Добавете бележка какво трябва да поправи изпълнителят, преди да върнете ремонта."
-
-#: repairs/views.py:213
-msgid "Photo attached."
-msgstr "Снимката е прикачена."
-
-#: repairs/views.py:224
-msgid "That file isn't a photo we can read. Take or choose the photo again."
-msgstr "Файлът не е снимка, която можем да прочетем. Снимайте или изберете снимката отново."
-
-#: reports/forms.py:26 templates/repairs/approval_result.html:25
-#: templates/reports/moderation_result.html:31
+#: reports/forms.py:26
 msgid "New status"
 msgstr "Нов статус"
 
 #: reports/forms.py:27 templates/damages/heatmap.html:28
 #: templates/damages/register.html:10 templates/damages/report.html:35
-#: templates/damages/stat_street.html:71 templates/repairs/board.html:25
-#: templates/repairs/list.html:11 templates/reports/detail.html:62
+#: templates/damages/stat_street.html:71
 #: templates/reports/registry_detail.html:109
 msgid "Priority"
 msgstr "Приоритет"
@@ -1350,9 +1247,8 @@ msgstr "Сигнал %(id)s · %(place)s"
 msgid "Accurate"
 msgstr "Точен"
 
-#: reports/models.py:223 templates/reports/detail.html:20
-#: templates/reports/list.html:25 templates/reports/list.html:48
-#: templates/reports/moderate.html:58 templates/reports/registry_detail.html:11
+#: reports/models.py:223 templates/reports/list.html:25
+#: templates/reports/registry_detail.html:11
 msgid "Spam"
 msgstr "Спам"
 
@@ -1447,28 +1343,28 @@ msgstr "Единична цена"
 msgid "Unit rate (EUR excl. VAT)"
 msgstr "Единична цена (EUR без ДДС)"
 
-#: reports/views.py:66
+#: reports/views.py:62
 #, python-format
 msgid ""
 "You've reached the limit of %(hour)s reports an hour and %(day)s a day. You "
 "can send the next one at %(time)s."
 msgstr "Достигнахте ограничението от %(hour)s сигнала на час и %(day)s на ден. Следващия можете да изпратите в %(time)s."
 
-#: reports/views.py:74
+#: reports/views.py:70
 #, python-format
 msgid ""
 "This network has reached the temporary limit of %(hour)s reports an hour and "
 "%(day)s a day. You can try again at %(time)s."
 msgstr "Тази мрежа достигна временния лимит от %(hour)s сигнала на час и %(day)s на ден. Опитайте отново в %(time)s."
 
-#: reports/views.py:82
+#: reports/views.py:78
 #, python-format
 msgid ""
 "Unverified accounts can send only %(limit)s report. Confirm your email "
 "address from your profile to keep reporting."
 msgstr "Непотвърдените акаунти могат да подадат само %(limit)s сигнал. Потвърдете имейл адреса си от профила, за да продължите да подавате сигнали."
 
-#: reports/views.py:89
+#: reports/views.py:85
 #, python-format
 msgid ""
 "Your account can no longer send reports because %(limit)s of your reports "
@@ -1476,125 +1372,64 @@ msgid ""
 "administrator."
 msgstr "Профилът ви вече не може да подава сигнали, защото %(limit)s от сигналите ви са отбелязани като спам. Ако смятате, че това е грешка, свържете се с администратор."
 
-#: reports/views.py:112 reports/views.py:223
+#: reports/views.py:108
 msgid ""
 "Contractor accounts don't file damage reports. Pick up verified damage from "
 "Available work."
 msgstr "Изпълнителите не подават сигнали за повреди. Изберете потвърдена повреда от „Налична работа“."
 
-#: reports/views.py:161
+#: reports/views.py:157
 msgid "Your report wasn't submitted"
 msgstr "Сигналът ви не беше изпратен"
 
-#: reports/views.py:227
-msgid "You already reported this problem."
-msgstr "Вече сте подали сигнал за този проблем."
-
-#: reports/views.py:229
-msgid "This report is already closed, so it can't take more photos."
-msgstr "Сигналът вече е приключен и не приема повече снимки."
-
-#: reports/views.py:231
-msgid "You've already added a photo to this report."
-msgstr "Вече сте добавили снимка към този сигнал."
-
-#: reports/views.py:236
-msgid "Your photo was taken too far from this report to confirm it."
-msgstr "Снимката ви е направена твърде далеч от този сигнал, за да го потвърди."
-
-#: reports/views.py:251
-msgid ""
-"Thank you. Your photo was added to the existing report, which helps "
-"inspectors prioritise it."
-msgstr "Благодарим ви! Снимката ви е добавена към съществуващия сигнал, което помага на инспекторите да определят приоритета му."
-
-#: reports/views.py:263
-msgid "You can't vote on this report."
-msgstr "Не можете да гласувате за този сигнал."
-
-#: reports/views.py:268
-msgid "Your vote was removed."
-msgstr "Гласът ви е премахнат."
-
-#: reports/views.py:272
-msgid "Thank you. Inspectors will see that you flagged this report as spam."
-msgstr "Благодарим ви! Инспекторите ще видят, че сте отбелязали сигнала като спам."
-
-#: reports/views.py:274
-msgid "Thank you for confirming this report is accurate."
-msgstr "Благодарим ви, че потвърдихте, че сигналът е точен."
-
-#: reports/views.py:300 templates/base.html:42
+#: reports/views.py:232 templates/base.html:42
 msgid "My reports"
 msgstr "Моите сигнали"
 
-#: reports/views.py:331 reports/views.py:397
+#: reports/views.py:263 reports/views.py:329
 msgid "Confirm the damage estimate below."
 msgstr "Потвърдете повредата чрез нейната КСС."
 
-#: reports/views.py:391
+#: reports/views.py:323
 msgid "A report cannot be approved and marked as spam at the same time."
 msgstr "Сигналът не може да бъде едновременно одобрен и маркиран като спам."
 
-#: reports/views.py:394
+#: reports/views.py:326
 msgid "Write why you are rejecting the report."
 msgstr "Напишете защо отхвърляте сигнала."
 
-#: reports/views.py:401
+#: reports/views.py:333
 msgid "Report approved. It is now public."
 msgstr "Сигналът е одобрен и вече е публичен."
 
-#: reports/views.py:406
+#: reports/views.py:338
 msgid "Report rejected and marked as spam."
 msgstr "Сигналът е отхвърлен и маркиран като спам."
 
-#: reports/views.py:406
+#: reports/views.py:338
 msgid "Report rejected."
 msgstr "Сигналът е отхвърлен."
 
-#: reports/views.py:501
+#: reports/views.py:433
 msgid "Enter a reason for removing this report."
 msgstr "Въведете причина за премахването на този сигнал."
 
-#: reports/views.py:513 reports/views.py:688
+#: reports/views.py:445
 #, python-format
 msgid "The report \"%(title)s\" and everything attached to it were deleted."
 msgstr "Сигналът „%(title)s“ и всичко свързано с него бяха изтрити."
 
-#: reports/views.py:550
+#: reports/views.py:482
 msgid "This pair of reports can no longer be linked."
 msgstr "Тези два сигнала вече не могат да бъдат свързани."
 
-#: reports/views.py:552
+#: reports/views.py:484
 msgid "Duplicate confirmed."
 msgstr "Дубликатът е потвърден."
 
-#: reports/views.py:554
+#: reports/views.py:486
 msgid "Select a report and enter a reason of up to 2000 characters."
 msgstr "Изберете сигнал и въведете мотив до 2000 знака."
-
-#: reports/views.py:630
-msgid "You can only view your own reports."
-msgstr "Можете да преглеждате само собствените си сигнали."
-
-#: reports/views.py:673
-msgid ""
-"This report is already in the repair workflow and can no longer be deleted."
-msgstr "Този сигнал вече е в процес на ремонт и не може да бъде изтрит."
-
-#: reports/views.py:676
-msgid "Report deleted."
-msgstr "Сигналът е изтрит."
-
-#: reports/views.py:686 templates/damages/map.html:119
-#: templates/reports/before_after.html:12 templates/reports/detail.html:17
-#: templates/reports/moderation_result.html:30
-msgid "Road report"
-msgstr "Сигнал за пътя"
-
-#: reports/views.py:761
-msgid "Moderation flags saved."
-msgstr "Маркировките са запазени."
 
 #: templates/accounts/email/password_reset_email.txt:1
 #: templates/accounts/email/verify.txt:1
@@ -1643,7 +1478,6 @@ msgstr "Ако не сте създавали профил в PATCH, может�
 
 #: templates/accounts/login.html:3 templates/accounts/login.html:12
 #: templates/accounts/password_reset_complete.html:14 templates/base.html:113
-#: templates/reports/detail.html:109
 msgid "Sign in"
 msgstr "Вход"
 
@@ -1904,10 +1738,8 @@ msgstr "Сменяйте роли или блокирайте и отблоки�
 
 #: templates/accounts/users.html:35 templates/damages/map.html:62
 #: templates/damages/register.html:10 templates/damages/stat_street.html:71
-#: templates/home.html:43 templates/repairs/board.html:25
-#: templates/repairs/contracts.html:25 templates/repairs/contracts.html:80
-#: templates/repairs/list.html:11 templates/reports/list.html:37
-#: templates/reports/moderate.html:43
+#: templates/home.html:43 templates/repairs/contracts.html:25
+#: templates/repairs/contracts.html:80
 #: templates/reports/registry_detail.html:104 templates/vision/jobs.html:9
 msgid "Status"
 msgstr "Статус"
@@ -1989,7 +1821,6 @@ msgid "Public map"
 msgstr "Публична карта"
 
 #: templates/base.html:36 templates/damages/register.html:3
-#: templates/reports/before_after.html:52
 #: templates/reports/registry_before_after.html:61
 msgid "Damage register"
 msgstr "Регистър на повредите"
@@ -2004,17 +1835,17 @@ msgid "Report damage"
 msgstr "Подай сигнал"
 
 #: templates/base.html:45 templates/reports/moderate.html:3
-#: templates/reports/moderate.html:6 templates/reports/moderate.html:34
+#: templates/reports/moderate.html:7 templates/reports/moderate.html:24
 msgid "Review"
 msgstr "Преглед"
 
-#: templates/base.html:47 templates/reports/moderate.html:16
+#: templates/base.html:47
 msgid "Repairs"
 msgstr "Ремонти"
 
 #: templates/base.html:50 templates/repairs/assignment_form.html:5
 #: templates/repairs/assignment_form.html:11
-#: templates/repairs/assignments.html:8 templates/repairs/create.html:3
+#: templates/repairs/assignments.html:8
 msgid "Assign repair"
 msgstr "Възложи ремонт"
 
@@ -2124,7 +1955,7 @@ msgstr "Всички категории"
 msgid "Category"
 msgstr "Категория"
 
-#: templates/damages/catalog.html:74 templates/reports/detail.html:133
+#: templates/damages/catalog.html:74
 #: templates/reports/measured_estimate.html:20
 #: templates/reports/registry_detail.html:54
 #: templates/reports/universal_estimate.html:60
@@ -2340,6 +2171,10 @@ msgstr "Данните за картата не можаха да се заре�
 msgid "Check your connection and try again."
 msgstr "Проверете връзката си и опитайте отново."
 
+#: templates/damages/map.html:119
+msgid "Road report"
+msgstr "Сигнал за пътя"
+
 #: templates/damages/map.html:120
 msgid "See the whole report"
 msgstr "Вижте целия сигнал"
@@ -2366,7 +2201,7 @@ msgstr "Одобри"
 msgid "Reserve"
 msgstr "Резервирай"
 
-#: templates/damages/map.html:125 templates/reports/detail.html:189
+#: templates/damages/map.html:125
 msgid "Reject"
 msgstr "Отхвърли"
 
@@ -2416,7 +2251,6 @@ msgid "Location"
 msgstr "Местоположение"
 
 #: templates/damages/register.html:10 templates/damages/stat_street.html:75
-#: templates/reports/detail.html:60 templates/reports/moderation_result.html:33
 msgid "Damages"
 msgstr "Повреди"
 
@@ -2439,20 +2273,16 @@ msgid "Without assigned street"
 msgstr "Без определена улица"
 
 #: templates/damages/report.html:33 templates/damages/stat_zones.html:14
-#: templates/home.html:43 templates/reports/list.html:37
-#: templates/reports/submit.html:61
+#: templates/home.html:43 templates/reports/submit.html:61
 msgid "Zone"
 msgstr "Зона"
 
 #: templates/damages/report.html:34 templates/damages/stat_zone.html:43
-#: templates/home.html:43 templates/repairs/board.html:25
-#: templates/reports/moderate.html:43 templates/reports/moderate.html:72
-#: templates/reports/submit.html:65
+#: templates/home.html:43 templates/reports/submit.html:65
 msgid "Street"
 msgstr "Улица"
 
 #: templates/damages/report.html:36 templates/damages/stat_zone.html:39
-#: templates/reports/detail.html:63 templates/reports/detail.html:123
 #: templates/reports/registry_before_after.html:55
 msgid "Estimated cost"
 msgstr "Ориентировъчна цена"
@@ -2871,59 +2701,6 @@ msgstr "Кога"
 msgid "No reports yet. Be the first to file one."
 msgstr "Все още няма сигнали. Бъдете първият, който ще подаде."
 
-#: templates/repairs/approval_result.html:17
-msgid ""
-"The linked reports are now marked repaired and the job is closed. They show "
-"in green on the public map."
-msgstr "Свързаните сигнали са отбелязани като ремонтирани и задачата е приключена. Те се показват в зелено на публичната карта."
-
-#: templates/repairs/approval_result.html:19
-msgid ""
-"It's back in the contractor's In progress list with your note. It will "
-"return to the Repairs tab once they mark it finished again."
-msgstr "Ремонтът е върнат в списъка „В процес“ на изпълнителя заедно с бележката ви. Ще се появи отново в раздел „Ремонти“, когато го отбележи като завършен."
-
-#: templates/repairs/approval_result.html:24 templates/reports/detail.html:57
-#: templates/reports/moderate.html:72
-msgid "Repair"
-msgstr "Ремонт"
-
-#: templates/repairs/approval_result.html:25 templates/repairs/board.html:33
-msgid "Sent back"
-msgstr "Върнат"
-
-#: templates/repairs/approval_result.html:29
-#: templates/reports/moderation_result.html:37
-msgid "By"
-msgstr "От"
-
-#: templates/repairs/approval_result.html:35
-msgid "Review next repair"
-msgstr "Следващ ремонт"
-
-#: templates/repairs/approval_result.html:37
-msgid "Back to repairs"
-msgstr "Към ремонтите"
-
-#: templates/repairs/approval_result.html:39
-msgid "See before & after"
-msgstr "Виж преди и след"
-
-#: templates/repairs/approval_result.html:41
-msgid "View this repair"
-msgstr "Виж ремонта"
-
-#: templates/repairs/approval_result.html:45
-#, python-format
-msgid "%(counter)s repair still waiting for approval."
-msgid_plural "%(counter)s repairs still waiting for approval."
-msgstr[0] "%(counter)s ремонт още чака одобрение."
-msgstr[1] "%(counter)s ремонта още чакат одобрение."
-
-#: templates/repairs/approval_result.html:45
-msgid "No other repairs are waiting for approval."
-msgstr "Няма други ремонти, които чакат одобрение."
-
 #: templates/repairs/assignment_detail.html:6
 #: templates/reports/registry_detail.html:7
 msgid "Back to notifications"
@@ -2931,7 +2708,6 @@ msgstr "Обратно към известията"
 
 #: templates/repairs/assignment_detail.html:8
 #: templates/repairs/assignments.html:3 templates/repairs/assignments.html:7
-#: templates/repairs/list.html:3 templates/repairs/list.html:7
 msgid "Repair tasks"
 msgstr "Задачи за ремонт"
 
@@ -2964,17 +2740,13 @@ msgstr "Управление на договорите"
 msgid "No verified reports available."
 msgstr "Няма потвърдени сигнали за възлагане."
 
-#: templates/repairs/assignments.html:9 templates/repairs/board.html:11
+#: templates/repairs/assignments.html:9
 msgid "Find work"
 msgstr "Намери работа"
 
 #: templates/repairs/assignments.html:37
 msgid "Nothing here."
 msgstr "Тук няма нищо."
-
-#: templates/repairs/assignments.html:39
-msgid "Prototype repair tasks"
-msgstr "Задачи от прототипа"
 
 #: templates/repairs/available.html:7
 msgid "Verified damage nobody is repairing yet, most urgent first."
@@ -2985,42 +2757,6 @@ msgid ""
 "Nothing to pick up right now. New damage shows up here once an inspector "
 "verifies it."
 msgstr "В момента няма налична работа. Новите повреди се появяват тук, след като инспектор ги потвърди."
-
-#: templates/repairs/board.html:3 templates/repairs/board.html:8
-msgid "My repairs"
-msgstr "Моите ремонти"
-
-#: templates/repairs/board.html:9
-msgid ""
-"Work you've reserved or been assigned, from reservation to finished repair."
-msgstr "Работа, която сте резервирали или ви е възложена – от резервацията до завършения ремонт."
-
-#: templates/repairs/board.html:25 templates/repairs/list.html:11
-msgid "Task"
-msgstr "Задача"
-
-#: templates/repairs/board.html:25
-msgid "Updated"
-msgstr "Обновена"
-
-#: templates/repairs/board.html:33
-msgid "Awaiting approval"
-msgstr "Чака одобрение"
-
-#: templates/repairs/board.html:41
-#, python-format
-msgid ""
-"No reservations. Pick something up from <a "
-"href=\"%(available_url)s\">Available work</a>."
-msgstr "Няма резервации. Изберете нещо от <a href=\"%(available_url)s\">Налична работа</a>."
-
-#: templates/repairs/board.html:42
-msgid "Nothing in progress. Start one of your reserved jobs."
-msgstr "Няма ремонти в процес. Започнете някоя от резервираните задачи."
-
-#: templates/repairs/board.html:43
-msgid "No finished repairs yet."
-msgstr "Все още няма завършени ремонти."
 
 #: templates/repairs/contract_form.html:3
 #: templates/repairs/contract_form.html:7
@@ -3093,53 +2829,6 @@ msgstr "Все още няма договори."
 msgid "No contractors yet."
 msgstr "Все още няма фирми изпълнители."
 
-#: templates/repairs/create.html:6
-msgid "Create repair task"
-msgstr "Нова задача за ремонт"
-
-#: templates/repairs/create.html:7
-msgid ""
-"Pick one verified report and the team that will repair it. The task covers "
-"every damage found in the report."
-msgstr "Изберете един потвърден сигнал и екипа, който ще го ремонтира. Задачата обхваща всички открити в сигнала повреди."
-
-#: templates/repairs/create.html:10
-msgid "The repair wasn't assigned."
-msgstr "Ремонтът не беше възложен."
-
-#: templates/repairs/create.html:15 templates/reports/detail.html:3
-#: templates/reports/moderation_result.html:30 templates/vision/jobs.html:9
-msgid "Report"
-msgstr "Сигнал"
-
-#: templates/repairs/create.html:25
-msgid "No verified reports are waiting for a repair. Verify a report first."
-msgstr "Няма потвърдени сигнали, които чакат ремонт. Първо потвърдете сигнал."
-
-#: templates/repairs/create.html:27
-msgid "Contractor team"
-msgstr "Екип на изпълнител"
-
-#: templates/repairs/create.html:34
-msgid "Title (optional)"
-msgstr "Заглавие (по желание)"
-
-#: templates/repairs/create.html:35
-msgid "Filled in from the report if left empty"
-msgstr "Попълва се от сигнала, ако е празно"
-
-#: templates/repairs/create.html:36
-msgid "Description (optional)"
-msgstr "Описание (по желание)"
-
-#: templates/repairs/create.html:38
-msgid "Priority override"
-msgstr "Ръчен приоритет"
-
-#: templates/repairs/create.html:40
-msgid "Assign"
-msgstr "Възложи"
-
 #: templates/repairs/dates_form.html:3 templates/repairs/dates_form.html:6
 msgid "Change dates"
 msgstr "Промяна на датите"
@@ -3156,163 +2845,6 @@ msgstr "Изпрати до администратора"
 msgid "Back"
 msgstr "Назад"
 
-#: templates/repairs/detail.html:8
-#, python-format
-msgid "Priority %(priority)s"
-msgstr "Приоритет %(priority)s"
-
-#: templates/repairs/detail.html:10
-msgid "Linked damages"
-msgstr "Свързани повреди"
-
-#: templates/repairs/detail.html:16
-msgid "Photos"
-msgstr "Снимки"
-
-#: templates/repairs/detail.html:24
-msgid "No site photos yet."
-msgstr "Все още няма снимки от обекта."
-
-#: templates/repairs/detail.html:28
-msgid "Kind"
-msgstr "Вид"
-
-#: templates/repairs/detail.html:32
-msgid "Photo"
-msgstr "Снимка"
-
-#: templates/repairs/detail.html:34
-msgid "Upload"
-msgstr "Качи"
-
-#: templates/repairs/detail.html:40
-msgid "Your progress"
-msgstr "Вашият напредък"
-
-#: templates/repairs/detail.html:48
-msgid ""
-"When your crew is on site, start the work. Add a \"before\" photo if you can."
-msgstr "Когато екипът ви е на място, започнете работа. Ако можете, добавете снимка „преди“."
-
-#: templates/repairs/detail.html:50
-msgid "Start work"
-msgstr "Започни работа"
-
-#: templates/repairs/detail.html:54
-msgid "Release this reservation? Other contractors will be able to take it."
-msgstr "Да се освободи ли резервацията? Други изпълнители ще могат да я поемат."
-
-#: templates/repairs/detail.html:55
-msgid "Release reservation"
-msgstr "Освободи резервацията"
-
-#: templates/repairs/detail.html:61
-msgid "An inspector sent this repair back."
-msgstr "Инспектор върна този ремонт."
-
-#: templates/repairs/detail.html:62
-#, python-format
-msgid "Reason: %(reason)s"
-msgstr "Причина: %(reason)s"
-
-#: templates/repairs/detail.html:63
-msgid "Fix it, then add a new photo and mark it finished again."
-msgstr "Поправете го, добавете нова снимка и отново го отбележете като завършен."
-
-#: templates/repairs/detail.html:66
-msgid ""
-"When the work is done, add a photo of the finished repair and mark it "
-"finished for inspector approval."
-msgstr "Когато работата е готова, добавете снимка на завършения ремонт и го отбележете като завършен за одобрение от инспектор."
-
-#: templates/repairs/detail.html:70
-msgid "Photo of the finished repair (required)"
-msgstr "Снимка на завършения ремонт (задължителна)"
-
-#: templates/repairs/detail.html:73
-msgid "Your photo of the finished repair"
-msgstr "Вашата снимка на завършения ремонт"
-
-#: templates/repairs/detail.html:74
-#, python-format
-msgid ""
-"Your \"after\" photo from %(date)s will be used. Add a new one only if you "
-"want to replace it."
-msgstr "Ще се използва снимката ви „след“ от %(date)s. Добавете нова само ако искате да я замените."
-
-#: templates/repairs/detail.html:80
-msgid "Completion note (optional)"
-msgstr "Бележка при завършване (по желание)"
-
-#: templates/repairs/detail.html:82 templates/repairs/proof_form.html:3
-#: templates/repairs/proof_form.html:7 templates/repairs/proof_form.html:31
-msgid "Mark finished"
-msgstr "Отбележи като завършен"
-
-#: templates/repairs/detail.html:85
-msgid "Approved by the municipality. Nice work."
-msgstr "Одобрено от общината. Добра работа!"
-
-#: templates/repairs/detail.html:87
-msgid "Finished. Waiting for an inspector to approve the repair."
-msgstr "Завършено. Чака одобрение от инспектор."
-
-#: templates/repairs/detail.html:93
-msgid "Municipal approval"
-msgstr "Одобрение от общината"
-
-#: templates/repairs/detail.html:95
-msgid ""
-"The contractor marked this repair finished. Check the photos, then approve "
-"it or send it back."
-msgstr "Изпълнителят е отбелязал ремонта като завършен. Проверете снимките и го одобрете или върнете."
-
-#: templates/repairs/detail.html:97
-msgid "Note for the contractor"
-msgstr "Бележка за изпълнителя"
-
-#: templates/repairs/detail.html:98
-msgid "Required if you send it back"
-msgstr "Задължителна, ако го връщате"
-
-#: templates/repairs/detail.html:100
-msgid "Approve repair"
-msgstr "Одобри ремонта"
-
-#: templates/repairs/detail.html:102
-msgid "Send this repair back to the contractor?"
-msgstr "Да се върне ли ремонтът на изпълнителя?"
-
-#: templates/repairs/detail.html:102
-msgid "Send back"
-msgstr "Върни"
-
-#: templates/repairs/detail.html:106
-msgid "Approved. The linked reports are marked repaired."
-msgstr "Одобрено. Свързаните сигнали са отбелязани като ремонтирани."
-
-#: templates/repairs/detail.html:108
-msgid ""
-"Sent back to the contractor. It returns here once they mark it finished "
-"again."
-msgstr "Върнато на изпълнителя. Ще се появи отново тук, когато го отбележи като завършен."
-
-#: templates/repairs/detail.html:110
-msgid "Approval opens once the contractor marks the repair finished."
-msgstr "Одобрението става възможно, след като изпълнителят отбележи ремонта като завършен."
-
-#: templates/repairs/list.html:8
-msgid "Assign work"
-msgstr "Възложи работа"
-
-#: templates/repairs/list.html:11
-msgid "Team"
-msgstr "Екип"
-
-#: templates/repairs/list.html:25
-msgid "No repair tasks."
-msgstr "Няма задачи за ремонт."
-
 #: templates/repairs/notifications.html:10
 msgid "Mark all as read"
 msgstr "Маркирай всички като прочетени"
@@ -3328,6 +2860,11 @@ msgstr "Прочели сте всичко."
 #: templates/repairs/notifications.html:36
 msgid "No notifications."
 msgstr "Няма известия."
+
+#: templates/repairs/proof_form.html:3 templates/repairs/proof_form.html:7
+#: templates/repairs/proof_form.html:31
+msgid "Mark finished"
+msgstr "Отбележи като завършен"
 
 #: templates/repairs/proof_form.html:15
 msgid "Take a photo"
@@ -3361,352 +2898,6 @@ msgstr "Добавете снимка на завършения ремонт."
 msgid "When do you expect to finish?"
 msgstr "Кога очаквате да приключите?"
 
-#: templates/reports/before_after.html:11
-#: templates/reports/registry_before_after.html:11
-msgid "Repair confirmed by the municipality"
-msgstr "Ремонтът е потвърден от общината"
-
-#: templates/reports/before_after.html:15
-#: templates/reports/registry_before_after.html:15
-#, python-format
-msgid "Repaired on %(date)s"
-msgstr "Ремонтиран на %(date)s"
-
-#: templates/reports/before_after.html:22
-#: templates/reports/registry_before_after.html:22
-#, python-format
-msgid "Reported %(date)s"
-msgstr "Подаден на %(date)s"
-
-#: templates/reports/before_after.html:24
-#: templates/reports/registry_before_after.html:25
-msgid "The damage as reported"
-msgstr "Повредата при подаване на сигнала"
-
-#: templates/reports/before_after.html:26
-msgid "No photo was attached to the report."
-msgstr "Към сигнала няма прикачена снимка."
-
-#: templates/reports/before_after.html:30
-#: templates/reports/registry_before_after.html:32
-msgid "Now"
-msgstr "Сега"
-
-#: templates/reports/before_after.html:30
-#: templates/reports/registry_before_after.html:32
-#, python-format
-msgid "Photographed %(date)s"
-msgstr "Заснето на %(date)s"
-
-#: templates/reports/before_after.html:32
-#: templates/reports/registry_before_after.html:35
-msgid "The road after the repair"
-msgstr "Пътят след ремонта"
-
-#: templates/reports/before_after.html:36
-msgid "The contractor didn't upload a photo of the finished repair."
-msgstr "Изпълнителят не е качил снимка на завършения ремонт."
-
-#: templates/reports/before_after.html:43
-#: templates/reports/registry_before_after.html:47
-msgid "Damage fixed"
-msgstr "Отстранена повреда"
-
-#: templates/reports/before_after.html:45
-#: templates/reports/registry_before_after.html:49
-msgid "Repaired by"
-msgstr "Ремонтирано от"
-
-#: templates/reports/before_after.html:46
-#: templates/reports/registry_before_after.html:52
-msgid "Method"
-msgstr "Технология"
-
-#: templates/reports/before_after.html:51
-#: templates/reports/registry_before_after.html:60
-msgid "Back to the map"
-msgstr "Към картата"
-
-#: templates/reports/before_after.html:53
-msgid "Full report"
-msgstr "Целият сигнал"
-
-#: templates/reports/detail.html:11
-msgid "This damage has been repaired."
-msgstr "Тази повреда е ремонтирана."
-
-#: templates/reports/detail.html:11
-msgid "See the before and after photos."
-msgstr "Вижте снимките преди и след."
-
-#: templates/reports/detail.html:24
-msgid "The person who sent this report has confirmed their email address"
-msgstr "Подателят на сигнала е потвърдил имейл адреса си"
-
-#: templates/reports/detail.html:24 templates/reports/moderate.html:54
-msgid "Verified account"
-msgstr "Потвърден профил"
-
-#: templates/reports/detail.html:26
-msgid "The person who sent this report hasn't confirmed their email address"
-msgstr "Подателят на сигнала не е потвърдил имейл адреса си"
-
-#: templates/reports/detail.html:26 templates/reports/moderate.html:54
-msgid "Unverified account"
-msgstr "Непотвърден профил"
-
-#: templates/reports/detail.html:32
-msgid "Annotated damage"
-msgstr "Маркирана повреда"
-
-#: templates/reports/detail.html:34
-msgid "Original capture"
-msgstr "Оригинална снимка"
-
-#: templates/reports/detail.html:39
-#, python-format
-msgid "Also reported by %(counter)s more person"
-msgid_plural "Also reported by %(counter)s more people"
-msgstr[0] "Подаден и от още %(counter)s човек"
-msgstr[1] "Подаден и от още %(counter)s души"
-
-#: templates/reports/detail.html:41
-msgid ""
-"Their photos were taken within a few metres of this report. Only inspectors "
-"and administrators see them."
-msgstr "Снимките им са направени на няколко метра от този сигнал. Виждат ги само инспектори и администратори."
-
-#: templates/reports/detail.html:45
-msgid "Confirmation photo"
-msgstr "Снимка – потвърждение"
-
-#: templates/reports/detail.html:58
-msgid "Everything found in this report is repaired as one job."
-msgstr "Всичко, открито в този сигнал, се ремонтира като една задача."
-
-#: templates/reports/detail.html:61
-msgid "Severity"
-msgstr "Тежест"
-
-#: templates/reports/detail.html:65
-msgid "Repair status"
-msgstr "Статус на ремонта"
-
-#: templates/reports/detail.html:70
-msgid "Reserve this repair"
-msgstr "Резервирай ремонта"
-
-#: templates/reports/detail.html:74
-msgid "Open in your repairs"
-msgstr "Отвори в „Моите ремонти“"
-
-#: templates/reports/detail.html:76
-msgid "Already taken by another contractor."
-msgstr "Вече е поето от друг изпълнител."
-
-#: templates/reports/detail.html:79
-msgid "Open the repair task"
-msgstr "Отвори задачата за ремонт"
-
-#: templates/reports/detail.html:86
-msgid "Is this report accurate?"
-msgstr "Точен ли е този сигнал?"
-
-#: templates/reports/detail.html:89
-#, python-format
-msgid "%(counter)s person confirmed it's accurate."
-msgid_plural "%(counter)s people confirmed it's accurate."
-msgstr[0] "%(counter)s човек потвърди, че е точен."
-msgstr[1] "%(counter)s души потвърдиха, че е точен."
-
-#: templates/reports/detail.html:90
-#, python-format
-msgid "Flagged as spam by %(counter)s person"
-msgid_plural "Flagged as spam by %(counter)s people"
-msgstr[0] "Отбелязан като спам от %(counter)s човек"
-msgstr[1] "Отбелязан като спам от %(counter)s души"
-
-#: templates/reports/detail.html:96
-msgid "You confirmed it's accurate"
-msgstr "Потвърдихте, че е точен"
-
-#: templates/reports/detail.html:96
-msgid "It's accurate"
-msgstr "Точен е"
-
-#: templates/reports/detail.html:100
-msgid "Report this as spam? Inspectors will review it."
-msgstr "Да се отбележи ли като спам? Инспекторите ще го прегледат."
-
-#: templates/reports/detail.html:102
-msgid "You reported it as spam (undo)"
-msgstr "Отбелязахте го като спам (отмени)"
-
-#: templates/reports/detail.html:102
-msgid "Report as spam"
-msgstr "Отбележи като спам"
-
-#: templates/reports/detail.html:107
-msgid "Other citizens can confirm your report or flag it."
-msgstr "Другите граждани могат да потвърдят сигнала ви или да го отбележат."
-
-#: templates/reports/detail.html:109
-msgid "to confirm this report or flag it as spam."
-msgstr "за да потвърдите сигнала или да го отбележите като спам."
-
-#: templates/reports/detail.html:116 templates/vision/jobs.html:9
-msgid "Detections"
-msgstr "Открити повреди"
-
-#: templates/reports/detail.html:121
-#, python-format
-msgid "Confidence %(value)s"
-msgstr "Сигурност %(value)s"
-
-#: templates/reports/detail.html:121
-#, python-format
-msgid "Area %(value)s m2"
-msgstr "Площ %(value)s м²"
-
-#: templates/reports/detail.html:121
-#, python-format
-msgid "Depth %(value)s cm"
-msgstr "Дълбочина %(value)s см"
-
-#: templates/reports/detail.html:122
-#, python-format
-msgid "Suggested priority %(priority)s"
-msgstr "Предложен приоритет %(priority)s"
-
-#: templates/reports/detail.html:122
-#, python-format
-msgid "override %(priority)s"
-msgstr "ръчен %(priority)s"
-
-#: templates/reports/detail.html:126
-msgid "Manual priority override (1 = most urgent)"
-msgstr "Ръчен приоритет (1 = най-спешно)"
-
-#: templates/reports/detail.html:128
-msgid "Save override"
-msgstr "Запази приоритета"
-
-#: templates/reports/detail.html:133
-msgid "Qty"
-msgstr "Кол."
-
-#: templates/reports/detail.html:133
-msgid "Rate"
-msgstr "Ед. цена"
-
-#: templates/reports/detail.html:133
-msgid "Total"
-msgstr "Общо"
-
-#: templates/reports/detail.html:148
-msgid "No road damage was found in this photo."
-msgstr "В тази снимка не е открита повреда на пътя."
-
-#: templates/reports/detail.html:149
-msgid ""
-"If the damage is clearly visible, an inspector will still check the report. "
-"Otherwise, take a closer, clearer photo and report it again."
-msgstr "Ако повредата се вижда ясно, инспектор все пак ще провери сигнала. Иначе направете по-близка и ясна снимка и подайте сигнала отново."
-
-#: templates/reports/detail.html:152
-msgid ""
-"The photo couldn't be analysed automatically. An inspector will check it by "
-"hand."
-msgstr "Снимката не можа да бъде анализирана автоматично. Инспектор ще я провери ръчно."
-
-#: templates/reports/detail.html:154
-msgid "The photo is still being analysed. Refresh the page in a moment."
-msgstr "Снимката все още се анализира. Презаредете страницата след малко."
-
-#: templates/reports/detail.html:161 templates/reports/registry_detail.html:73
-msgid "Inspector review"
-msgstr "Проверка от инспектор"
-
-#: templates/reports/detail.html:166 templates/reports/detail.html:168
-msgid "system"
-msgstr "системата"
-
-#: templates/reports/detail.html:166
-#, python-format
-msgid "Rejected by %(name)s on %(date)s."
-msgstr "Отхвърлен от %(name)s на %(date)s."
-
-#: templates/reports/detail.html:168
-#, python-format
-msgid "Verified by %(name)s on %(date)s."
-msgstr "Потвърден от %(name)s на %(date)s."
-
-#: templates/reports/detail.html:183
-msgid "Mark as spam"
-msgstr "Отбележи като спам"
-
-#: templates/reports/detail.html:184
-msgid "Mark as duplicate"
-msgstr "Отбележи като дубликат"
-
-#: templates/reports/detail.html:187
-msgid "Verify"
-msgstr "Потвърди"
-
-#: templates/reports/detail.html:189
-msgid ""
-"Reject this report? It will be removed from the public map and register."
-msgstr "Да се отхвърли ли сигналът? Ще бъде премахнат от публичната карта и регистъра."
-
-#: templates/reports/detail.html:191
-msgid "Save flags"
-msgstr "Запази маркировките"
-
-#: templates/reports/detail.html:199 templates/reports/detail.html:207
-#: templates/reports/detail.html:212 templates/reports/detail.html:217
-#: templates/reports/registry_detail.html:120
-msgid "Delete report"
-msgstr "Изтрий сигнала"
-
-#: templates/reports/detail.html:200
-msgid ""
-"As an administrator you can delete any report, whatever its status or who "
-"reviewed it."
-msgstr "Като администратор можете да изтриете всеки сигнал, независимо от статуса му и кой го е прегледал."
-
-#: templates/reports/detail.html:202
-msgid ""
-"Deleted with it: its photos, detections and cost estimates, confirmations "
-"and votes."
-msgstr "Заедно с него се изтриват: снимките, откритите повреди и ценовите оценки, потвържденията и гласовете."
-
-#: templates/reports/detail.html:203
-msgid "Its repair task, with the contractor's photos, is deleted too."
-msgstr "Изтрива се и задачата за ремонт заедно със снимките на изпълнителя."
-
-#: templates/reports/detail.html:206 templates/reports/list.html:54
-msgid ""
-"Delete this report permanently? Its photos, any repair task and the "
-"contractor's photos, confirmations and votes are deleted too. This cannot be "
-"undone."
-msgstr "Да се изтрие ли сигналът окончателно? Изтриват се и снимките му, задачата за ремонт със снимките на изпълнителя, потвържденията и гласовете. Действието е необратимо."
-
-#: templates/reports/detail.html:214
-msgid ""
-"Permanently removes this report, its photos and detections. This cannot be "
-"undone."
-msgstr "Окончателно изтрива сигнала, снимките и откритите повреди. Действието е необратимо."
-
-#: templates/reports/detail.html:216 templates/reports/list.html:60
-msgid "Delete this report permanently?"
-msgstr "Да се изтрие ли сигналът окончателно?"
-
-#: templates/reports/detail.html:220
-msgid ""
-"This report is already scheduled for repair or repaired, so it can no longer "
-"be deleted."
-msgstr "Сигналът вече е насрочен за ремонт или е ремонтиран, затова не може да бъде изтрит."
-
 #: templates/reports/list.html:7
 msgid "All accounts"
 msgstr "Всички профили"
@@ -3722,18 +2913,6 @@ msgstr "Този профил не е подавал сигнали."
 #: templates/reports/list.html:32
 msgid "No reports yet."
 msgstr "Все още няма сигнали."
-
-#: templates/reports/list.html:35 templates/reports/moderate.html:41
-msgid "Older reports"
-msgstr "По-стари сигнали"
-
-#: templates/reports/list.html:37
-msgid "Filed"
-msgstr "Подаден"
-
-#: templates/reports/list.html:56 templates/reports/list.html:61
-msgid "Delete"
-msgstr "Изтрий"
 
 #: templates/reports/measured_estimate.html:3
 #: templates/reports/measured_estimate.html:7
@@ -3775,115 +2954,72 @@ msgstr "Стойност"
 msgid "Confirm damage and estimate"
 msgstr "Потвърди повредата и КСС"
 
-#: templates/reports/moderate.html:7
-msgid ""
-"Verify citizen damage reports, and approve repairs contractors have "
-"finished. Click a row to open it."
-msgstr "Потвърждавайте сигнали от граждани и одобрявайте завършени от изпълнителите ремонти. Кликнете върху ред, за да го отворите."
+#: templates/reports/moderate.html:8
+msgid "Repairs awaiting inspection"
+msgstr "Ремонти за проверка"
 
-#: templates/reports/moderate.html:12
-msgid "Damage reports"
-msgstr "Сигнали за повреди"
-
-#: templates/reports/moderate.html:21
+#: templates/reports/moderate.html:10
 msgid "Open a report to see it on the map, then approve or reject it."
 msgstr "Отворете сигнал, за да го видите на картата, и го одобрете или отхвърлете."
 
-#: templates/reports/moderate.html:39
+#: templates/reports/moderate.html:29
 msgid "No reports to review."
 msgstr "Няма сигнали за преглед."
 
-#: templates/reports/moderate.html:43
-msgid "Flags"
-msgstr "Маркировки"
+#: templates/reports/registry_before_after.html:11
+msgid "Repair confirmed by the municipality"
+msgstr "Ремонтът е потвърден от общината"
 
-#: templates/reports/moderate.html:60
+#: templates/reports/registry_before_after.html:15
 #, python-format
-msgid "%(counter)s spam flag"
-msgid_plural "%(counter)s spam flags"
-msgstr[0] "%(counter)s сигнал за спам"
-msgstr[1] "%(counter)s сигнала за спам"
+msgid "Repaired on %(date)s"
+msgstr "Ремонтиран на %(date)s"
 
-#: templates/reports/moderate.html:62
+#: templates/reports/registry_before_after.html:22
 #, python-format
-msgid "+%(counter)s photo"
-msgid_plural "+%(counter)s photos"
-msgstr[0] "+%(counter)s снимка"
-msgstr[1] "+%(counter)s снимки"
+msgid "Reported %(date)s"
+msgstr "Подаден на %(date)s"
 
-#: templates/reports/moderate.html:70
-msgid ""
-"Contractors marked these repairs finished. Check the photos, then approve "
-"them or send them back. Oldest first."
-msgstr "Изпълнителите са отбелязали тези ремонти като завършени. Проверете снимките и ги одобрете или върнете. Най-старите са първи."
-
-#: templates/reports/moderate.html:82
-msgid "No finished repairs waiting for approval."
-msgstr "Няма завършени ремонти, които чакат одобрение."
-
-#: templates/reports/moderation_result.html:3
-#: templates/reports/moderation_result.html:14
-msgid "Report verified"
-msgstr "Сигналът е потвърден"
-
-#: templates/reports/moderation_result.html:3
-#: templates/reports/moderation_result.html:14
-msgid "Report rejected"
-msgstr "Сигналът е отхвърлен"
-
-#: templates/reports/moderation_result.html:19
-#, python-format
-msgid ""
-"%(counter)s damage confirmed and added to the public register. Contractors "
-"can now reserve the repair work."
-msgid_plural ""
-"%(counter)s damages confirmed and added to the public register. Contractors "
-"can now reserve the repair work."
-msgstr[0] "%(counter)s повреда е потвърдена и добавена в публичния регистър. Изпълнителите вече могат да резервират ремонта."
-msgstr[1] "%(counter)s повреди са потвърдени и добавени в публичния регистър. Изпълнителите вече могат да резервират ремонта."
-
-#: templates/reports/moderation_result.html:21
-msgid ""
-"The report is on the public register. No damage was detected on it, so there "
-"is nothing for contractors to reserve."
-msgstr "Сигналът е в публичния регистър. В него не са открити повреди, затова няма какво да резервират изпълнителите."
-
-#: templates/reports/moderation_result.html:25
-msgid ""
-"It has been removed from the public map and register. The citizen who filed "
-"it can still see it, marked as rejected."
-msgstr "Сигналът е премахнат от публичната карта и регистъра. Гражданинът, който го е подал, все още го вижда като отхвърлен."
-
-#: templates/reports/moderation_result.html:43
-msgid "Review next report"
-msgstr "Следващ сигнал"
-
-#: templates/reports/moderation_result.html:45
-msgid "Back to review queue"
-msgstr "Към списъка за преглед"
-
-#: templates/reports/moderation_result.html:46
-msgid "View this report"
-msgstr "Виж сигнала"
-
-#: templates/reports/moderation_result.html:49
-#, python-format
-msgid "%(counter)s report still waiting for review."
-msgid_plural "%(counter)s reports still waiting for review."
-msgstr[0] "%(counter)s сигнал още чака преглед."
-msgstr[1] "%(counter)s сигнала още чакат преглед."
-
-#: templates/reports/moderation_result.html:49
-msgid "The review queue is clear. Nothing else is waiting."
-msgstr "Няма чакащи сигнали за преглед."
+#: templates/reports/registry_before_after.html:25
+msgid "The damage as reported"
+msgstr "Повредата при подаване на сигнала"
 
 #: templates/reports/registry_before_after.html:28
 msgid "No anonymized photo is available for public display."
 msgstr "Няма анонимизирана снимка за публично показване."
 
+#: templates/reports/registry_before_after.html:32
+msgid "Now"
+msgstr "Сега"
+
+#: templates/reports/registry_before_after.html:32
+#, python-format
+msgid "Photographed %(date)s"
+msgstr "Заснето на %(date)s"
+
+#: templates/reports/registry_before_after.html:35
+msgid "The road after the repair"
+msgstr "Пътят след ремонта"
+
 #: templates/reports/registry_before_after.html:40
 msgid "No control photo is available."
 msgstr "Няма налична контролна снимка."
+
+#: templates/reports/registry_before_after.html:47
+msgid "Damage fixed"
+msgstr "Отстранена повреда"
+
+#: templates/reports/registry_before_after.html:49
+msgid "Repaired by"
+msgstr "Ремонтирано от"
+
+#: templates/reports/registry_before_after.html:52
+msgid "Method"
+msgstr "Технология"
+
+#: templates/reports/registry_before_after.html:60
+msgid "Back to the map"
+msgstr "Към картата"
 
 #: templates/reports/registry_before_after.html:62
 msgid "Public report"
@@ -3939,6 +3075,10 @@ msgstr "Потвърдено"
 msgid "Confirmed total"
 msgstr "Общо по потвърдените сметки"
 
+#: templates/reports/registry_detail.html:73
+msgid "Inspector review"
+msgstr "Проверка от инспектор"
+
 #: templates/reports/registry_detail.html:82
 msgid "Possible duplicates within 10 m"
 msgstr "Възможни дубликати в радиус 10 м"
@@ -3954,6 +3094,10 @@ msgstr "Свържи този сигнал с избрания основен с
 #: templates/reports/registry_detail.html:98
 msgid "Status history"
 msgstr "История на статуса"
+
+#: templates/reports/registry_detail.html:120
+msgid "Delete report"
+msgstr "Изтрий сигнала"
 
 #: templates/reports/registry_detail.html:121
 msgid ""
@@ -4297,10 +3441,18 @@ msgid "Job"
 msgstr "Задача"
 
 #: templates/vision/jobs.html:9
+msgid "Report"
+msgstr "Сигнал"
+
+#: templates/vision/jobs.html:9
+msgid "Detections"
+msgstr "Открити повреди"
+
+#: templates/vision/jobs.html:9
 msgid "Log"
 msgstr "Журнал"
 
-#: templates/vision/jobs.html:24
+#: templates/vision/jobs.html:20
 msgid "No jobs have been queued."
 msgstr "Няма задачи на опашката."
 
@@ -4315,6 +3467,709 @@ msgstr "Изпълнява се"
 #: vision/models.py:13
 msgid "Failed"
 msgstr "Неуспешна"
+
+#~ msgid "Priority override must be between 1 and 4."
+#~ msgstr "Приоритетът трябва да е между 1 и 4."
+
+#~ msgid "Priority override saved."
+#~ msgstr "Ръчният приоритет е запазен."
+
+#~ msgid "Someone else has already reserved this repair."
+#~ msgstr "Някой друг вече е резервирал този ремонт."
+
+#~ msgid "Repair reserved. It is now in your repairs under Reserved."
+#~ msgstr ""
+#~ "Ремонтът е резервиран. Ще го намерите в „Моите ремонти“ под „Резервирано“."
+
+#~ msgid "Choose the report to repair."
+#~ msgstr "Изберете сигнала за ремонт."
+
+#~ msgid "Choose the contractor team that will do the repair."
+#~ msgstr "Изберете екипа на изпълнителя, който ще извърши ремонта."
+
+#~ msgid ""
+#~ "That report is no longer available. It may have been reserved by a "
+#~ "contractor."
+#~ msgstr "Сигналът вече не е наличен. Може да е резервиран от изпълнител."
+
+#~ msgid "Repair task created."
+#~ msgstr "Задачата за ремонт е създадена."
+
+#~ msgid "This task is not assigned to you."
+#~ msgstr "Тази задача не е възложена на вас."
+
+#~ msgid "Only reservations that have not started can be released."
+#~ msgstr ""
+#~ "Могат да се освобождават само резервации, по които не е започната работа."
+
+#~ msgid ""
+#~ "Reservation released. The damage is available to other contractors again."
+#~ msgstr ""
+#~ "Резервацията е освободена. Повредата отново е достъпна за други "
+#~ "изпълнители."
+
+#~ msgid "Work started."
+#~ msgstr "Работата е започната."
+
+#~ msgid "Marked as finished. An inspector will review it."
+#~ msgstr "Отбелязано като завършено. Инспектор ще го прегледа."
+
+#~ msgid "Unknown action."
+#~ msgstr "Непознато действие."
+
+#~ msgid "This task can't do that from its current status."
+#~ msgstr "Това действие не е възможно при текущия статус на задачата."
+
+#~ msgid "Add a photo of the finished repair before marking it finished."
+#~ msgstr ""
+#~ "Добавете снимка на завършения ремонт, преди да го отбележите като "
+#~ "завършен."
+
+#~ msgid ""
+#~ "Only repairs the contractor has marked finished can be approved or sent "
+#~ "back."
+#~ msgstr ""
+#~ "Могат да се одобряват или връщат само ремонти, които изпълнителят е "
+#~ "отбелязал като завършени."
+
+#~ msgid ""
+#~ "Add a note telling the contractor what to fix before sending the repair "
+#~ "back."
+#~ msgstr ""
+#~ "Добавете бележка какво трябва да поправи изпълнителят, преди да върнете "
+#~ "ремонта."
+
+#~ msgid "Photo attached."
+#~ msgstr "Снимката е прикачена."
+
+#~ msgid "That file isn't a photo we can read. Take or choose the photo again."
+#~ msgstr ""
+#~ "Файлът не е снимка, която можем да прочетем. Снимайте или изберете "
+#~ "снимката отново."
+
+#~ msgid "You already reported this problem."
+#~ msgstr "Вече сте подали сигнал за този проблем."
+
+#~ msgid "This report is already closed, so it can't take more photos."
+#~ msgstr "Сигналът вече е приключен и не приема повече снимки."
+
+#~ msgid "You've already added a photo to this report."
+#~ msgstr "Вече сте добавили снимка към този сигнал."
+
+#~ msgid "Your photo was taken too far from this report to confirm it."
+#~ msgstr ""
+#~ "Снимката ви е направена твърде далеч от този сигнал, за да го потвърди."
+
+#~ msgid ""
+#~ "Thank you. Your photo was added to the existing report, which helps "
+#~ "inspectors prioritise it."
+#~ msgstr ""
+#~ "Благодарим ви! Снимката ви е добавена към съществуващия сигнал, което "
+#~ "помага на инспекторите да определят приоритета му."
+
+#~ msgid "You can't vote on this report."
+#~ msgstr "Не можете да гласувате за този сигнал."
+
+#~ msgid "Your vote was removed."
+#~ msgstr "Гласът ви е премахнат."
+
+#~ msgid "Thank you. Inspectors will see that you flagged this report as spam."
+#~ msgstr ""
+#~ "Благодарим ви! Инспекторите ще видят, че сте отбелязали сигнала като спам."
+
+#~ msgid "Thank you for confirming this report is accurate."
+#~ msgstr "Благодарим ви, че потвърдихте, че сигналът е точен."
+
+#~ msgid "You can only view your own reports."
+#~ msgstr "Можете да преглеждате само собствените си сигнали."
+
+#~ msgid ""
+#~ "This report is already in the repair workflow and can no longer be "
+#~ "deleted."
+#~ msgstr "Този сигнал вече е в процес на ремонт и не може да бъде изтрит."
+
+#~ msgid "Report deleted."
+#~ msgstr "Сигналът е изтрит."
+
+#~ msgid "Moderation flags saved."
+#~ msgstr "Маркировките са запазени."
+
+#~ msgid ""
+#~ "The linked reports are now marked repaired and the job is closed. They "
+#~ "show in green on the public map."
+#~ msgstr ""
+#~ "Свързаните сигнали са отбелязани като ремонтирани и задачата е "
+#~ "приключена. Те се показват в зелено на публичната карта."
+
+#~ msgid ""
+#~ "It's back in the contractor's In progress list with your note. It will "
+#~ "return to the Repairs tab once they mark it finished again."
+#~ msgstr ""
+#~ "Ремонтът е върнат в списъка „В процес“ на изпълнителя заедно с бележката "
+#~ "ви. Ще се появи отново в раздел „Ремонти“, когато го отбележи като "
+#~ "завършен."
+
+#~ msgid "Repair"
+#~ msgstr "Ремонт"
+
+#~ msgid "Sent back"
+#~ msgstr "Върнат"
+
+#~ msgid "By"
+#~ msgstr "От"
+
+#~ msgid "Review next repair"
+#~ msgstr "Следващ ремонт"
+
+#~ msgid "Back to repairs"
+#~ msgstr "Към ремонтите"
+
+#~ msgid "See before & after"
+#~ msgstr "Виж преди и след"
+
+#~ msgid "View this repair"
+#~ msgstr "Виж ремонта"
+
+#, python-format
+#~ msgid "%(counter)s repair still waiting for approval."
+#~ msgid_plural "%(counter)s repairs still waiting for approval."
+#~ msgstr[0] "%(counter)s ремонт още чака одобрение."
+#~ msgstr[1] "%(counter)s ремонта още чакат одобрение."
+
+#~ msgid "No other repairs are waiting for approval."
+#~ msgstr "Няма други ремонти, които чакат одобрение."
+
+#~ msgid "Prototype repair tasks"
+#~ msgstr "Задачи от прототипа"
+
+#~ msgid "My repairs"
+#~ msgstr "Моите ремонти"
+
+#~ msgid ""
+#~ "Work you've reserved or been assigned, from reservation to finished "
+#~ "repair."
+#~ msgstr ""
+#~ "Работа, която сте резервирали или ви е възложена – от резервацията до "
+#~ "завършения ремонт."
+
+#~ msgid "Task"
+#~ msgstr "Задача"
+
+#~ msgid "Updated"
+#~ msgstr "Обновена"
+
+#~ msgid "Awaiting approval"
+#~ msgstr "Чака одобрение"
+
+#, python-format
+#~ msgid ""
+#~ "No reservations. Pick something up from <a "
+#~ "href=\"%(available_url)s\">Available work</a>."
+#~ msgstr ""
+#~ "Няма резервации. Изберете нещо от <a href=\"%(available_url)s\">Налична "
+#~ "работа</a>."
+
+#~ msgid "Nothing in progress. Start one of your reserved jobs."
+#~ msgstr "Няма ремонти в процес. Започнете някоя от резервираните задачи."
+
+#~ msgid "No finished repairs yet."
+#~ msgstr "Все още няма завършени ремонти."
+
+#~ msgid "Create repair task"
+#~ msgstr "Нова задача за ремонт"
+
+#~ msgid ""
+#~ "Pick one verified report and the team that will repair it. The task "
+#~ "covers every damage found in the report."
+#~ msgstr ""
+#~ "Изберете един потвърден сигнал и екипа, който ще го ремонтира. Задачата "
+#~ "обхваща всички открити в сигнала повреди."
+
+#~ msgid "The repair wasn't assigned."
+#~ msgstr "Ремонтът не беше възложен."
+
+#~ msgid "No verified reports are waiting for a repair. Verify a report first."
+#~ msgstr ""
+#~ "Няма потвърдени сигнали, които чакат ремонт. Първо потвърдете сигнал."
+
+#~ msgid "Contractor team"
+#~ msgstr "Екип на изпълнител"
+
+#~ msgid "Title (optional)"
+#~ msgstr "Заглавие (по желание)"
+
+#~ msgid "Filled in from the report if left empty"
+#~ msgstr "Попълва се от сигнала, ако е празно"
+
+#~ msgid "Description (optional)"
+#~ msgstr "Описание (по желание)"
+
+#~ msgid "Priority override"
+#~ msgstr "Ръчен приоритет"
+
+#~ msgid "Assign"
+#~ msgstr "Възложи"
+
+#, python-format
+#~ msgid "Priority %(priority)s"
+#~ msgstr "Приоритет %(priority)s"
+
+#~ msgid "Linked damages"
+#~ msgstr "Свързани повреди"
+
+#~ msgid "Photos"
+#~ msgstr "Снимки"
+
+#~ msgid "No site photos yet."
+#~ msgstr "Все още няма снимки от обекта."
+
+#~ msgid "Kind"
+#~ msgstr "Вид"
+
+#~ msgid "Photo"
+#~ msgstr "Снимка"
+
+#~ msgid "Upload"
+#~ msgstr "Качи"
+
+#~ msgid "Your progress"
+#~ msgstr "Вашият напредък"
+
+#~ msgid ""
+#~ "When your crew is on site, start the work. Add a \"before\" photo if you "
+#~ "can."
+#~ msgstr ""
+#~ "Когато екипът ви е на място, започнете работа. Ако можете, добавете "
+#~ "снимка „преди“."
+
+#~ msgid "Start work"
+#~ msgstr "Започни работа"
+
+#~ msgid "Release this reservation? Other contractors will be able to take it."
+#~ msgstr ""
+#~ "Да се освободи ли резервацията? Други изпълнители ще могат да я поемат."
+
+#~ msgid "Release reservation"
+#~ msgstr "Освободи резервацията"
+
+#~ msgid "An inspector sent this repair back."
+#~ msgstr "Инспектор върна този ремонт."
+
+#, python-format
+#~ msgid "Reason: %(reason)s"
+#~ msgstr "Причина: %(reason)s"
+
+#~ msgid "Fix it, then add a new photo and mark it finished again."
+#~ msgstr ""
+#~ "Поправете го, добавете нова снимка и отново го отбележете като завършен."
+
+#~ msgid ""
+#~ "When the work is done, add a photo of the finished repair and mark it "
+#~ "finished for inspector approval."
+#~ msgstr ""
+#~ "Когато работата е готова, добавете снимка на завършения ремонт и го "
+#~ "отбележете като завършен за одобрение от инспектор."
+
+#~ msgid "Photo of the finished repair (required)"
+#~ msgstr "Снимка на завършения ремонт (задължителна)"
+
+#~ msgid "Your photo of the finished repair"
+#~ msgstr "Вашата снимка на завършения ремонт"
+
+#, python-format
+#~ msgid ""
+#~ "Your \"after\" photo from %(date)s will be used. Add a new one only if "
+#~ "you want to replace it."
+#~ msgstr ""
+#~ "Ще се използва снимката ви „след“ от %(date)s. Добавете нова само ако "
+#~ "искате да я замените."
+
+#~ msgid "Completion note (optional)"
+#~ msgstr "Бележка при завършване (по желание)"
+
+#~ msgid "Approved by the municipality. Nice work."
+#~ msgstr "Одобрено от общината. Добра работа!"
+
+#~ msgid "Finished. Waiting for an inspector to approve the repair."
+#~ msgstr "Завършено. Чака одобрение от инспектор."
+
+#~ msgid "Municipal approval"
+#~ msgstr "Одобрение от общината"
+
+#~ msgid ""
+#~ "The contractor marked this repair finished. Check the photos, then "
+#~ "approve it or send it back."
+#~ msgstr ""
+#~ "Изпълнителят е отбелязал ремонта като завършен. Проверете снимките и го "
+#~ "одобрете или върнете."
+
+#~ msgid "Note for the contractor"
+#~ msgstr "Бележка за изпълнителя"
+
+#~ msgid "Required if you send it back"
+#~ msgstr "Задължителна, ако го връщате"
+
+#~ msgid "Approve repair"
+#~ msgstr "Одобри ремонта"
+
+#~ msgid "Send this repair back to the contractor?"
+#~ msgstr "Да се върне ли ремонтът на изпълнителя?"
+
+#~ msgid "Send back"
+#~ msgstr "Върни"
+
+#~ msgid "Approved. The linked reports are marked repaired."
+#~ msgstr "Одобрено. Свързаните сигнали са отбелязани като ремонтирани."
+
+#~ msgid ""
+#~ "Sent back to the contractor. It returns here once they mark it finished "
+#~ "again."
+#~ msgstr ""
+#~ "Върнато на изпълнителя. Ще се появи отново тук, когато го отбележи като "
+#~ "завършен."
+
+#~ msgid "Approval opens once the contractor marks the repair finished."
+#~ msgstr ""
+#~ "Одобрението става възможно, след като изпълнителят отбележи ремонта като "
+#~ "завършен."
+
+#~ msgid "Assign work"
+#~ msgstr "Възложи работа"
+
+#~ msgid "Team"
+#~ msgstr "Екип"
+
+#~ msgid "No repair tasks."
+#~ msgstr "Няма задачи за ремонт."
+
+#~ msgid "No photo was attached to the report."
+#~ msgstr "Към сигнала няма прикачена снимка."
+
+#~ msgid "The contractor didn't upload a photo of the finished repair."
+#~ msgstr "Изпълнителят не е качил снимка на завършения ремонт."
+
+#~ msgid "Full report"
+#~ msgstr "Целият сигнал"
+
+#~ msgid "This damage has been repaired."
+#~ msgstr "Тази повреда е ремонтирана."
+
+#~ msgid "See the before and after photos."
+#~ msgstr "Вижте снимките преди и след."
+
+#~ msgid "The person who sent this report has confirmed their email address"
+#~ msgstr "Подателят на сигнала е потвърдил имейл адреса си"
+
+#~ msgid "Verified account"
+#~ msgstr "Потвърден профил"
+
+#~ msgid "The person who sent this report hasn't confirmed their email address"
+#~ msgstr "Подателят на сигнала не е потвърдил имейл адреса си"
+
+#~ msgid "Unverified account"
+#~ msgstr "Непотвърден профил"
+
+#~ msgid "Annotated damage"
+#~ msgstr "Маркирана повреда"
+
+#~ msgid "Original capture"
+#~ msgstr "Оригинална снимка"
+
+#, python-format
+#~ msgid "Also reported by %(counter)s more person"
+#~ msgid_plural "Also reported by %(counter)s more people"
+#~ msgstr[0] "Подаден и от още %(counter)s човек"
+#~ msgstr[1] "Подаден и от още %(counter)s души"
+
+#~ msgid ""
+#~ "Their photos were taken within a few metres of this report. Only "
+#~ "inspectors and administrators see them."
+#~ msgstr ""
+#~ "Снимките им са направени на няколко метра от този сигнал. Виждат ги само "
+#~ "инспектори и администратори."
+
+#~ msgid "Confirmation photo"
+#~ msgstr "Снимка – потвърждение"
+
+#~ msgid "Everything found in this report is repaired as one job."
+#~ msgstr "Всичко, открито в този сигнал, се ремонтира като една задача."
+
+#~ msgid "Severity"
+#~ msgstr "Тежест"
+
+#~ msgid "Repair status"
+#~ msgstr "Статус на ремонта"
+
+#~ msgid "Reserve this repair"
+#~ msgstr "Резервирай ремонта"
+
+#~ msgid "Open in your repairs"
+#~ msgstr "Отвори в „Моите ремонти“"
+
+#~ msgid "Already taken by another contractor."
+#~ msgstr "Вече е поето от друг изпълнител."
+
+#~ msgid "Open the repair task"
+#~ msgstr "Отвори задачата за ремонт"
+
+#~ msgid "Is this report accurate?"
+#~ msgstr "Точен ли е този сигнал?"
+
+#, python-format
+#~ msgid "%(counter)s person confirmed it's accurate."
+#~ msgid_plural "%(counter)s people confirmed it's accurate."
+#~ msgstr[0] "%(counter)s човек потвърди, че е точен."
+#~ msgstr[1] "%(counter)s души потвърдиха, че е точен."
+
+#, python-format
+#~ msgid "Flagged as spam by %(counter)s person"
+#~ msgid_plural "Flagged as spam by %(counter)s people"
+#~ msgstr[0] "Отбелязан като спам от %(counter)s човек"
+#~ msgstr[1] "Отбелязан като спам от %(counter)s души"
+
+#~ msgid "You confirmed it's accurate"
+#~ msgstr "Потвърдихте, че е точен"
+
+#~ msgid "It's accurate"
+#~ msgstr "Точен е"
+
+#~ msgid "Report this as spam? Inspectors will review it."
+#~ msgstr "Да се отбележи ли като спам? Инспекторите ще го прегледат."
+
+#~ msgid "You reported it as spam (undo)"
+#~ msgstr "Отбелязахте го като спам (отмени)"
+
+#~ msgid "Report as spam"
+#~ msgstr "Отбележи като спам"
+
+#~ msgid "Other citizens can confirm your report or flag it."
+#~ msgstr "Другите граждани могат да потвърдят сигнала ви или да го отбележат."
+
+#~ msgid "to confirm this report or flag it as spam."
+#~ msgstr "за да потвърдите сигнала или да го отбележите като спам."
+
+#, python-format
+#~ msgid "Confidence %(value)s"
+#~ msgstr "Сигурност %(value)s"
+
+#, python-format
+#~ msgid "Area %(value)s m2"
+#~ msgstr "Площ %(value)s м²"
+
+#, python-format
+#~ msgid "Depth %(value)s cm"
+#~ msgstr "Дълбочина %(value)s см"
+
+#, python-format
+#~ msgid "Suggested priority %(priority)s"
+#~ msgstr "Предложен приоритет %(priority)s"
+
+#, python-format
+#~ msgid "override %(priority)s"
+#~ msgstr "ръчен %(priority)s"
+
+#~ msgid "Manual priority override (1 = most urgent)"
+#~ msgstr "Ръчен приоритет (1 = най-спешно)"
+
+#~ msgid "Save override"
+#~ msgstr "Запази приоритета"
+
+#~ msgid "Qty"
+#~ msgstr "Кол."
+
+#~ msgid "Rate"
+#~ msgstr "Ед. цена"
+
+#~ msgid "Total"
+#~ msgstr "Общо"
+
+#~ msgid "No road damage was found in this photo."
+#~ msgstr "В тази снимка не е открита повреда на пътя."
+
+#~ msgid ""
+#~ "If the damage is clearly visible, an inspector will still check the "
+#~ "report. Otherwise, take a closer, clearer photo and report it again."
+#~ msgstr ""
+#~ "Ако повредата се вижда ясно, инспектор все пак ще провери сигнала. Иначе "
+#~ "направете по-близка и ясна снимка и подайте сигнала отново."
+
+#~ msgid ""
+#~ "The photo couldn't be analysed automatically. An inspector will check it "
+#~ "by hand."
+#~ msgstr ""
+#~ "Снимката не можа да бъде анализирана автоматично. Инспектор ще я провери "
+#~ "ръчно."
+
+#~ msgid "The photo is still being analysed. Refresh the page in a moment."
+#~ msgstr "Снимката все още се анализира. Презаредете страницата след малко."
+
+#~ msgid "system"
+#~ msgstr "системата"
+
+#, python-format
+#~ msgid "Rejected by %(name)s on %(date)s."
+#~ msgstr "Отхвърлен от %(name)s на %(date)s."
+
+#, python-format
+#~ msgid "Verified by %(name)s on %(date)s."
+#~ msgstr "Потвърден от %(name)s на %(date)s."
+
+#~ msgid "Mark as spam"
+#~ msgstr "Отбележи като спам"
+
+#~ msgid "Mark as duplicate"
+#~ msgstr "Отбележи като дубликат"
+
+#~ msgid "Verify"
+#~ msgstr "Потвърди"
+
+#~ msgid ""
+#~ "Reject this report? It will be removed from the public map and register."
+#~ msgstr ""
+#~ "Да се отхвърли ли сигналът? Ще бъде премахнат от публичната карта и "
+#~ "регистъра."
+
+#~ msgid "Save flags"
+#~ msgstr "Запази маркировките"
+
+#~ msgid ""
+#~ "As an administrator you can delete any report, whatever its status or who "
+#~ "reviewed it."
+#~ msgstr ""
+#~ "Като администратор можете да изтриете всеки сигнал, независимо от статуса "
+#~ "му и кой го е прегледал."
+
+#~ msgid ""
+#~ "Deleted with it: its photos, detections and cost estimates, confirmations "
+#~ "and votes."
+#~ msgstr ""
+#~ "Заедно с него се изтриват: снимките, откритите повреди и ценовите оценки, "
+#~ "потвържденията и гласовете."
+
+#~ msgid "Its repair task, with the contractor's photos, is deleted too."
+#~ msgstr "Изтрива се и задачата за ремонт заедно със снимките на изпълнителя."
+
+#~ msgid ""
+#~ "Delete this report permanently? Its photos, any repair task and the "
+#~ "contractor's photos, confirmations and votes are deleted too. This cannot "
+#~ "be undone."
+#~ msgstr ""
+#~ "Да се изтрие ли сигналът окончателно? Изтриват се и снимките му, задачата "
+#~ "за ремонт със снимките на изпълнителя, потвържденията и гласовете. "
+#~ "Действието е необратимо."
+
+#~ msgid ""
+#~ "Permanently removes this report, its photos and detections. This cannot "
+#~ "be undone."
+#~ msgstr ""
+#~ "Окончателно изтрива сигнала, снимките и откритите повреди. Действието е "
+#~ "необратимо."
+
+#~ msgid "Delete this report permanently?"
+#~ msgstr "Да се изтрие ли сигналът окончателно?"
+
+#~ msgid ""
+#~ "This report is already scheduled for repair or repaired, so it can no "
+#~ "longer be deleted."
+#~ msgstr ""
+#~ "Сигналът вече е насрочен за ремонт или е ремонтиран, затова не може да "
+#~ "бъде изтрит."
+
+#~ msgid "Older reports"
+#~ msgstr "По-стари сигнали"
+
+#~ msgid "Filed"
+#~ msgstr "Подаден"
+
+#~ msgid "Delete"
+#~ msgstr "Изтрий"
+
+#~ msgid ""
+#~ "Verify citizen damage reports, and approve repairs contractors have "
+#~ "finished. Click a row to open it."
+#~ msgstr ""
+#~ "Потвърждавайте сигнали от граждани и одобрявайте завършени от "
+#~ "изпълнителите ремонти. Кликнете върху ред, за да го отворите."
+
+#~ msgid "Damage reports"
+#~ msgstr "Сигнали за повреди"
+
+#~ msgid "Flags"
+#~ msgstr "Маркировки"
+
+#, python-format
+#~ msgid "%(counter)s spam flag"
+#~ msgid_plural "%(counter)s spam flags"
+#~ msgstr[0] "%(counter)s сигнал за спам"
+#~ msgstr[1] "%(counter)s сигнала за спам"
+
+#, python-format
+#~ msgid "+%(counter)s photo"
+#~ msgid_plural "+%(counter)s photos"
+#~ msgstr[0] "+%(counter)s снимка"
+#~ msgstr[1] "+%(counter)s снимки"
+
+#~ msgid ""
+#~ "Contractors marked these repairs finished. Check the photos, then approve "
+#~ "them or send them back. Oldest first."
+#~ msgstr ""
+#~ "Изпълнителите са отбелязали тези ремонти като завършени. Проверете "
+#~ "снимките и ги одобрете или върнете. Най-старите са първи."
+
+#~ msgid "No finished repairs waiting for approval."
+#~ msgstr "Няма завършени ремонти, които чакат одобрение."
+
+#~ msgid "Report verified"
+#~ msgstr "Сигналът е потвърден"
+
+#~ msgid "Report rejected"
+#~ msgstr "Сигналът е отхвърлен"
+
+#, python-format
+#~ msgid ""
+#~ "%(counter)s damage confirmed and added to the public register. "
+#~ "Contractors can now reserve the repair work."
+#~ msgid_plural ""
+#~ "%(counter)s damages confirmed and added to the public register. "
+#~ "Contractors can now reserve the repair work."
+#~ msgstr[0] ""
+#~ "%(counter)s повреда е потвърдена и добавена в публичния регистър. "
+#~ "Изпълнителите вече могат да резервират ремонта."
+#~ msgstr[1] ""
+#~ "%(counter)s повреди са потвърдени и добавени в публичния регистър. "
+#~ "Изпълнителите вече могат да резервират ремонта."
+
+#~ msgid ""
+#~ "The report is on the public register. No damage was detected on it, so "
+#~ "there is nothing for contractors to reserve."
+#~ msgstr ""
+#~ "Сигналът е в публичния регистър. В него не са открити повреди, затова "
+#~ "няма какво да резервират изпълнителите."
+
+#~ msgid ""
+#~ "It has been removed from the public map and register. The citizen who "
+#~ "filed it can still see it, marked as rejected."
+#~ msgstr ""
+#~ "Сигналът е премахнат от публичната карта и регистъра. Гражданинът, който "
+#~ "го е подал, все още го вижда като отхвърлен."
+
+#~ msgid "Review next report"
+#~ msgstr "Следващ сигнал"
+
+#~ msgid "Back to review queue"
+#~ msgstr "Към списъка за преглед"
+
+#~ msgid "View this report"
+#~ msgstr "Виж сигнала"
+
+#, python-format
+#~ msgid "%(counter)s report still waiting for review."
+#~ msgid_plural "%(counter)s reports still waiting for review."
+#~ msgstr[0] "%(counter)s сигнал още чака преглед."
+#~ msgstr[1] "%(counter)s сигнала още чакат преглед."
+
+#~ msgid "The review queue is clear. Nothing else is waiting."
+#~ msgstr "Няма чакащи сигнали за преглед."
 
 #~ msgid "Close"
 #~ msgstr "Затвори"

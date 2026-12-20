@@ -111,9 +111,8 @@ class RegistrySubmissionTests(TestCase):
         self.assertNotEqual(west.street_id, east.street_id)
         detail = reverse("reports:registry_detail", args=[west.pk])
         photo = reverse("reports:original", args=[west.pk])
-        verify = reverse("reports:registry_verify", args=[west.pk])
         self.assertContains(self.client.get(reverse("reports:mine")), detail)
-        self.assertEqual(self.client.post(verify).status_code, 403)
+        self.assertEqual(self.client.post(f"/reports/registry/{west.pk}/verify/").status_code, 404)
         self.client.force_login(self.other)
         self.assertNotContains(self.client.get(reverse("reports:mine")), detail)
         self.assertEqual(self.client.get(detail).status_code, 404)
@@ -126,11 +125,10 @@ class RegistrySubmissionTests(TestCase):
                           for f in waiting}, {(True, "", "")})
         self.client.force_login(self.official)
         self.assertContains(self.client.get(reverse("reports:moderation")), f"?report={west.pk}")
-        self.assertEqual(self.client.get(verify).status_code, 405)
-        self.assertEqual(self.client.post(verify).status_code, 400)
+        self.assertEqual(self.client.post(detail, {"status": "verified"}).status_code, 400)
         for report in [west, east]:
-            url = reverse("reports:registry_verify", args=[report.pk])
-            self.assertEqual(self.client.post(url, {"reason": "Checked original"}).status_code, 302)
+            url = reverse("reports:registry_detail", args=[report.pk])
+            self.assertEqual(self.client.post(url, {"status": "verified", "reason": "Checked original"}).status_code, 302)
         self.client.logout()
         features = self.client.get(reverse("damages:map_geojson")).json()["features"]
         self.assertEqual({(f["properties"]["zone"], f["properties"]["street_name"]) for f in features},
@@ -417,7 +415,12 @@ class PhotoResponseAndBeforeAfterTests(TestCase):
         self.assertEqual(bad["X-Content-Type-Options"], "nosniff")
         self.assertEqual(bad["Content-Security-Policy"], "default-src 'none'; sandbox")
 
-    def test_before_after_never_falls_back_to_original_and_blocks_spam(self):
+    def test_retired_prototype_report_urls_admin_media_and_grants(self):
+        from django.contrib import admin as django_admin
+        from damages.models import DamageCatalog as ProtoCatalog
+        from registry.models import RepairTask as RegistryRepairTask
+        from repairs.models import RepairTask as ProtoRepairTask
+
         proto = PrototypeReport.objects.create(
             user=self.citizen,
             status=ReportStatus.REPAIRED,
@@ -425,18 +428,42 @@ class PhotoResponseAndBeforeAfterTests(TestCase):
             longitude=25.95,
             original_image="reports/original/secret.jpg",
         )
-        res = self.client.get(reverse("reports:before_after", args=[proto.pk]))
-        self.assertEqual(res.status_code, 200)
-        self.assertIsNone(res.context["before_image"])
-        self.assertNotContains(res, "secret.jpg")
+        for legacy_url in (
+            f"/reports/{proto.pk}/",
+            f"/reports/{proto.pk}/before-after/",
+            f"/reports/{proto.pk}/moderate/",
+            f"/reports/{proto.pk}/admin-delete/",
+            f"/reports/{proto.pk}/delete/",
+            f"/reports/{proto.pk}/confirm/",
+            f"/reports/{proto.pk}/vote/spam/",
+            f"/reports/registry/{self.report.pk}/verify/",
+        ):
+            with self.subTest(legacy_url=legacy_url):
+                self.assertEqual(self.client.get(legacy_url).status_code, 404)
 
-        proto.is_spam = True
-        proto.save(update_fields=["is_spam"])
-        spam_res = self.client.get(reverse("reports:before_after", args=[proto.pk]))
-        self.assertEqual(spam_res.status_code, 302)
+        with override_settings(DEBUG=False):
+            self.assertEqual(self.client.get("/media/anything.jpg").status_code, 404)
+
+        registered = set(django_admin.site._registry)
+        for model in (DamageCatalog, RoadReport, RegistryRepairTask):
+            self.assertIn(model, registered)
+        for proto_model in (ProtoCatalog, PrototypeReport, ProtoRepairTask):
+            self.assertNotIn(proto_model, registered)
+
+        with connection.cursor() as cursor:
+            for table in (
+                "django_admin_log",
+                "users_groups",
+                "users_user_permissions",
+                "prototype_road_reports",
+                "prototype_damage_catalog",
+                "prototype_repair_tasks",
+            ):
+                cursor.execute("SELECT has_table_privilege('patch_app', %s, 'DELETE')", [table])
+                self.assertFalse(cursor.fetchone()[0], table)
 
     def test_location_accuracy_rejects_non_finite_and_out_of_range_values(self):
-        from reports.forms import ConfirmationForm, ReportSubmitForm
+        from reports.forms import ReportSubmitForm
 
         buf = BytesIO()
         Image.effect_noise((320, 320), 60).save(buf, "JPEG")
@@ -454,13 +481,6 @@ class PhotoResponseAndBeforeAfterTests(TestCase):
                 )
                 self.assertFalse(submit_form.is_valid())
                 self.assertIn("location_accuracy", submit_form.errors)
-
-                confirm_form = ConfirmationForm(
-                    {**base_data, "location_accuracy": bad_value},
-                    {"photo": SimpleUploadedFile("p.jpg", buf.getvalue(), "image/jpeg")},
-                )
-                self.assertFalse(confirm_form.is_valid())
-                self.assertIn("location_accuracy", confirm_form.errors)
 
         ok_form = ReportSubmitForm(
             {**base_data, "location_accuracy": "10000"},

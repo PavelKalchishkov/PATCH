@@ -147,18 +147,3 @@ class ReportSubmitForm(CameraCaptureMixin, forms.Form):
                         data["street"] = candidates[0]
             data["point"] = point
         return data
-
-
-class ConfirmationForm(CameraCaptureMixin, forms.Form):
-    """A citizen's photo added to an existing report instead of a duplicate one."""
-
-    photo = forms.ImageField()
-    latitude = _location_fields()["latitude"]
-    longitude = _location_fields()["longitude"]
-    location_accuracy = _location_fields()["location_accuracy"]
-    captured_at = _location_fields()["captured_at"]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._setup_capture_messages("photo")
-        self.fields["photo"].validators.append(validate_photo)

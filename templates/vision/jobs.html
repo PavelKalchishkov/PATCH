@@ -9,13 +9,9 @@
     <thead><tr><th>{% trans "Job" %}</th><th>{% trans "Report" %}</th><th>{% trans "Status" %}</th><th>{% trans "Detections" %}</th><th>{% trans "Log" %}</th></tr></thead>
     <tbody>
       {% for job in jobs %}
-      <tr class="click-row">
+      <tr>
         <td>{{ job.id|truncatechars:8 }}</td>
-        <td>
-          <a class="row-cover" href="{% url 'reports:detail' job.report_id %}">
-            {{ job.report }}
-          </a>
-        </td>
+        <td>{{ job.report }}</td>
         <td><span class="badge {{ job.status }}">{{ job.get_status_display }}</span></td>
         <td>{{ job.detections_written }}</td>
         <td class="muted">{{ job.log|truncatechars:80 }}</td>

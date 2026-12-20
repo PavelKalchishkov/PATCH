@@ -9,14 +9,29 @@ from django.utils import timezone
 from PIL import Image, ImageDraw, ImageFilter
 
 from damages.models import DamageCatalog, DamageDetection, SeverityLevel
-from reports.models import ReportStatus
-from reports.services import transition_report
+from reports.models import ReportHistory, ReportStatus
 from vision.models import VisionJob, VisionJobStatus
+
+
+def _transition_report(report, new_status: str, user=None, reason: str = ""):
+    old_status = report.status
+    if old_status == new_status and not reason:
+        return report
+    report.status = new_status
+    report.save(update_fields=["status", "updated_at"])
+    ReportHistory.objects.create(
+        report=report,
+        changed_by=user if getattr(user, "is_authenticated", False) else None,
+        old_status=old_status,
+        new_status=new_status,
+        change_reason=reason,
+    )
+    return report
 
 
 def enqueue_vision_job(report) -> VisionJob:
     job = VisionJob.objects.create(report=report)
-    transition_report(report, ReportStatus.PROCESSING, reason="Computer vision pipeline started")
+    _transition_report(report, ReportStatus.PROCESSING, reason="Computer vision pipeline started")
     start_job_async(job.id)
     return job
 
@@ -82,7 +97,7 @@ def run_vision_job(job_id: str) -> None:
         job.finished_at = timezone.now()
         job.log = "\n".join(log_lines)
         job.save()
-        transition_report(
+        _transition_report(
             report,
             ReportStatus.PROCESSING,
             reason=f"CV completed with {written} detection(s); awaiting inspector review",

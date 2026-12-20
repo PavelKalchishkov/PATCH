@@ -23,5 +23,4 @@ urlpatterns = [
     path("register/", views.public_register, name="register"),
     path("catalog/", views.catalog_list, name="catalog"),
     path("catalog/price-list/", views.price_source, name="price_source"),
-    path("<uuid:detection_id>/priority/", views.override_priority, name="override_priority"),
 ]

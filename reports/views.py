@@ -10,7 +10,7 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q, Sum
 from django.contrib.gis.geos import Point
-from django.http import FileResponse, Http404, HttpResponseForbidden, HttpResponseNotModified, JsonResponse
+from django.http import FileResponse, Http404, HttpResponseNotModified, JsonResponse
 from django.views.decorators.cache import never_cache
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
@@ -25,17 +25,13 @@ from accounts.mixins import role_required
 from accounts.models import SPAM_STRIKE_LIMIT, User, UserRole
 from damages.statistics import etag_matches
 from reports import antispam
-from reports.forms import ConfirmationForm, DuplicateConfirmationForm, RegistryReviewForm, ReportSubmitForm
+from reports.forms import DuplicateConfirmationForm, RegistryReviewForm, ReportSubmitForm
 from registry import estimates, photos, workflow
 from registry.geography import nearby_streets
 from registry.models import AWAITING_REVIEW as REGISTRY_AWAITING_REVIEW
 from registry.models import DamageDetection as RegistryDetection
 from registry.models import TaskInspection
 from registry.models import Zone, RoadReport as RegistryReport
-from reports.models import AWAITING_REVIEW, ReportConfirmation, ReportStatus, ReportVote, RoadReport, VoteKind
-from repairs.models import PhotoKind, RepairTask, TaskStatus
-from repairs.services import reservable_reports
-from reports.services import delete_report_completely, transition_report
 
 logger = logging.getLogger(__name__)
 
@@ -210,72 +206,6 @@ def nearby_reports(request):
 
 
 @login_required
-def confirm_report(request, report_id):
-    """Add the citizen's photo to an existing report rather than filing a duplicate."""
-    report = get_object_or_404(RoadReport, pk=report_id)
-    if request.method != "POST":
-        return redirect("reports:detail", report_id=report.id)
-    ip = antispam.client_ip(request)
-    block, quota = _reporting_block(request.user, ip=ip)
-    form = ConfirmationForm(request.POST, request.FILES)
-    problem = None
-    if request.user.role == UserRole.CONTRACTOR:
-        problem = _("Contractor accounts don't file damage reports. Pick up verified damage from Available work.")
-    elif block:
-        problem = _block_message(block, quota)
-    elif report.user_id == request.user.id:
-        problem = _("You already reported this problem.")
-    elif report.status not in antispam.OPEN_STATUSES or report.is_spam:
-        problem = _("This report is already closed, so it can't take more photos.")
-    elif ReportConfirmation.objects.filter(report=report, user=request.user).exists():
-        problem = _("You've already added a photo to this report.")
-    elif not form.is_valid():
-        problem = next(str(e) for errors in form.errors.values() for e in errors)
-    elif antispam.distance_m(form.cleaned_data["latitude"], form.cleaned_data["longitude"],
-                             report.latitude, report.longitude) > antispam.CONFIRMATION_MAX_DISTANCE_M:
-        problem = _("Your photo was taken too far from this report to confirm it.")
-    if problem:
-        messages.error(request, problem)
-        return redirect("reports:submit")
-
-    with transaction.atomic():
-        ReportConfirmation.objects.create(
-            report=report,
-            user=request.user,
-            photo=form.cleaned_data["photo"],
-            latitude=form.cleaned_data["latitude"],
-            longitude=form.cleaned_data["longitude"],
-            location_accuracy_m=round(form.cleaned_data["location_accuracy"], 1),
-        )
-        antispam.log_submission(request.user)
-    messages.success(request, _("Thank you. Your photo was added to the existing report, "
-                                "which helps inspectors prioritise it."))
-    return redirect("reports:detail", report_id=report.id)
-
-
-@login_required
-def vote(request, report_id, kind):
-    """Mark a report accurate or flag it as spam; the same click again takes the vote back."""
-    report = get_object_or_404(RoadReport, pk=report_id)
-    if request.method != "POST" or kind not in VoteKind.values:
-        return redirect("reports:detail", report_id=report.id)
-    if not report.can_vote(request.user):
-        messages.error(request, _("You can't vote on this report."))
-        return redirect("reports:detail", report_id=report.id)
-    existing = ReportVote.objects.filter(report=report, user=request.user).first()
-    if existing and existing.kind == kind:
-        existing.delete()
-        messages.info(request, _("Your vote was removed."))
-    else:
-        ReportVote.objects.update_or_create(report=report, user=request.user, defaults={"kind": kind})
-        if kind == VoteKind.SPAM:
-            messages.success(request, _("Thank you. Inspectors will see that you flagged this report as spam."))
-        else:
-            messages.success(request, _("Thank you for confirming this report is accurate."))
-    return redirect(f"{reverse('reports:detail', args=[report.id])}#votes")
-
-
-@login_required
 @require_GET
 def geocode(request):
     """Return covering zones and their streets within 30 metres of the photo."""
@@ -296,9 +226,11 @@ def geocode(request):
 
 @login_required
 def my_reports(request):
-    qs = RoadReport.objects.filter(user=request.user)
-    return render(request, "reports/list.html", {"reports": qs, "title": _("My reports"),
-                                                "registry_reports": registry_reports().filter(user=request.user)})
+    return render(
+        request,
+        "reports/list.html",
+        {"title": _("My reports"), "registry_reports": registry_reports().filter(user=request.user)},
+    )
 
 
 def registry_reports():
@@ -610,202 +542,18 @@ def private_photo_response(request, url, *, public=False, thumb=False):
     return response
 
 
-@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
-@require_POST
-def verify_registry_report(request, report_id):
-    return registry_detail(request, report_id, verify_only=True)
-
-
-def report_detail(request, report_id):
-    report = get_object_or_404(
-        RoadReport.objects.prefetch_related("detections__catalog", "detections__boq_items", "history"),
-        pk=report_id,
-    )
-    is_public = report.status != ReportStatus.REJECTED and not report.is_spam
-    is_owner = request.user.is_authenticated and report.user_id == request.user.id
-    can_moderate = request.user.is_authenticated and request.user.can_moderate
-    if not (is_public or is_owner or can_moderate):
-        if not request.user.is_authenticated:
-            return redirect("accounts:login")
-        messages.error(request, _("You can only view your own reports."))
-        return redirect("reports:mine")
-    repair_task = RepairTask.objects.filter(report=report).select_related("assigned_to").first()
-    can_reserve = (
-        request.user.is_authenticated
-        and request.user.role == UserRole.CONTRACTOR
-        and reservable_reports().filter(pk=report.pk).exists()
-    )
-    awaiting_review = report.status in AWAITING_REVIEW
-    vision_job = report.vision_jobs.order_by("-created_at").first()
-    # The inspector's verify/reject decision, shown in place of the buttons once it has been made.
-    decision = None
-    if not awaiting_review:
-        decision = (
-            report.history.filter(new_status__in=(ReportStatus.VERIFIED, ReportStatus.REJECTED))
-            .select_related("changed_by")
-            .first()
-        )
-    return render(
-        request,
-        "reports/detail.html",
-        {
-            "report": report,
-            "can_reserve": can_reserve,
-            "repair_task": repair_task,
-            "awaiting_review": awaiting_review,
-            "decision": decision,
-            "vision_job": vision_job,
-            "can_vote": report.can_vote(request.user),
-            "my_vote": (
-                ReportVote.objects.filter(report=report, user=request.user).values_list("kind", flat=True).first()
-                if request.user.is_authenticated else None
-            ),
-        },
-    )
-
-
-@login_required
-def delete_report(request, report_id):
-    report = get_object_or_404(RoadReport, pk=report_id, user=request.user)
-    if request.method != "POST":
-        return redirect("reports:detail", report_id=report.id)
-    if not report.can_owner_delete:
-        messages.error(request, _("This report is already in the repair workflow and can no longer be deleted."))
-        return redirect("reports:detail", report_id=report.id)
-    delete_report_completely(report)
-    messages.success(request, _("Report deleted."))
-    return redirect("reports:mine")
-
-
-@role_required(UserRole.ADMIN)
-def admin_delete_report(request, report_id):
-    """Administrators can delete any report, whatever its status or who reviewed it."""
-    report = get_object_or_404(RoadReport, pk=report_id)
-    if request.method != "POST":
-        return redirect("reports:detail", report_id=report.id)
-    title = report.street_name or report.zone or _("Road report")
-    delete_report_completely(report)
-    messages.success(request, _("The report \"%(title)s\" and everything attached to it were deleted.") % {"title": title})
-    next_url = request.POST.get("next", "")
-    if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
-        return redirect(next_url)
-    return redirect("reports:moderation")
-
-
 MODERATION_PAGE_SIZE = 50
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def moderation_queue(request):
-    reports = RoadReport.objects.exclude(status=ReportStatus.REJECTED).select_related("user").order_by("-created_at", "pk")
-    repairs = (
-        RepairTask.objects.filter(status=TaskStatus.COMPLETED)
-        .select_related("assigned_to", "team")
-        .prefetch_related("damages__report")
-        .order_by("updated_at", "pk")
-    )
-    waiting = (registry_reports().select_related("user")
-               .filter(status__in=REGISTRY_AWAITING_REVIEW))
-    tab = request.GET.get("tab")
-    if tab not in ("damages", "repairs"):
-        tab = "damages"
-    page_num = request.GET.get("page")
-    registry_page = Paginator(waiting, MODERATION_PAGE_SIZE).get_page(page_num if tab == "damages" else 1)
-    legacy_page = Paginator(reports, MODERATION_PAGE_SIZE).get_page(page_num if tab == "damages" else 1)
-    repairs_page = Paginator(repairs, MODERATION_PAGE_SIZE).get_page(page_num if tab == "repairs" else 1)
+    waiting = registry_reports().select_related("user").filter(status__in=REGISTRY_AWAITING_REVIEW)
+    registry_page = Paginator(waiting, MODERATION_PAGE_SIZE).get_page(request.GET.get("page"))
     return render(
         request,
         "reports/moderate.html",
         {
-            "tab": tab,
-            "reports": legacy_page,
-            "repairs": repairs_page,
-            "repairs_count": repairs_page.paginator.count,
             "registry_reports": registry_page,
-            "page": registry_page if tab == "damages" else repairs_page,
-        },
-    )
-
-
-@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
-def moderate_report(request, report_id):
-    report = get_object_or_404(RoadReport, pk=report_id)
-    if request.method != "POST":
-        return redirect("reports:detail", report_id=report.id)
-
-    action = request.POST.get("action")
-    if action in ("verify", "reject") and report.status not in AWAITING_REVIEW:
-        messages.error(request, _("This report has already been reviewed."))
-        return redirect("reports:detail", report_id=report.id)
-    reason = request.POST.get("reason", "")
-    was_spam = report.is_spam
-    report.inspector_notes = request.POST.get("inspector_notes", report.inspector_notes)
-    report.is_spam = bool(request.POST.get("is_spam"))
-    report.is_duplicate = bool(request.POST.get("is_duplicate"))
-    duplicate_of = request.POST.get("duplicate_of")
-    if duplicate_of:
-        report.duplicate_of_id = duplicate_of
-    report.save()
-    antispam.update_spam_strike(report, was_spam)
-
-    if action == "verify":
-        for detection in report.detections.all():
-            detection.is_confirmed_by_human = True
-            detection.save(update_fields=["is_confirmed_by_human"])
-        transition_report(report, ReportStatus.VERIFIED, user=request.user, reason=reason or "Inspector verified")
-        return redirect("reports:moderation_result", report_id=report.id)
-    elif action == "reject":
-        transition_report(report, ReportStatus.REJECTED, user=request.user, reason=reason or "Rejected after review")
-        return redirect("reports:moderation_result", report_id=report.id)
-    else:
-        messages.info(request, _("Moderation flags saved."))
-    return redirect("reports:detail", report_id=report.id)
-
-
-@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
-def moderation_result(request, report_id):
-    report = get_object_or_404(RoadReport.objects.prefetch_related("detections__catalog"), pk=report_id)
-    if report.status not in (ReportStatus.VERIFIED, ReportStatus.REJECTED):
-        return redirect("reports:detail", report_id=report.id)
-    last_change = report.history.filter(new_status=report.status).select_related("changed_by").first()
-    next_report = (
-        RoadReport.objects.filter(status__in=AWAITING_REVIEW, is_spam=False)
-        .exclude(pk=report.pk)
-        .order_by("created_at")
-        .first()
-    )
-    return render(
-        request,
-        "reports/moderation_result.html",
-        {
-            "report": report,
-            "verified": report.status == ReportStatus.VERIFIED,
-            "last_change": last_change,
-            "next_report": next_report,
-            "remaining": RoadReport.objects.filter(status__in=AWAITING_REVIEW, is_spam=False).count(),
-        },
-    )
-
-
-def before_after(request, report_id):
-    report = get_object_or_404(RoadReport.objects.prefetch_related("detections__catalog"), pk=report_id)
-    if report.status != ReportStatus.REPAIRED or report.is_spam:
-        return redirect("reports:detail", report_id=report.id)
-    repairs = list(report.approved_repairs())
-    photos = [p for task in repairs for p in task.photos.all()]
-    # Prefer photos the contractor tagged "after"; otherwise the newest site photo.
-    after_photo = next((p for p in photos if p.kind == PhotoKind.AFTER), None) or (photos[0] if photos else None)
-    repaired_on = report.history.filter(new_status=ReportStatus.REPAIRED).first()
-    # The annotated image has faces and plates blurred, so it is the one safe to show publicly.
-    before_image = report.annotated_image or None
-    return render(
-        request,
-        "reports/before_after.html",
-        {
-            "report": report,
-            "repairs": repairs,
-            "before_image": before_image,
-            "after_photo": after_photo,
-            "repaired_on": repaired_on,
+            "page": registry_page,
         },
     )

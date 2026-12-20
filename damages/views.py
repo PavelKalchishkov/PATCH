@@ -16,7 +16,7 @@ from registry.estimates import REVIEWERS
 from registry.models import DamageCatalog, PRIORITY_LABELS, PriceBook, damage_name, public_status
 from registry.models import DamageDetection as RegistryDetection
 from registry.models import RoadReport as RegistryReport
-from django.http import FileResponse, HttpResponseBadRequest, JsonResponse
+from django.http import FileResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
@@ -25,7 +25,6 @@ from django.views.decorators.http import require_POST, require_safe
 
 from accounts.mixins import role_required
 from accounts.models import UserRole
-from damages.models import DamageDetection
 from reports.views import private_photo_response
 
 
@@ -227,23 +226,3 @@ def _save_prices(request, items):
             changed.append(item)
     DamageCatalog.objects.bulk_update(changed, ["custom_price"])
     return JsonResponse({})
-
-
-@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
-@require_POST
-def override_priority(request, detection_id):
-    detection = get_object_or_404(DamageDetection, pk=detection_id)
-    raw = (request.POST.get("priority_override") or "").strip()
-    if raw == "":
-        parsed = None
-    else:
-        try:
-            parsed = int(raw)
-        except ValueError:
-            return HttpResponseBadRequest(_("Priority override must be between 1 and 4."))
-        if not 1 <= parsed <= 4:
-            return HttpResponseBadRequest(_("Priority override must be between 1 and 4."))
-    detection.priority_override = parsed
-    detection.save(update_fields=["priority_override"])
-    messages.success(request, _("Priority override saved."))
-    return redirect("reports:detail", report_id=detection.report_id)

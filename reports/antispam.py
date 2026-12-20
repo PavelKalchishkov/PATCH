@@ -10,7 +10,7 @@ from django.utils import timezone
 from PATCH import ratelimit
 from accounts.models import User, UserRole
 from registry.models import RoadReport as RegistryRoadReport
-from reports.models import ReportStatus, RoadReport, SubmissionLog
+from reports.models import SubmissionLog
 
 HOURLY_LIMIT = 15
 DAILY_LIMIT = 50
@@ -20,11 +20,6 @@ UNVERIFIED_TOTAL_LIMIT = 1
 DUPLICATE_RADIUS_M = 10
 
 client_ip = ratelimit.client_ip
-# A confirmation must be close to the report it confirms; GPS drift gets a little slack.
-CONFIRMATION_MAX_DISTANCE_M = 60
-OPEN_STATUSES = (
-    ReportStatus.SUBMITTED, ReportStatus.PROCESSING, ReportStatus.VERIFIED, ReportStatus.SCHEDULED_FOR_REPAIR,
-)
 REGISTRY_OPEN_STATUSES = (
     "submitted",
     "processing",

@@ -16,8 +16,6 @@ from PIL import Image
 from accounts.models import User, UserRole
 from registry import catalog as registry_catalog, workflow
 from registry.models import Contract, ContractCategory, Contractor, DamageCatalog, PriceBook, RepairTask, TaskInspection
-from repairs.models import RepairTask as ProtoRepairTask
-from reports.models import RoadReport as ProtoReport
 
 
 class RepairsSecurityTests(TestCase):
@@ -35,13 +33,6 @@ class RepairsSecurityTests(TestCase):
             is_superuser=True,
             is_staff=True,
         )
-        proto_report = ProtoReport.objects.create(user=cls.citizen, latitude=43.84, longitude=25.95)
-        cls.proto_task = ProtoRepairTask.objects.create(
-            title="Legacy task",
-            report=proto_report,
-            assigned_to=cls.worker,
-            created_by=cls.official,
-        )
 
         catalog = DamageCatalog.objects.get(damage_code="POTHOLE")
         report = workflow.submit(
@@ -57,15 +48,16 @@ class RepairsSecurityTests(TestCase):
         cls.item = item
         cls.contract = contract
 
-    def test_prototype_task_detail_blocks_citizens_and_allows_staff_and_assigned_contractor(self):
-        url = reverse("repairs:detail", args=[self.proto_task.pk])
-        self.client.force_login(self.citizen)
-        self.assertEqual(self.client.get(url).status_code, 403)
+    def test_retired_prototype_repair_urls_return_404(self):
+        from uuid import uuid4
 
-        for allowed in (self.official, self.worker):
-            with self.subTest(role=allowed.role):
-                self.client.force_login(allowed)
-                self.assertEqual(self.client.get(url).status_code, 200)
+        self.client.force_login(self.official)
+        for legacy_url in ("/repairs/", "/repairs/new/", f"/repairs/{uuid4()}/"):
+            with self.subTest(legacy_url=legacy_url):
+                self.assertEqual(self.client.get(legacy_url).status_code, 404)
+        self.assertEqual(self.client.get(reverse("repairs:assignments")).status_code, 200)
+        self.client.force_login(self.worker)
+        self.assertEqual(self.client.get(reverse("repairs:available")).status_code, 200)
 
     def test_superuser_with_non_admin_role_can_view_assignments_and_proof_photo(self):
         self.client.force_login(self.super_citizen)
