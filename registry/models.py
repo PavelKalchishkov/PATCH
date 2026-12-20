@@ -1,4 +1,3 @@
-from decimal import Decimal
 import uuid
 
 from django.contrib.gis.db import models
@@ -9,7 +8,12 @@ from django.contrib.postgres.functions import RandomUUID
 from django.contrib.postgres.indexes import GistIndex
 from django.db.models import F, Q
 
-from registry.catalog import BASE_PRICES, CATEGORY_NAMES, DAMAGE_NAMES, DEFAULT_METHOD_BG, REPAIR_METHODS
+from registry.catalog import (
+    BASE_PRICES,  # noqa: F401 - re-exported for historical migration 0014_custom_prices
+    DAMAGE_NAMES,
+    DEFAULT_METHOD_BG,
+    REPAIR_METHODS,
+)
 from .fields import EnumField
 
 

@@ -8,7 +8,7 @@ from django.contrib.gis.geos import Point
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import DatabaseError, IntegrityError, connection, connections, transaction
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase, tag
 from django.urls import reverse
 from django.utils import timezone, translation
 from PIL import Image
@@ -576,6 +576,7 @@ class WorkflowStageTwoTests(TestCase):
         with self.assertRaises(ValueError):
             workflow.request_dates(self.worker.pk, task.pk, today, today + timedelta(days=5), "Overwrite")
 
+    @tag("owner_db")
     def test_catalog_sync_is_atomic(self):
         original_price = self.catalog.base_price_per_unit
         book = PriceBook.objects.create(filename="test.xlsx", sha256="a" * 64, currency="EUR", vat_basis="excl. VAT")
@@ -591,6 +592,7 @@ class WorkflowStageTwoTests(TestCase):
         self.assertTrue(bool(self.catalog.default_repair_method))
 
 
+@tag("owner_db")
 class WorkflowConcurrencyTests(TransactionTestCase):
     def setUp(self):
         call_command("seed_patch", stdout=StringIO())

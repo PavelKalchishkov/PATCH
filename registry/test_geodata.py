@@ -12,7 +12,7 @@ from unittest.mock import patch
 from django.conf import settings
 from django.contrib.gis.geos import GEOSGeometry, Point
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command, CommandError
+from django.core.management import call_command
 from django.db import connection
 from django.test import TestCase
 from django.urls import reverse
@@ -393,7 +393,6 @@ class GeodataImportTests(TestCase):
             self.assertEqual(cur.fetchall(), [])
 
     def test_batch_geodata_import_skips_unchanged_updates_handles_duplicate_codes_and_name_swaps(self):
-        from unittest.mock import patch
         from django.test.utils import CaptureQueriesContext
         from registry import geodata_import
 

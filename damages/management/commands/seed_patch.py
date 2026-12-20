@@ -45,7 +45,7 @@ class Command(BaseCommand):
             user, made = User.objects.get_or_create(
                 email=email,
                 defaults={"full_name": name, "role": role, "contractor": firm if role == UserRole.CONTRACTOR else None,
-                          "is_staff": staff, "is_superuser": role == UserRole.ADMIN},
+                          "is_staff": staff, "is_superuser": role == UserRole.ADMIN, "email_verified": True},
             )
             if made:
                 user.set_password(password)

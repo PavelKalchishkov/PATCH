@@ -4,7 +4,6 @@ from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 from django import forms
-from django.contrib import messages
 from django.contrib.gis.geos import Polygon
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
@@ -14,22 +13,21 @@ from django.db.models.expressions import RawSQL
 from registry.catalog import price_list_details
 from registry.management.commands.import_prices import DEFAULT_FILE as PRICE_LIST
 from registry import workflow
-from registry.estimates import REVIEWERS
 from registry.models import DamageCatalog, PRIORITY_LABELS, PriceBook, damage_name, public_status
 from registry.models import DamageDetection as RegistryDetection
 from registry.models import RoadReport as RegistryReport
 from django.http import FileResponse, Http404, JsonResponse
-
-logger = logging.getLogger(__name__)
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_POST, require_safe
+from django.views.decorators.http import require_safe
 
 from accounts.mixins import role_required
 from accounts.models import UserRole
 from reports.views import private_photo_response
+
+logger = logging.getLogger(__name__)
 
 
 def public_map(request):

@@ -622,7 +622,8 @@ class RepairWorkflowTests(TestCase):
         work = reverse("repairs:assignments")
         today = timezone.localdate()
         dates = {"finish_from": today + timedelta(days=2), "finish_to": today + timedelta(days=5)}
-        features = lambda: self.client.get(reverse("damages:map_geojson")).json()["features"]
+        def features():
+            return self.client.get(reverse("damages:map_geojson")).json()["features"]
         self.client.force_login(self.worker)
         self.assertNotIn(url, str(features()))  # not verified yet
         flow.moderate(self.official.pk, report.pk, "verified", "Проверено")

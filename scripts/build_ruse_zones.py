@@ -14,7 +14,7 @@ if str(BASE_DIR) not in sys.path:
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "PATCH.settings")
 
-import django
+import django  # noqa: E402
 
 django.setup()
 

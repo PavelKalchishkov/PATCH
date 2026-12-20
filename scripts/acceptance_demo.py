@@ -49,7 +49,8 @@ def demonstrate():
     inspector = client_for("inspector@patch.local", "inspector123")
     worker = client_for("contractor@patch.local", "contractor123")
     citizen = client_for("citizen@patch.local", "citizen123")
-    User.objects.create_user(email="second@example.test", password="acceptance-demo", role="citizen", full_name="Demo")
+    User.objects.create_user(email="second@example.test", password="acceptance-demo", role="citizen",
+                             full_name="Demo", email_verified=True)
     second = client_for("second@example.test", "acceptance-demo")
     catalog = DamageCatalog.objects.get(damage_code="POTHOLE")
     reports = []

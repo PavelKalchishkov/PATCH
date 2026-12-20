@@ -189,6 +189,9 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_SECURE_HSTS_SECONDS", "31536000"))
     SECURE_HSTS_INCLUDE_SUBDOMAINS = _env_flag("DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS", default=True)
     SECURE_HSTS_PRELOAD = _env_flag("DJANGO_SECURE_HSTS_PRELOAD", default=True)
+    # HTTPS redirection is enforced by the reverse proxy; enabling Django's
+    # SECURE_SSL_REDIRECT would 301-redirect internal plain-HTTP healthcheck requests to `/`.
+    SILENCED_SYSTEM_CHECKS = ["security.W008"]
 
 # Errors and warnings go to the console, which Railway shows in its deploy logs.
 LOGGING = {

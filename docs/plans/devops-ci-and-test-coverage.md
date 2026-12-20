@@ -24,6 +24,8 @@
 
 ## Етап 2. По-строг CI в GitHub Actions
 
+**Етапът е реализиран и проверен.**
+
 - **Тестване под реалната роля `patch_app` ([.github/workflows/pull-request.yml](../../.github/workflows/pull-request.yml)):**
   - Прилагайте миграциите като `postgres`, след което пускайте `python manage.py test --noinput` с `DB_USER=patch_app` и `DB_PASSWORD` (съобразено със създаването на тестовата БД или правата в `db/20-access.sh`), за да се хващат липсващи SQL привилегии още в PR-а.
 - **Тригери, качество и сигурност в CI:**

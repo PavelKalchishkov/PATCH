@@ -6,7 +6,7 @@ from django.contrib.gis.geos import MultiPolygon, Point, Polygon
 from django.core.cache import cache
 from django.core.management import call_command
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, tag
 from django.urls import reverse
 
 from accounts.models import User, UserRole
@@ -440,7 +440,7 @@ class ZonesAndStatisticsStageOneTests(TestCase):
     def test_delete_zone_cleans_unreferenced_s3_and_recalculates_multizone_task(self):
         from datetime import timedelta
         from django.utils import timezone
-        from registry.models import Contract, RepairTask, RoadReport
+        from registry.models import Contract, RoadReport
 
         shared_url = "https://private.example/shared-photo"
         orig_west = "https://private.example/west-orig"
@@ -569,6 +569,7 @@ class FrontendAndCatalogStageTwoTests(TestCase):
         cls.pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
         cls.curb = DamageCatalog.objects.get(damage_code="BROKEN_CURB")
 
+    @tag("owner_db")
     def test_price_source_serves_latest_book_and_blocks_missing_or_traversal(self):
         from registry.models import PriceBook
 

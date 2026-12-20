@@ -6,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import connection
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings, tag
 from django.urls import reverse
 from PIL import Image
 
@@ -76,6 +76,7 @@ class RegistrySubmissionTests(TestCase):
         self.assertEqual(report.zone, self.west)
         self.assertIsNone(report.street_id)
 
+    @tag("owner_db")
     def test_ruse_crossroads_choice_is_validated_and_saved(self):
         call_command("loaddata", "ruse_crossroads_test", verbosity=0)
         lon, lat = "25.9754207", "43.8454665"

@@ -7,7 +7,7 @@ from django.contrib.gis.geos import Point
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import IntegrityError, connection, transaction
-from django.test import TestCase, override_settings
+from django.test import TestCase, override_settings, tag
 from django.urls import reverse
 
 from accounts.models import User
@@ -18,6 +18,7 @@ from registry.management.commands.import_prices import DEFAULT_FILE, amount as i
 from openpyxl import load_workbook
 
 
+@tag("owner_db")
 class DemoEstimateTests(TestCase):
     @classmethod
     def setUpTestData(cls):

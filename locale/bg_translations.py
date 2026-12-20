@@ -527,12 +527,10 @@ BG = {
     "Damage reports": "Сигнали за повреди",
     "Confirm the detected damage, flag spam and duplicates, then verify or reject. The count shows reports still waiting for a decision.":
         "Проверете откритите повреди, отбележете спам и дубликати, след това потвърдете или отхвърлете. Броят показва сигналите, които още чакат решение.",
-    "Citizen": "Гражданин",
     "Flags": "Маркировки",
     "No reports to review.": "Няма сигнали за преглед.",
     "Contractors marked these repairs finished. Check the photos, then approve them or send them back. Oldest first.":
         "Изпълнителите са отбелязали тези ремонти като завършени. Проверете снимките и ги одобрете или върнете. Най-старите са първи.",
-    "Contractor": "Изпълнител",
     "No finished repairs waiting for approval.": "Няма завършени ремонти, които чакат одобрение.",
 
     # Report review result
@@ -969,7 +967,7 @@ BG = {
     "Street colors show confirmed damage that is still open. Dashed lines mark streets outside registered zones. Dots show reports without a matched street.": "Цветовете показват потвърдените повреди, които още не са отстранени. Пунктираните линии обозначават улиците извън зоните, а точките — сигналите без еднозначно определена улица.",
     "Streets outside registered zones": "Улици извън регистрираните зони",
     "Reports without a matched street": "Сигнали без определена улица",
-    "View report": "Към сигнала",
+    "View report": "Виж сигнала",
     "Unnamed street": "Улица без име",
     "Highest priority": "Най-висок приоритет",
     "Time to first contractor response": "Време до първи отговор на изпълнителя",
@@ -1216,15 +1214,12 @@ BG = {
     "No anonymized photo is available for public display.": "Няма анонимизирана снимка за публично показване.",
     "No control photo is available.": "Няма налична контролна снимка.",
     "Public report": "Публичен сигнал",
-    "Delete report": "Изтрий сигнала",
     "Remove this report permanently along with its photos, detections, duplicate children, and history. This cannot be undone.": "Премахва този сигнал за постоянно заедно със снимките, оценките, дублираните сигнали и историята. Действието е необратимо.",
     "Delete this report permanently? Its photos, detections, duplicate links, and history will be removed. This cannot be undone.": "Да се изтрие ли този сигнал за постоянно? Снимките, оценките, дублираните връзки и историята ще бъдат премахнати. Действието е необратимо.",
     "Delete report permanently": "Изтрий сигнала за постоянно",
     "Possible duplicate nearby": "Възможен дубликат наблизо",
     "There are already open reports close to this location. Check them before sending a duplicate.": "Наблизо вече има отворени сигнали. Проверете ги, преди да изпратите дубликат.",
     "Your report": "Ваш сигнал",
-    "View report": "Виж сигнала",
-    "{m} m away": "на {m} м",
     "This network has reached the temporary limit of %(hour)s reports an hour and %(day)s a day. You can try again at %(time)s.": "Тази мрежа достигна временния лимит от %(hour)s сигнала на час и %(day)s на ден. Опитайте отново в %(time)s.",
     "Unverified accounts can send only %(limit)s report. Confirm your email address from your profile to keep reporting.": "Непотвърдените акаунти могат да подадат само %(limit)s сигнал. Потвърдете имейл адреса си от профила, за да продължите да подавате сигнали.",
     "Verify your email to send more reports": "Потвърдете имейла си, за да подавате още сигнали",
