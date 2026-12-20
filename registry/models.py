@@ -223,6 +223,7 @@ class RoadReport(UUIDRecord):
     device_metadata = models.JSONField(blank=True, null=True)
     moderated_by_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True)
     moderation_notes = models.TextField(null=True, blank=True)
+    is_spam = models.BooleanField(db_default=False, default=False)
     created_at = models.DateTimeField(db_default=Now())
     updated_at = models.DateTimeField(db_default=Now())
 
@@ -258,6 +259,10 @@ class RoadReport(UUIDRecord):
             models.CheckConstraint(condition=(Q(status="merged_duplicate") & Q(parent_report__isnull=False)) |
                                    (~Q(status="merged_duplicate") & Q(parent_report__isnull=True)), name="report_merge_link"),
             models.CheckConstraint(condition=~Q(id=F("parent_report")), name="report_not_own_parent"),
+            models.CheckConstraint(
+                condition=~Q(is_spam=True) | Q(status="rejected"),
+                name="report_spam_must_be_rejected",
+            ),
         ]
 
 

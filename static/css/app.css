@@ -1253,3 +1253,14 @@ p.task-actions { align-items: center; margin-top: 14px; }
 .contract-form input[type="checkbox"] { width: auto; margin-right: 6px; }
 .contract-form ul { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 6px; }
 .contract-form ul label { display: flex; align-items: center; font-weight: 500; margin: 0; cursor: pointer; }
+
+/* Spam checkbox, nearby duplicate warning, and danger zone */
+.decide-spam { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 13px; font-weight: 500; color: var(--bad); cursor: pointer; }
+.decide-spam input[type="checkbox"] { width: auto; margin: 0; }
+.nearby-notice { margin: 0 0 12px; }
+.nearby-notice .nearby-body { margin: 4px 0 8px; font-size: 13px; }
+.nearby-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
+.nearby-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.nearby-item a { font-weight: 600; }
+.card.danger-zone { margin-top: 16px; }
+.card.danger-zone textarea { width: 100%; margin: 4px 0 10px; }

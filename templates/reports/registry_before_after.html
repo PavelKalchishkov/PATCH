@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% load i18n %}
+{% block title %}{% trans "Before & after" %} · {{ report.catalog.name }}{% endblock %}
+{% block content %}
+<section class="card repaired-hero">
+  <div class="repaired-head">
+    <div class="repaired-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+    </div>
+    <div>
+      <p class="eyebrow">{% trans "Repair confirmed by the municipality" %}</p>
+      <h1>{% if report.street %}{{ report.street.street_type }} {{ report.street.name_bg }}{% else %}{{ report.zone_label }}{% endif %}</h1>
+      <p class="muted">
+        {% if report.street %}{{ report.zone_label }} · {% endif %}
+        {% if repaired_on %}{% blocktrans with date=repaired_on|date:"d.m.Y" %}Repaired on {{ date }}{% endblocktrans %}{% endif %}
+      </p>
+    </div>
+  </div>
+
+  <div class="compare">
+    <figure class="compare-side">
+      <figcaption><span class="badge rejected">{% trans "Before" %}</span> <span class="muted small">{% blocktrans with date=report.created_at|date:"d.m.Y" %}Reported {{ date }}{% endblocktrans %}</span></figcaption>
+      {% if has_before_photo %}
+        <a href="{% url 'reports:registry_before_photo' report.pk %}" target="_blank" rel="noopener">
+          <img src="{% url 'reports:registry_before_photo' report.pk %}" alt="{% trans 'The damage as reported' %}">
+        </a>
+      {% else %}
+        <div class="compare-empty">{% trans "No anonymized photo is available for public display." %}</div>
+      {% endif %}
+    </figure>
+    <figure class="compare-side">
+      <figcaption><span class="badge repaired">{% trans "Now" %}</span>{% if inspection and inspection.inspected_at %} <span class="muted small">{% blocktrans with date=inspection.inspected_at|date:"d.m.Y" %}Photographed {{ date }}{% endblocktrans %}</span>{% endif %}</figcaption>
+      {% if has_after_photo %}
+        <a href="{% url 'reports:registry_after_photo' report.pk %}" target="_blank" rel="noopener">
+          <img src="{% url 'reports:registry_after_photo' report.pk %}" alt="{% trans 'The road after the repair' %}">
+        </a>
+      {% else %}
+        <div class="compare-empty">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="2"/><circle cx="12" cy="13" r="3.5"/><path d="M8 6l1.5-2h5L16 6"/></svg>
+          {% trans "No control photo is available." %}
+        </div>
+      {% endif %}
+    </figure>
+  </div>
+
+  <dl class="result-summary repaired-facts">
+    <div><dt>{% trans "Damage fixed" %}</dt><dd>{{ report.catalog.name }}</dd></div>
+    {% if inspection %}
+      <div><dt>{% trans "Repaired by" %}</dt><dd>{{ inspection.item.task.contract.contractor.company_name }}</dd></div>
+    {% endif %}
+    {% if report.catalog.repair_method %}
+      <div><dt>{% trans "Method" %}</dt><dd>{{ report.catalog.repair_method }}</dd></div>
+    {% endif %}
+    {% if cost is not None %}
+      <div><dt>{% trans "Estimated cost" %}</dt><dd>{{ cost|floatformat:2 }} €</dd></div>
+    {% endif %}
+  </dl>
+
+  <div class="result-actions">
+    <a class="btn ghost" href="{% url 'damages:map' %}">{% trans "Back to the map" %}</a>
+    <a class="btn ghost" href="{% url 'damages:register' %}">{% trans "Damage register" %}</a>
+    <a class="btn ghost" href="{% url 'damages:public_report' report.pk %}">{% trans "Public report" %}</a>
+    {% if can_manage %}<a class="btn ghost" href="{% url 'reports:registry_detail' report.pk %}">{% trans "History and actions" %}</a>{% endif %}
+  </div>
+</section>
+{% endblock %}

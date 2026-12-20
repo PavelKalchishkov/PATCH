@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import math
 
 from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
@@ -7,7 +8,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Sum
 from django.contrib.gis.geos import Point
 from django.http import FileResponse, Http404, HttpResponseForbidden, HttpResponseNotModified, JsonResponse
 from django.views.decorators.cache import never_cache
@@ -29,6 +30,7 @@ from registry import estimates, photos, workflow
 from registry.geography import nearby_streets
 from registry.models import AWAITING_REVIEW as REGISTRY_AWAITING_REVIEW
 from registry.models import DamageDetection as RegistryDetection
+from registry.models import TaskInspection
 from registry.models import Zone, RoadReport as RegistryReport
 from reports.models import AWAITING_REVIEW, ReportConfirmation, ReportStatus, ReportVote, RoadReport, VoteKind
 from repairs.models import PhotoKind, RepairTask, TaskStatus
@@ -125,24 +127,41 @@ def submit_report(request):
 @login_required
 @require_GET
 def nearby_reports(request):
-    """Open reports close to a photo's location, so the citizen can add to one instead of duplicating it."""
+    """Open registry reports close to a photo's location, so citizens see potential duplicates."""
     try:
         lat, lng = float(request.GET["lat"]), float(request.GET["lng"])
     except (KeyError, ValueError):
         return JsonResponse({"error": "lat and lng are required"}, status=400)
-    confirmed = set(ReportConfirmation.objects.filter(user=request.user).values_list("report_id", flat=True))
-    results = [{
-        "id": str(report.id),
-        "title": report.street_name or report.zone or _("Road report"),
-        "damages": report.damage_names,
-        "status": report.status,
-        "status_label": report.get_status_display(),
-        "distance_m": round(distance),
-        "image": report.annotated_image.url if report.annotated_image else "",
-        "mine": report.user_id == request.user.id,
-        "already_confirmed": report.id in confirmed,
-        "confirm_url": reverse("reports:confirm", args=[report.id]),
-    } for report, distance in antispam.nearby_open_reports(lat, lng)[:3]]
+    if not (math.isfinite(lat) and math.isfinite(lng)) or not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        return JsonResponse({"error": "coordinates out of range"}, status=400)
+    results = []
+    for report, distance in antispam.nearby_open_reports(lat, lng, limit=3):
+        is_public = not report.awaiting_review
+        is_owner = report.user_id == request.user.id
+        can_open_private = is_owner or request.user.can_moderate
+        if is_public:
+            url = reverse("damages:public_report", args=[report.pk])
+            image = f"{reverse('damages:public_photo', args=[report.pk])}?size=thumb"
+            status_label = str(report.public_status[1])
+        elif can_open_private:
+            url = reverse("reports:registry_detail", args=[report.pk])
+            image = f"{reverse('reports:original', args=[report.pk])}?size=thumb"
+            status_label = str(_("Awaiting review"))
+        else:
+            url = ""
+            image = ""
+            status_label = str(_("Awaiting review"))
+        results.append({
+            "id": str(report.pk),
+            "title": f"{report.street.street_type} {report.street.name_bg}" if report.street_id else str(report.zone_label),
+            "damage": str(report.catalog.name),
+            "status": report.status,
+            "status_label": status_label,
+            "distance_m": round(distance),
+            "image": image,
+            "url": url,
+            "mine": is_owner,
+        })
     return JsonResponse({"reports": results})
 
 
@@ -272,7 +291,13 @@ def registry_detail(request, report_id, *, verify_only=False):
                 if data["priority"]:
                     workflow.prioritize(request.user.pk, report.pk, data["priority"], data["reason"])
                 if data["status"]:
-                    workflow.moderate(request.user.pk, report.pk, data["status"], data["reason"])
+                    workflow.moderate(
+                        request.user.pk,
+                        report.pk,
+                        data["status"],
+                        data["reason"],
+                        is_spam=data.get("is_spam", False),
+                    )
                 return redirect("reports:registry_detail", report_id=report.pk)
     elif can_review and (report.awaiting_review or (
         request.user.is_inspector and report.status not in {"rejected", "merged_duplicate", "repaired"}
@@ -312,12 +337,16 @@ def decide_report(request, report_id):
         raise PermissionDenied
     action = request.POST.get("action")
     reason = request.POST.get("reason", "").strip()[:2000]
+    is_spam = bool(request.POST.get("is_spam"))
     page = redirect("damages:public_report", report_id=report_id)
     with transaction.atomic():
         report = get_object_or_404(RegistryReport.objects.select_for_update(), pk=report_id)
         if action not in ("approve", "reject") or not report.awaiting_review:
             messages.error(request, _("This report has already been reviewed."))
             return redirect("reports:moderation")
+        if action == "approve" and is_spam:
+            messages.error(request, _("A report cannot be approved and marked as spam at the same time."))
+            return page
         if action == "reject" and not reason:
             messages.error(request, _("Write why you are rejecting the report."))
             return page
@@ -328,8 +357,121 @@ def decide_report(request, report_id):
             workflow.moderate(request.user.pk, report.pk, "verified", reason or _("Approved after review"))
             messages.success(request, _("Report approved. It is now public."))
         else:
-            workflow.moderate(request.user.pk, report.pk, "rejected", reason)
-            messages.success(request, _("Report rejected."))
+            workflow.moderate(request.user.pk, report.pk, "rejected", reason, is_spam=is_spam)
+            messages.success(
+                request,
+                _("Report rejected and marked as spam.") if is_spam else _("Report rejected."),
+            )
+    return redirect("reports:moderation")
+
+
+def _approved_inspection(report):
+    return (
+        TaskInspection.objects.filter(
+            item__report=report,
+            inspection_accepted=True,
+            is_positive_evaluation=True,
+        )
+        .exclude(inspection_image_url__isnull=True)
+        .exclude(inspection_image_url="")
+        .select_related("item__task__contract__contractor")
+        .order_by("-inspected_at", "-pk")
+        .first()
+    )
+
+
+@require_GET
+def registry_before_after(request, report_id):
+    report = get_object_or_404(
+        RegistryReport.objects.select_related("catalog", "zone", "street"),
+        pk=report_id,
+    )
+    if report.is_spam:
+        raise Http404
+    if report.status != "repaired":
+        if report.status in {"verified", "assigned_to_task", "repaired_by_contractor", "awaiting_inspection"}:
+            return redirect("damages:public_report", report_id=report.pk)
+        raise Http404
+    inspection = _approved_inspection(report)
+    repaired_on = (
+        inspection.inspected_at
+        if inspection
+        else report.reporthistory_set.filter(new_status="repaired")
+        .order_by("-created_at")
+        .values_list("created_at", flat=True)
+        .first()
+    )
+    cost = RegistryDetection.objects.filter(report=report, is_selected=True).aggregate(
+        total=Sum("estimated_repair_cost")
+    )["total"]
+    return render(
+        request,
+        "reports/registry_before_after.html",
+        {
+            "report": report,
+            "inspection": inspection,
+            "repaired_on": repaired_on,
+            "cost": cost,
+            "has_before_photo": bool(report.annotated_image_url),
+            "has_after_photo": bool(inspection),
+            "can_manage": request.user.is_authenticated and (request.user.can_moderate or report.user_id == request.user.pk),
+        },
+    )
+
+
+@require_GET
+def registry_before_photo(request, report_id):
+    report = get_object_or_404(RegistryReport, pk=report_id, status="repaired", is_spam=False)
+    if not report.annotated_image_url:
+        raise Http404
+    return private_photo_response(
+        request,
+        report.annotated_image_url,
+        public=True,
+        thumb=request.GET.get("size") == "thumb",
+    )
+
+
+@require_GET
+def registry_after_photo(request, report_id):
+    report = get_object_or_404(RegistryReport, pk=report_id, status="repaired", is_spam=False)
+    inspection = _approved_inspection(report)
+    if not inspection:
+        raise Http404
+    return private_photo_response(
+        request,
+        inspection.inspection_image_url,
+        public=True,
+        thumb=request.GET.get("size") == "thumb",
+    )
+
+
+@role_required(UserRole.ADMIN)
+@require_POST
+def registry_admin_delete(request, report_id):
+    report = get_object_or_404(
+        RegistryReport.objects.select_related("catalog", "zone", "street"),
+        pk=report_id,
+    )
+    reason = (request.POST.get("reason") or "").strip()[:500]
+    if not reason:
+        messages.error(request, _("Enter a reason for removing this report."))
+        return redirect("reports:registry_detail", report_id=report.pk)
+    title = f"{report.catalog.name} ({report.zone_label})"
+    removable_urls = workflow.admin_delete_report(request.user.pk, report.pk, reason)
+    for url in removable_urls:
+        try:
+            photos.delete(url)
+        except Exception:
+            logger.exception("Removing deleted report photo failed: %s", url)
+    logger.warning("Registry report %s deleted by admin %s: %s", report_id, request.user.pk, reason)
+    messages.success(
+        request,
+        _("The report \"%(title)s\" and everything attached to it were deleted.") % {"title": title},
+    )
+    next_url = request.POST.get("next", "")
+    if url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+        return redirect(next_url)
     return redirect("reports:moderation")
 
 

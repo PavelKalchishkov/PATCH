@@ -44,6 +44,9 @@
       {% if can_reserve %}
         <p><a class="btn" href="{% url 'repairs:reserve_report' report.pk %}">{% trans "Reserve" %}</a></p>
       {% endif %}
+      {% if report.status == "repaired" %}
+        <p><a class="btn" href="{% url 'reports:registry_before_after' report.pk %}">{% trans "Before & after" %}</a></p>
+      {% endif %}
       {% if can_manage %}
         <a class="btn ghost" href="{% url 'reports:registry_detail' report.pk %}">{% trans "History and actions" %}</a>
       {% endif %}

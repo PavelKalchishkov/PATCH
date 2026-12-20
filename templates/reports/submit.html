@@ -29,6 +29,7 @@
       <p class="field-hint quota-hint">{% blocktrans with hour=quota.remaining_hour day=quota.remaining_day max_hour=limits.hour max_day=limits.day %}You can send {{ hour }} more of {{ max_hour }} reports this hour and {{ day }} more of {{ max_day }} today.{% endblocktrans %}</p>
     {% endif %}
     <p class="zone-notice" id="zone-notice" role="status" hidden></p>
+    <div class="notice nearby-notice" id="nearby-notice" role="status" hidden></div>
     <div class="camera" id="camera">
       <video id="camera-video" playsinline muted autoplay></video>
       <img id="camera-photo" alt="{% trans 'The photo you took' %}" hidden>
@@ -111,6 +112,11 @@
     zoneInside: "{% filter escapejs %}{% trans 'You are in a registered zone: {zone}' %}{% endfilter %}",
     zoneOutside: "{% filter escapejs %}{% trans "You are not in a registered zone. You can still send a report, but it might not be a priority or might not be approved." %}{% endfilter %}",
     photoOutside: "{% filter escapejs %}{% trans "This place is not a registered zone. The report might not be a priority or might not be approved." %}{% endfilter %}",
+    nearbyTitle: "{% filter escapejs %}{% trans 'Possible duplicate nearby' %}{% endfilter %}",
+    nearbyBody: "{% filter escapejs %}{% trans 'There are already open reports close to this location. Check them before sending a duplicate.' %}{% endfilter %}",
+    nearbyYours: "{% filter escapejs %}{% trans 'Your report' %}{% endfilter %}",
+    nearbyView: "{% filter escapejs %}{% trans 'View report' %}{% endfilter %}",
+    nearbyMeters: "{% filter escapejs %}{% trans '{m} m away' %}{% endfilter %}",
   };
   // Same wording as reports/photo_quality.py, which checks again on the server.
   T.photoProblem = {
@@ -121,6 +127,7 @@
     blurry: "{% filter escapejs %}{% trans 'The photo is too blurry. Hold the phone still for a moment and take it again.' %}{% endfilter %}",
   };
   const geocodeUrl = "{% url 'reports:geocode' %}";
+  const nearbyUrl = "{% url 'reports:nearby' %}";
   const MAX_PHOTO_AGE_MS = 15 * 60 * 1000;
   const FRESH_FIX_MS = 30 * 1000;
   const USABLE_FIX_MS = 2 * 60 * 1000;
@@ -432,6 +439,7 @@
   const streetChoice = $('street-choice');
   const statusText = $('address-status');
   const retryZone = $('retry-zone');
+  const nearbyNotice = $('nearby-notice');
   const submitButton = $('report-submit');
   retryZone.addEventListener('click', lookupAddress);
   let lookupController;
@@ -448,8 +456,67 @@
   }
   zoneSelect.addEventListener('change', showZoneStreets);
 
+  function clearNearby() {
+    nearbyNotice.replaceChildren();
+    nearbyNotice.hidden = true;
+  }
+
+  function renderNearby(items) {
+    nearbyNotice.replaceChildren();
+    if (!items || !items.length) {
+      nearbyNotice.hidden = true;
+      return;
+    }
+    const heading = document.createElement('strong');
+    heading.textContent = T.nearbyTitle;
+    nearbyNotice.appendChild(heading);
+
+    const body = document.createElement('p');
+    body.className = 'nearby-body';
+    body.textContent = T.nearbyBody;
+    nearbyNotice.appendChild(body);
+
+    const list = document.createElement('ul');
+    list.className = 'nearby-list';
+    for (const item of items) {
+      const li = document.createElement('li');
+      li.className = 'nearby-item';
+
+      const info = document.createElement('span');
+      const parts = [item.damage, item.title, T.nearbyMeters.replace('{m}', item.distance_m), item.status_label];
+      if (item.mine) parts.push(T.nearbyYours);
+      info.textContent = parts.filter(Boolean).join(' · ');
+      li.appendChild(info);
+
+      if (item.url) {
+        const link = document.createElement('a');
+        link.href = item.url;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.textContent = T.nearbyView;
+        li.appendChild(link);
+      }
+      list.appendChild(li);
+    }
+    nearbyNotice.appendChild(list);
+    nearbyNotice.hidden = false;
+  }
+
+  async function checkNearby(latVal, lngVal, signal) {
+    try {
+      const params = new URLSearchParams({lat: latVal, lng: lngVal});
+      const response = await fetch(`${nearbyUrl}?${params}`, {signal});
+      if (!response.ok) return;
+      const payload = await response.json();
+      if (!signal.aborted) renderNearby(payload.reports || []);
+    } catch (error) {
+      if (error.name !== 'AbortError') clearNearby();
+    }
+  }
+
   function clearZones() {
     lookupController?.abort();
+    clearNearby();
     zoneSelect.replaceChildren();
     streets = [];
     street.replaceChildren();
@@ -464,9 +531,11 @@
     clearZones();
     submitButton.disabled = true;
     lookupController = new AbortController();
+    const {signal} = lookupController;
+    checkNearby(lat.value, lng.value, signal);
     try {
       const params = new URLSearchParams({lat: lat.value, lng: lng.value});
-      const response = await fetch(`${geocodeUrl}?${params}`, {signal: lookupController.signal});
+      const response = await fetch(`${geocodeUrl}?${params}`, {signal});
       if (!response.ok) throw new Error();
       const location = await response.json();
       const {zones: covering} = location;

@@ -3,10 +3,12 @@ import math
 from dataclasses import dataclass
 from datetime import timedelta
 
+from django.db import connection
 from django.db.models import F
 from django.utils import timezone
 
 from accounts.models import User, UserRole
+from registry.models import RoadReport as RegistryRoadReport
 from reports.models import ReportStatus, RoadReport, SubmissionLog
 
 HOURLY_LIMIT = 3
@@ -16,6 +18,15 @@ DUPLICATE_RADIUS_M = 25
 CONFIRMATION_MAX_DISTANCE_M = 60
 OPEN_STATUSES = (
     ReportStatus.SUBMITTED, ReportStatus.PROCESSING, ReportStatus.VERIFIED, ReportStatus.SCHEDULED_FOR_REPAIR,
+)
+REGISTRY_OPEN_STATUSES = (
+    "submitted",
+    "processing",
+    "pending_manual_review",
+    "verified",
+    "assigned_to_task",
+    "repaired_by_contractor",
+    "awaiting_inspection",
 )
 
 
@@ -67,18 +78,38 @@ def distance_m(lat1, lng1, lat2, lng2):
     return 6371000 * 2 * math.asin(math.sqrt(a))
 
 
-def nearby_open_reports(lat, lng, radius_m=DUPLICATE_RADIUS_M):
-    """Open, non-spam reports within radius_m, nearest first, as (report, distance) pairs."""
-    lat, lng = float(lat), float(lng)
-    # Cheap bounding box first, exact distance after.
-    dlat = radius_m / 111_320
-    dlng = radius_m / (111_320 * max(math.cos(math.radians(lat)), 0.01))
-    candidates = RoadReport.objects.filter(
-        status__in=OPEN_STATUSES, is_spam=False,
-        latitude__range=(lat - dlat, lat + dlat), longitude__range=(lng - dlng, lng + dlng),
-    ).prefetch_related("detections__catalog")
-    found = [(r, distance_m(lat, lng, r.latitude, r.longitude)) for r in candidates]
-    return sorted([(r, d) for r, d in found if d <= radius_m], key=lambda pair: pair[1])
+def nearby_open_reports(lat, lng, radius_m=DUPLICATE_RADIUS_M, *, limit=5):
+    """Open, non-spam registry reports within radius_m, nearest first, as (report, distance) pairs."""
+    try:
+        lat, lng, radius_m = float(lat), float(lng), float(radius_m)
+    except (TypeError, ValueError):
+        return []
+    if (
+        not (math.isfinite(lat) and math.isfinite(lng) and math.isfinite(radius_m))
+        or not (-90 <= lat <= 90 and -180 <= lng <= 180)
+        or radius_m <= 0
+    ):
+        return []
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            SELECT id, ST_Distance(geom::geography, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography) AS metres
+            FROM road_reports
+            WHERE status = ANY(%s::report_status[])
+              AND NOT is_spam
+              AND ST_DWithin(geom::geography, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography, %s)
+            ORDER BY metres, id
+            LIMIT %s
+            """,
+            [lng, lat, list(REGISTRY_OPEN_STATUSES), lng, lat, radius_m, limit],
+        )
+        rows = cursor.fetchall()
+    if not rows:
+        return []
+    reports = RegistryRoadReport.objects.select_related("catalog", "zone", "street").in_bulk(
+        [pk for pk, _ in rows]
+    )
+    return [(reports[pk], float(metres)) for pk, metres in rows if pk in reports]
 
 
 # ---------- C. Spam strikes ----------

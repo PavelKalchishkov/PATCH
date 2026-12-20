@@ -4,6 +4,7 @@ from datetime import datetime, time, timedelta
 from uuid import uuid4
 
 from django.db import connection, transaction
+from django.db.models import F
 from django.utils import timezone
 
 from accounts.models import User
@@ -49,14 +50,35 @@ def submit(user_id, catalog_id, point, photo_url, description="", zone_id=None, 
         return report
 
 
-def moderate(user_id, report_id, status, note):
+def moderate(user_id, report_id, status, note, *, is_spam=False):
     if status not in {"verified", "pending_manual_review", "rejected"} or not note.strip():
         raise ValueError("Expected moderation status and reason")
-    with acting(user_id, {"admin", "municipal_official"}, note):
+    if is_spam and status != "rejected":
+        raise ValueError("Only rejected reports can be marked as spam")
+    audit_reason = f"[Spam] {note.strip()}" if is_spam else note
+    with acting(user_id, {"admin", "municipal_official"}, audit_reason):
         report = RoadReport.objects.select_for_update().get(pk=report_id)
         if report.status not in {"submitted", "processing", "pending_manual_review"}:
             raise ValueError("Report is already processed")
-        RoadReport.objects.filter(pk=report.pk).update(status=status, moderated_by_user_id=user_id, moderation_notes=note)
+        was_spam = report.is_spam
+        RoadReport.objects.filter(pk=report.pk).update(
+            status=status,
+            is_spam=is_spam,
+            moderated_by_user_id=user_id,
+            moderation_notes=note,
+        )
+        if is_spam and not was_spam and report.user_id:
+            User.objects.filter(pk=report.user_id).update(spam_strikes=F("spam_strikes") + 1)
+
+
+def admin_delete_report(user_id, report_id, reason):
+    if not (reason and reason.strip()):
+        raise ValueError("A reason is required")
+    with acting(user_id, {"admin"}, reason.strip()):
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT patch_delete_report(%s, %s)", [report_id, user_id])
+            row = cursor.fetchone()
+        return list(row[0] or []) if row else []
 
 
 def prioritize(user_id, report_id, priority, reason):

@@ -123,6 +123,7 @@
     approve: "{% filter escapejs %}{% trans 'Approve' %}{% endfilter %}",
     reserve: "{% filter escapejs %}{% trans 'Reserve' %}{% endfilter %}",
     reject: "{% filter escapejs %}{% trans 'Reject' %}{% endfilter %}",
+    markSpam: "{% filter escapejs %}{% trans 'Mark as spam (counts toward reporting ban)' %}{% endfilter %}",
     notReviewed: "{% filter escapejs %}{% trans "An inspector hasn't checked this report yet. The photo appears after approval." %}{% endfilter %}",
     unnamed: "{% filter escapejs %}{% trans 'Unnamed location' %}{% endfilter %}",
     empty: "{% filter escapejs %}{% trans 'No registered problems on the map yet.' %}{% endfilter %}",
@@ -314,6 +315,7 @@
           <input type="hidden" name="csrfmiddlewaretoken" value="${esc(token)}">
           <label for="decide-reason">${esc(T.reason)}</label>
           <textarea class="input" id="decide-reason" name="reason" rows="2" maxlength="2000"></textarea>
+          <label class="decide-spam"><input type="checkbox" name="is_spam" value="1"> ${esc(T.markSpam)}</label>
           <div class="decide-buttons">
             <button class="btn decide-approve" type="submit" name="action" value="approve">✓ ${esc(T.approve)}</button>
             <button class="btn decide-reject" type="submit" name="action" value="reject">✕ ${esc(T.reject)}</button>

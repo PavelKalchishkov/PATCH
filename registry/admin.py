@@ -117,8 +117,8 @@ class StreetAdmin(gis_admin.GISModelAdmin):
 
 @admin.register(RoadReport)
 class RoadReportAdmin(ReadOnlyAdmin):
-    list_display = ("id", "catalog", "zone", "street", "status", "official_priority", "created_at")
-    list_filter = ("status", "official_priority", "zone")
+    list_display = ("id", "catalog", "zone", "street", "status", "is_spam", "official_priority", "created_at")
+    list_filter = ("status", "is_spam", "official_priority", "zone")
     list_select_related = ("catalog", "zone", "street")
     search_fields = ("id", "citizen_description")
 

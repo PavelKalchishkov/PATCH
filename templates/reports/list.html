@@ -22,6 +22,7 @@
         </span>
         <span class="review-side">
           <span class="badge {{ report.status }}">{{ report.status_label }}</span>
+          {% if report.is_spam %}<span class="badge rejected">{% trans "Spam" %}</span>{% endif %}
           {% if report.parent_report_id %}<span class="muted small">{% trans "Main report status" %} · {{ report.parent_report.status_label }}</span>{% endif %}
         </span>
       </a>

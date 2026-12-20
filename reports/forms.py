@@ -25,6 +25,7 @@ class DuplicateConfirmationForm(forms.Form):
 class RegistryReviewForm(forms.Form):
     status = forms.ChoiceField(label=_("New status"), required=False)
     priority = forms.ChoiceField(label=_("Priority"), required=False)
+    is_spam = forms.BooleanField(label=_("Mark as spam (counts toward reporting ban)"), required=False)
     reason = forms.CharField(label=_("Reason"), max_length=2000, widget=forms.Textarea(attrs={"rows": 2}))
 
     def __init__(self, *args, report, user, **kwargs):
@@ -42,9 +43,13 @@ class RegistryReviewForm(forms.Form):
         for field in ("status", "priority"):
             if len(self.fields[field].choices) == 1:
                 self.fields[field].widget = forms.HiddenInput()
+        if len(self.fields["status"].choices) == 1:
+            self.fields["is_spam"].widget = forms.HiddenInput()
 
     def clean(self):
         data = super().clean()
+        if data.get("is_spam") and data.get("status") != "rejected":
+            self.add_error("is_spam", _("Select Rejected status to mark a report as spam."))
         if not self.errors and not (data.get("status") or data.get("priority")):
             raise forms.ValidationError(_("Select a status or priority."))
         return data

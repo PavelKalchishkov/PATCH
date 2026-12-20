@@ -8,7 +8,10 @@
   {% endif %}
   <h2>{{ report.catalog.name }}</h2>
   <p>{{ report.zone_label }}{% if report.street %} · {{ report.street.street_type }} {{ report.street.name_bg }}{% endif %}</p>
-  <p><span class="badge {{ report.status }}">{{ report.status_label }}</span> · {{ report.created_at|date:"d.m.Y H:i" }}</p>
+  <p><span class="badge {{ report.status }}">{{ report.status_label }}</span>{% if report.is_spam %} <span class="badge rejected">{% trans "Spam" %}</span>{% endif %} · {{ report.created_at|date:"d.m.Y H:i" }}</p>
+  {% if report.status == "repaired" %}
+    <p><a class="btn ghost btn-sm" href="{% url 'reports:registry_before_after' report.pk %}">{% trans "Before & after" %}</a></p>
+  {% endif %}
   {% if report.citizen_description %}<p>{{ report.citizen_description }}</p>{% endif %}
   <a class="detail-photo" href="{% url 'reports:original' report.pk %}" target="_blank" rel="noopener">
     <img src="{% url 'reports:original' report.pk %}" alt="{% trans 'Photo of the damage' %}">
@@ -112,4 +115,16 @@
     {% endfor %}
   </ol>
 </section>
+{% if user.is_admin_role %}
+<section class="card danger-zone">
+  <h3>{% trans "Delete report" %}</h3>
+  <p class="muted">{% trans "Remove this report permanently along with its photos, detections, duplicate children, and history. This cannot be undone." %}</p>
+  <form method="post" action="{% url 'reports:registry_admin_delete' report.pk %}"
+        onsubmit="return confirm('{% filter escapejs %}{% trans "Delete this report permanently? Its photos, detections, duplicate links, and history will be removed. This cannot be undone." %}{% endfilter %}');">{% csrf_token %}
+    <label for="delete-reason">{% trans "Reason" %}</label>
+    <textarea class="input" id="delete-reason" name="reason" rows="2" maxlength="500" required></textarea>
+    <button class="btn danger" type="submit">{% trans "Delete report permanently" %}</button>
+  </form>
+</section>
+{% endif %}
 {% endblock %}

@@ -525,3 +525,320 @@ class PhotoResponseAndBeforeAfterTests(TestCase):
         )
         self.assertContains(street_page, f'href="{pub_url}"')
         self.assertContains(street_page, f'src="{pub_url}?size=thumb"')
+
+
+class RegistryStageOneFeatureTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_geography", stdout=StringIO())
+        cls.citizen = User.objects.create_user(email="s1_c@example.test", full_name="Citizen One", role="citizen")
+        cls.other = User.objects.create_user(email="s1_o@example.test", full_name="Citizen Two", role="citizen")
+        cls.official = User.objects.create_user(
+            email="s1_m@example.test", full_name="Inspector One", role="municipal_official"
+        )
+        cls.admin = User.objects.create_user(email="s1_a@example.test", full_name="Admin One", role="admin")
+        cls.damage = DamageCatalog.objects.get(damage_code="POTHOLE")
+        cls.zone = Zone.objects.get(code="DEMO_RUSE")
+        from datetime import timedelta
+        from django.utils import timezone
+        from registry.models import Contract, ContractCategory, Contractor
+
+        cls.contractor_org = Contractor.objects.create(company_name="FixRoad Ltd", eik_bulstat="123456789")
+        cls.contractor = User.objects.create_user(
+            email="s1_k@example.test",
+            full_name="Contractor One",
+            role="contractor",
+            contractor=cls.contractor_org,
+        )
+        today = timezone.localdate()
+        cls.contract = Contract.objects.create(
+            contractor=cls.contractor_org,
+            contract_number="C-STAGE1-001",
+            valid_from=today - timedelta(days=1),
+            valid_until=today + timedelta(days=30),
+        )
+        ContractCategory.objects.create(contract=cls.contract, category=cls.damage.category)
+        buf = BytesIO()
+        Image.effect_noise((320, 320), 60).save(buf, "JPEG")
+        cls.photo = buf.getvalue()
+
+    def _make_report(self, user=None, lon=25.95, lat=43.84, idx=1, annotated_url=None):
+        report = workflow.submit(
+            (user or self.citizen).pk,
+            self.damage.pk,
+            f"POINT({lon} {lat})",
+            f"https://storage.example/patch-originals/originals/{idx:032x}",
+            f"Report {idx}",
+            zone_id=self.zone.pk,
+        )
+        if annotated_url:
+            RoadReport.objects.filter(pk=report.pk).update(annotated_image_url=annotated_url)
+            report.refresh_from_db()
+        return report
+
+    def _repair_report(self, report, control_url=None):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        workflow.moderate(self.official.pk, report.pk, "verified", "Approved")
+        today = timezone.localdate()
+        task = workflow.reserve(self.contractor.pk, report.pk, today, today + timedelta(days=3))
+        workflow.start(self.contractor.pk, task.pk)
+        item = task.repairtaskitem_set.get(report=report)
+        proof_url = f"https://storage.example/patch-originals/originals/{(9000 + task.serial):032x}"
+        attempt = workflow.submit_proof(self.contractor.pk, item.pk, proof_url, "Done")
+        workflow.inspect(self.official.pk, attempt.pk, accept_visit=True, notes="Visit ok")
+        ctrl = control_url or f"https://storage.example/patch-originals/originals/{(9500 + task.serial):032x}"
+        workflow.inspect(self.official.pk, attempt.pk, accept_visit=True, positive=True, photo=ctrl, notes="Looks good")
+        report.refresh_from_db()
+        return task, item, attempt, proof_url, ctrl
+
+    def test_spam_strikes_and_reporting_ban_in_registry(self):
+        r1 = self._make_report(idx=1)
+        r2 = self._make_report(idx=2)
+        r3 = self._make_report(idx=3)
+        r4 = self._make_report(idx=4)
+
+        self.client.force_login(self.official)
+        # Approving with is_spam=1 on decide must be refused.
+        res = self.client.post(reverse("reports:decide", args=[r1.pk]), {"action": "approve", "is_spam": "1"})
+        self.assertEqual(res.status_code, 302)
+        r1.refresh_from_db()
+        self.citizen.refresh_from_db()
+        self.assertEqual(r1.status, "submitted")
+        self.assertFalse(r1.is_spam)
+        self.assertEqual(self.citizen.spam_strikes, 0)
+
+        # Rejecting as spam via decide increments strike and records [Spam] in history.
+        self.client.post(
+            reverse("reports:decide", args=[r1.pk]),
+            {"action": "reject", "reason": "Fake photo", "is_spam": "1"},
+        )
+        r1.refresh_from_db()
+        self.citizen.refresh_from_db()
+        self.assertEqual((r1.status, r1.is_spam, self.citizen.spam_strikes), ("rejected", True, 1))
+        self.assertTrue(r1.reporthistory_set.filter(new_status="rejected", change_reason__startswith="[Spam]").exists())
+
+        # Non-spam rejection leaves is_spam=False and spam_strikes unchanged.
+        self.client.post(
+            reverse("reports:decide", args=[r4.pk]),
+            {"action": "reject", "reason": "Outside scope"},
+        )
+        r4.refresh_from_db()
+        self.citizen.refresh_from_db()
+        self.assertEqual((r4.status, r4.is_spam, self.citizen.spam_strikes), ("rejected", False, 1))
+
+        # Verifying with is_spam on registry_detail fails form validation (400).
+        bad_detail = self.client.post(
+            reverse("reports:registry_detail", args=[r2.pk]),
+            {"status": "verified", "is_spam": "on", "reason": "Contradiction"},
+        )
+        self.assertEqual(bad_detail.status_code, 400)
+        self.assertIn("is_spam", bad_detail.context["form"].errors)
+        r2.refresh_from_db()
+        self.citizen.refresh_from_db()
+        self.assertEqual((r2.status, self.citizen.spam_strikes), ("submitted", 1))
+
+        # Rejecting r2 and r3 as spam via registry_detail reaches SPAM_STRIKE_LIMIT (3).
+        for report in (r2, r3):
+            res = self.client.post(
+                reverse("reports:registry_detail", args=[report.pk]),
+                {"status": "rejected", "is_spam": "on", "reason": "Repeated spam"},
+            )
+            self.assertEqual(res.status_code, 302)
+        self.citizen.refresh_from_db()
+        self.assertEqual(self.citizen.spam_strikes, 3)
+        self.assertTrue(self.citizen.reporting_banned)
+
+        # Citizen is now blocked (403) on reports:submit.
+        self.client.force_login(self.citizen)
+        with patch("reports.views.photos.save") as mock_save:
+            blocked = self.client.post(
+                reverse("reports:submit"),
+                {
+                    "catalog": self.damage.pk,
+                    "latitude": "43.84",
+                    "longitude": "25.95",
+                    "location_accuracy": 3,
+                    "captured_at": int(time.time() * 1000),
+                    "original_image": SimpleUploadedFile("damage.jpg", self.photo, content_type="image/jpeg"),
+                },
+            )
+        self.assertEqual(blocked.status_code, 403)
+        mock_save.assert_not_called()
+
+    def test_nearby_open_reports_postgis_and_privacy(self):
+        from reports import antispam
+
+        r_pending = self._make_report(user=self.other, lon=25.95002, lat=43.84000, idx=10)
+        r_verified = self._make_report(user=self.other, lon=25.95008, lat=43.84000, idx=11)
+        workflow.moderate(self.official.pk, r_verified.pk, "verified", "Approved")
+
+        r_rejected = self._make_report(user=self.other, lon=25.95001, lat=43.84000, idx=12)
+        workflow.moderate(self.official.pk, r_rejected.pk, "rejected", "Spam", is_spam=True)
+
+        r_far = self._make_report(user=self.other, lon=25.952, lat=43.84000, idx=13)
+        r_repaired = self._make_report(user=self.other, lon=25.95001, lat=43.84000, idx=14)
+        self._repair_report(r_repaired)
+
+        found = antispam.nearby_open_reports(43.84, 25.95)
+        self.assertEqual([r.pk for r, _ in found], [r_pending.pk, r_verified.pk])
+        self.assertNotIn(r_rejected.pk, [r.pk for r, _ in found])
+        self.assertNotIn(r_far.pk, [r.pk for r, _ in found])
+        self.assertNotIn(r_repaired.pk, [r.pk for r, _ in found])
+
+        # Another citizen sees no URL or image for unverified report, public URL/image for verified report.
+        self.client.force_login(self.citizen)
+        bad = self.client.get(reverse("reports:nearby"))
+        self.assertEqual(bad.status_code, 400)
+        out_of_range = self.client.get(reverse("reports:nearby"), {"lat": "99", "lng": "25.95"})
+        self.assertEqual(out_of_range.status_code, 400)
+
+        payload = self.client.get(reverse("reports:nearby"), {"lat": "43.84", "lng": "25.95"}).json()["reports"]
+        by_id = {item["id"]: item for item in payload}
+        self.assertEqual(by_id[str(r_pending.pk)]["url"], "")
+        self.assertEqual(by_id[str(r_pending.pk)]["image"], "")
+        self.assertIn(reverse("damages:public_report", args=[r_verified.pk]), by_id[str(r_verified.pk)]["url"])
+        self.assertIn("?size=thumb", by_id[str(r_verified.pk)]["image"])
+
+        # Owner sees private URL/image for their own unverified report.
+        self.client.force_login(self.other)
+        own_payload = self.client.get(reverse("reports:nearby"), {"lat": "43.84", "lng": "25.95"}).json()["reports"]
+        own_by_id = {item["id"]: item for item in own_payload}
+        self.assertEqual(own_by_id[str(r_pending.pk)]["url"], reverse("reports:registry_detail", args=[r_pending.pk]))
+        self.assertIn("?size=thumb", own_by_id[str(r_pending.pk)]["image"])
+
+        # Submit page renders nearby notice and URL hook.
+        submit_page = self.client.get(reverse("reports:submit"))
+        self.assertContains(submit_page, 'id="nearby-notice"')
+        self.assertContains(submit_page, reverse("reports:nearby"))
+
+    def test_registry_before_after_privacy_and_headers(self):
+        unannotated = self._make_report(idx=20)
+        self._repair_report(unannotated)
+
+        page = self.client.get(reverse("reports:registry_before_after", args=[unannotated.pk]))
+        self.assertEqual(page.status_code, 200)
+        self.assertFalse(page.context["has_before_photo"])
+        self.assertTrue(page.context["has_after_photo"])
+        self.assertNotContains(page, unannotated.original_image_url)
+        self.assertEqual(self.client.get(reverse("reports:registry_before_photo", args=[unannotated.pk])).status_code, 404)
+
+        ann_url = f"https://storage.example/patch-originals/originals/{9991:032x}"
+        ctrl_url = f"https://storage.example/patch-originals/originals/{9992:032x}"
+        annotated = self._make_report(idx=21, annotated_url=ann_url)
+        self._repair_report(annotated, control_url=ctrl_url)
+
+        ok_page = self.client.get(reverse("reports:registry_before_after", args=[annotated.pk]))
+        self.assertEqual(ok_page.status_code, 200)
+        self.assertTrue(ok_page.context["has_before_photo"])
+        self.assertTrue(ok_page.context["has_after_photo"])
+        self.assertContains(ok_page, "FixRoad Ltd")
+
+        with patch("registry.photos.open_original", return_value={"Body": BytesIO(b"before"), "ContentType": "image/jpeg"}):
+            before_resp = self.client.get(reverse("reports:registry_before_photo", args=[annotated.pk]))
+        self.assertEqual(before_resp.status_code, 200)
+        self.assertEqual(before_resp["Cache-Control"], "public, max-age=86400")
+        self.assertEqual(before_resp["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(before_resp["Content-Security-Policy"], "default-src 'none'; sandbox")
+
+        with patch("registry.photos.open_original", return_value={"Body": BytesIO(b"after"), "ContentType": "image/jpeg"}):
+            after_resp = self.client.get(reverse("reports:registry_after_photo", args=[annotated.pk]))
+        self.assertEqual(after_resp.status_code, 200)
+        self.assertEqual(after_resp["Cache-Control"], "public, max-age=86400")
+        self.assertEqual(after_resp["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(after_resp["Content-Security-Policy"], "default-src 'none'; sandbox")
+
+        # Verified non-repaired report redirects to public_report; pending/spam return 404.
+        verified = self._make_report(idx=22)
+        workflow.moderate(self.official.pk, verified.pk, "verified", "Approved")
+        redir = self.client.get(reverse("reports:registry_before_after", args=[verified.pk]))
+        self.assertRedirects(redir, reverse("damages:public_report", args=[verified.pk]))
+
+        pending = self._make_report(idx=23)
+        self.assertEqual(self.client.get(reverse("reports:registry_before_after", args=[pending.pk])).status_code, 404)
+        workflow.moderate(self.official.pk, pending.pk, "rejected", "Spam", is_spam=True)
+        self.assertEqual(self.client.get(reverse("reports:registry_before_after", args=[pending.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("reports:registry_after_photo", args=[pending.pk])).status_code, 404)
+
+    def test_registry_admin_delete_cascades_recalculates_task_and_cleans_unreferenced_s3(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from registry.models import BOQItem, Notification, RepairTask
+
+        # Non-admin users get 403.
+        main = self._make_report(idx=30, lon=25.95000, lat=43.84000)
+        for user in (self.citizen, self.official):
+            self.client.force_login(user)
+            self.assertEqual(
+                self.client.post(reverse("reports:registry_admin_delete", args=[main.pk]), {"reason": "Nope"}).status_code,
+                403,
+            )
+
+        # Attach detection, BOQ item, duplicate child report, and spam strike check.
+        child = self._make_report(user=self.other, idx=31, lon=25.95002, lat=43.84000)
+        workflow.merge(self.official.pk, child.pk, main.pk, "Same pothole")
+        det = DamageDetection.objects.create(
+            report=main, catalog=self.damage, confidence=1, raw_bbox=[], estimated_repair_cost=40, is_selected=True
+        )
+        BOQItem.objects.create(detection=det, material_or_service="Asphalt", quantity=2, unit="м²", unit_rate=20)
+        User.objects.filter(pk=self.citizen.pk).update(spam_strikes=1)
+
+        # Missing reason does not delete.
+        self.client.force_login(self.admin)
+        self.client.post(reverse("reports:registry_admin_delete", args=[main.pk]), {"reason": "   "})
+        self.assertTrue(RoadReport.objects.filter(pk=main.pk).exists())
+
+        # Shared URL still referenced by an unrelated report must NOT be deleted from S3.
+        shared_url = child.original_image_url
+        keeper = self._make_report(idx=32, lon=25.95050, lat=43.84000)
+        RoadReport.objects.filter(pk=keeper.pk).update(annotated_image_url=shared_url)
+
+        with patch("reports.views.photos.delete") as mock_del:
+            res = self.client.post(
+                reverse("reports:registry_admin_delete", args=[main.pk]),
+                {"reason": "Test cleanup"},
+            )
+        self.assertEqual(res.status_code, 302)
+        self.assertFalse(RoadReport.objects.filter(pk__in=[main.pk, child.pk]).exists())
+        self.assertFalse(DamageDetection.objects.filter(pk=det.pk).exists())
+        self.assertFalse(BOQItem.objects.filter(detection_id=det.pk).exists())
+        self.assertFalse(Notification.objects.filter(related_report_id__in=[main.pk, child.pk]).exists())
+        self.citizen.refresh_from_db()
+        self.assertEqual(self.citizen.spam_strikes, 1)
+        deleted_urls = {call.args[0] for call in mock_del.call_args_list}
+        self.assertEqual(deleted_urls, {main.original_image_url})
+        self.assertNotIn(shared_url, deleted_urls)
+
+        # Multi-item RepairTask: deleting the pending item transitions the task to 'approved' for the repaired item.
+        r_a = self._make_report(idx=40, lon=25.95010, lat=43.84000)
+        r_b = self._make_report(idx=41, lon=25.95020, lat=43.84000)
+        workflow.moderate(self.official.pk, r_a.pk, "verified", "OK")
+        workflow.moderate(self.official.pk, r_b.pk, "verified", "OK")
+        deadline = timezone.now() + timedelta(days=5)
+        multi_task = workflow.assign(self.official.pk, "MULTI-1", self.contract.pk, [r_a.pk, r_b.pk], deadline)
+        workflow.start(self.contractor.pk, multi_task.pk, timezone.localdate(), timezone.localdate() + timedelta(days=2))
+        item_a = multi_task.repairtaskitem_set.get(report=r_a)
+        proof_a = f"https://storage.example/patch-originals/originals/{4401:032x}"
+        ctrl_a = f"https://storage.example/patch-originals/originals/{4402:032x}"
+        attempt_a = workflow.submit_proof(self.contractor.pk, item_a.pk, proof_a, "Done A")
+        workflow.inspect(self.official.pk, attempt_a.pk, accept_visit=True, notes="Visit ok")
+        workflow.inspect(self.official.pk, attempt_a.pk, accept_visit=True, positive=True, photo=ctrl_a, notes="Good A")
+        multi_task.refresh_from_db()
+        self.assertEqual(multi_task.status, "accepted")
+
+        with patch("reports.views.photos.delete"):
+            self.client.post(
+                reverse("reports:registry_admin_delete", args=[r_b.pk]),
+                {"reason": "Duplicate item"},
+            )
+        multi_task.refresh_from_db()
+        self.assertEqual(multi_task.status, "approved")
+
+        # Deleting the last remaining item removes the empty task too.
+        with patch("reports.views.photos.delete"):
+            self.client.post(
+                reverse("reports:registry_admin_delete", args=[r_a.pk]),
+                {"reason": "Remove final item"},
+            )
+        self.assertFalse(RepairTask.objects.filter(pk=multi_task.pk).exists())
