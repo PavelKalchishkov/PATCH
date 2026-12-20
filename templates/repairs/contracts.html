@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load static i18n %}
 {% block title %}{% trans "Contracts" %}{% endblock %}
 {% block content %}
 <section class="card">
   <h1 class="sr-only">{% trans "Contracts" %}</h1>
   <div class="section-head">
-    <div class="tabs card-tabs" role="tablist" aria-label="{% trans 'Contracts' %}">
+    <div class="tabs card-tabs" role="tablist" data-default-tab="contracts" aria-label="{% trans 'Contracts' %}">
       <button type="button" class="tab is-active" id="tab-contracts" data-tab="contracts" role="tab" aria-selected="true" aria-controls="panel-contracts" tabindex="0">
         {% trans "Contracts" %} <span class="tab-count">{{ contracts|length }}</span>
       </button>
@@ -125,43 +125,5 @@
 </section>
 {% endblock %}
 {% block extra_js %}
-<script>
-  (function () {
-    const buttons = [...document.querySelectorAll('[data-tab]')];
-    const panels = [...document.querySelectorAll('[data-tab-panel]')];
-    const actions = [...document.querySelectorAll('[data-tab-action]')];
-    function selectTab(name, pushUrl = false, focusTab = false) {
-      buttons.forEach((btn) => {
-        const active = btn.dataset.tab === name;
-        btn.classList.toggle('is-active', active);
-        btn.setAttribute('aria-selected', active ? 'true' : 'false');
-        btn.tabIndex = active ? 0 : -1;
-        if (active && focusTab) btn.focus();
-      });
-      panels.forEach((panel) => { panel.hidden = panel.dataset.tabPanel !== name; });
-      actions.forEach((el) => { el.hidden = el.dataset.tabAction !== name; });
-      if (pushUrl && history.replaceState) {
-        const url = new URL(location.href);
-        if (name === 'contracts') url.searchParams.delete('tab');
-        else url.searchParams.set('tab', name);
-        history.replaceState(null, '', url);
-      }
-    }
-    buttons.forEach((btn, index) => {
-      btn.addEventListener('click', () => selectTab(btn.dataset.tab, true));
-      btn.addEventListener('keydown', (event) => {
-        let targetIndex = null;
-        if (event.key === 'ArrowRight') targetIndex = (index + 1) % buttons.length;
-        else if (event.key === 'ArrowLeft') targetIndex = (index - 1 + buttons.length) % buttons.length;
-        else if (event.key === 'Home') targetIndex = 0;
-        else if (event.key === 'End') targetIndex = buttons.length - 1;
-        if (targetIndex === null) return;
-        event.preventDefault();
-        selectTab(buttons[targetIndex].dataset.tab, true, true);
-      });
-    });
-    const initial = new URLSearchParams(location.search).get('tab');
-    if (initial === 'contractors') selectTab('contractors');
-  })();
-</script>
+<script src="{% static 'js/tabs.js' %}"></script>
 {% endblock %}

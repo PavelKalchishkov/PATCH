@@ -33,7 +33,30 @@ from reports.views import private_photo_response
 
 
 def public_map(request):
-    return render(request, "damages/map.html")
+    map_config = {
+        "mapUrl": reverse("damages:map_geojson"),
+        "zonesUrl": reverse("damages:zones_geojson"),
+        "text": {
+            "roadReport": _("Road report"),
+            "wholeReport": _("See the whole report"),
+            "photo": _("Photo of the damage"),
+            "reason": _("Reason (required to reject)"),
+            "approve": _("Approve"),
+            "reserve": _("Reserve"),
+            "reject": _("Reject"),
+            "markSpam": _("Mark as spam (counts toward reporting ban)"),
+            "notReviewed": _("An inspector hasn't checked this report yet. The photo appears after approval."),
+            "unnamed": _("Unnamed location"),
+            "empty": _("No registered problems on the map yet."),
+            "emptyZone": _("No reports match the zone filter."),
+            "emptyFilter": {
+                "open": _("No unrepaired road problems right now."),
+                "fixed": _("No repaired road problems yet."),
+                "review": _("Nothing is waiting for review. Every report has been verified or rejected."),
+            },
+        },
+    }
+    return render(request, "damages/map.html", {"map_config": map_config})
 
 
 REGISTER_PAGE_SIZE = 50
@@ -218,8 +241,21 @@ def catalog_list(request):
         entry_categories = list(dict.fromkeys(entry.category for entry in entries))
         for entry in entries:
             entry.rate_with_vat = (entry.rate * Decimal("1.20")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    catalog_notes = {
+        "custom": _("✓ Custom price in use"),
+        "base": _("Base price in use"),
+        "none": _("No price yet"),
+        "typing": _("Not saved yet: will be used instead of the base price"),
+        "removing": _("Not saved yet: custom price will be removed"),
+        "invalid": _("Not saved: enter a price of 0 or more."),
+        "saving": _("Saving…"),
+        "saved": _("Prices saved."),
+        "sessionExpired": _("Your session expired. Reload the page and sign in again."),
+        "failed": _("Not saved. Check your connection and try again."),
+    }
     return render(request, "damages/catalog.html", {
         "items": items, "book": book, "entries": entries, "entry_categories": entry_categories,
+        "catalog_notes": catalog_notes,
     })
 
 

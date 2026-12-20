@@ -1,5 +1,7 @@
 (() => {
-  const {saveUrl, deleteUrl, contentsUrl, maxPoints = 2000, text: T} = window.ZONE_EDITOR;
+  const cfgEl = document.getElementById('zone-editor-config');
+  const config = cfgEl ? JSON.parse(cfgEl.textContent) : window.ZONE_EDITOR;
+  const {saveUrl, deleteUrl, contentsUrl, maxPoints = 2000, text: T} = config;
   const el = id => document.getElementById(id);
   const saveButton = el('zone-save');
   const zones = JSON.parse(el('zone-data').textContent);
@@ -221,7 +223,7 @@
   }
 
   function renderLists() {
-    zones.features.sort((a, b) => a.properties.name.localeCompare(b.properties.name, 'bg'));
+    zones.features.sort((a, b) => a.properties.name.localeCompare(b.properties.name, document.documentElement.lang || 'bg'));
     el('zone-count').textContent = zones.features.length;
     el('zone-empty').hidden = zones.features.length > 0;
     el('zone-list').replaceChildren(...zones.features.map(f => listItem(PatchZones.title(f.properties),

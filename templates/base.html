@@ -22,7 +22,7 @@
       <img class="brand-mark" src="{% static 'img/logo-mark.png' %}" alt="" aria-hidden="true">
       <span class="brand-text">
         <img class="brand-wordmark" src="{% static 'img/logo-wordmark.png' %}" alt="PATCH">
-        <span class="brand-tagline">{% if LANGUAGE_CODE == "bg" %}СИСТЕМА ЗА ПЪТНИ СИГНАЛИ{% else %}ROAD SIGNAL SYSTEM{% endif %}</span>
+        <span class="brand-tagline">{% trans "ROAD SIGNAL SYSTEM" %}</span>
       </span>
     </a>
     <button type="button" class="menu-toggle" aria-controls="site-menu" aria-expanded="false"
@@ -135,65 +135,7 @@
     <img class="footer-mark" src="{% static 'img/logo-mark.png' %}" alt="" aria-hidden="true">
     <span>PATCH · {% trans "Road Inspector & Registry" %}</span>
   </footer>
-  <script>
-    // Highlight the nav link for the current page.
-    document.querySelectorAll('.nav a, .account-menu-links a').forEach(function (a) {
-      if (a.pathname === window.location.pathname) {
-        a.classList.add('active');
-        a.setAttribute('aria-current', 'page');
-      }
-    });
-
-    // Phone menu: the button opens and closes it; Escape, a tap outside or a link tap closes it.
-    (function () {
-      const bar = document.querySelector('.topbar');
-      const toggle = bar.querySelector('.menu-toggle');
-      const accountMenu = bar.querySelector('.account-menu');
-      function setOpen(open) {
-        bar.classList.toggle('menu-open', open);
-        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-        if (!open && accountMenu) accountMenu.open = false;
-      }
-      toggle.addEventListener('click', () => setOpen(!bar.classList.contains('menu-open')));
-      document.addEventListener('keydown', (event) => {
-        if (event.key !== 'Escape') return;
-        if (accountMenu?.open) {
-          accountMenu.open = false;
-          accountMenu.querySelector('summary').focus();
-        } else if (bar.classList.contains('menu-open')) {
-          setOpen(false);
-          toggle.focus();
-        }
-      });
-      document.addEventListener('click', (event) => {
-        if (accountMenu?.open && !accountMenu.contains(event.target)) accountMenu.open = false;
-        if (bar.classList.contains('menu-open') && !bar.contains(event.target)) setOpen(false);
-      });
-      bar.querySelectorAll('.site-menu a').forEach((link) => link.addEventListener('click', () => setOpen(false)));
-      // Back on a wide screen, the menu is always shown, so drop the "open" state.
-      window.matchMedia('(min-width: 861px)').addEventListener('change', (event) => { if (event.matches) setOpen(false); });
-    })();
-
-    // Make every row in a .click-row table open its link, not just the link text.
-    (function () {
-      function rowLink(event) {
-        const row = event.target.closest('tr.click-row');
-        if (!row || event.target.closest('a, button, input, select, textarea, label, form')) return null;
-        if (window.getSelection && String(window.getSelection())) return null;
-        return row.querySelector('a.row-cover');
-      }
-      document.addEventListener('click', function (event) {
-        const link = rowLink(event);
-        if (!link) return;
-        if (event.ctrlKey || event.metaKey || event.shiftKey) window.open(link.href, '_blank');
-        else window.location.href = link.href;
-      });
-      document.addEventListener('auxclick', function (event) {
-        const link = event.button === 1 && rowLink(event);
-        if (link) window.open(link.href, '_blank');
-      });
-    })();
-  </script>
+  <script src="{% static 'js/base.js' %}"></script>
   {% block extra_js %}{% endblock %}
 </body>
 </html>

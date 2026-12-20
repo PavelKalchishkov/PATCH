@@ -1252,4 +1252,6 @@ BG = {
     "Report location map": "Карта на местоположението на сигнала",
     "Loading photo…": "Зареждане на снимката…",
     "The photo could not be loaded.": "Снимката не можа да бъде заредена.",
+    "ROAD SIGNAL SYSTEM": "СИСТЕМА ЗА ПЪТНИ СИГНАЛИ",
+    "Review incoming reports, handle spam and duplicates, set priority and prepare a repair estimate (BOQ).": "Преглеждайте постъпилите сигнали, обработвайте спам и дубликати, определяйте приоритет и изготвяйте КСС за ремонт.",
 }

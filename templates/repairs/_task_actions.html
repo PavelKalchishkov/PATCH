@@ -19,7 +19,7 @@
     {% endif %}
     {% if task.stage == "reserved" and task.status != "accepted" %}
       <form method="post" action="{% url 'repairs:release' task.pk %}"
-            onsubmit="return confirm('{% filter escapejs %}{% trans "Cancel this reservation? The report becomes available to others." %}{% endfilter %}');">{% csrf_token %}
+            data-confirm="{% trans 'Cancel this reservation? The report becomes available to others.' %}">{% csrf_token %}
         <button class="btn ghost" type="submit">{% trans "Cancel reservation" %}</button>
       </form>
     {% endif %}

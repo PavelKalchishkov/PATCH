@@ -643,45 +643,56 @@ class FrontendAndCatalogStageTwoTests(TestCase):
         self.assertTrue(any("POTHOLE: None -> 42.50" in line for line in logs.output))
 
     def test_submit_map_editor_street_and_register_stage_two_fixes(self):
+        from pathlib import Path
+        from django.conf import settings
         from reports import photo_quality
 
-        # submit.html exposes server photo quality thresholds, null-blob guard, and keeps lastFix on retake.
+        js_dir = Path(settings.BASE_DIR) / "static/js"
+
+        # submit.html exposes server photo quality thresholds and loads external report_submit.js.
         self.client.force_login(self.citizen)
         submit_page = self.client.get(reverse("reports:submit"))
         self.assertEqual(submit_page.status_code, 200)
         self.assertEqual(submit_page.context["photo_quality"], photo_quality.client_thresholds())
         self.assertContains(submit_page, 'id="photo-quality-config"')
-        self.assertContains(submit_page, "if (!blob)")
-        self.assertNotContains(submit_page, "lastFix = null;")
+        self.assertContains(submit_page, 'id="submit-report-config"')
+        submit_js = (js_dir / "report_submit.js").read_text(encoding="utf-8")
+        self.assertIn("if (!blob)", submit_js)
+        self.assertNotIn("lastFix = null;", submit_js)
 
-        # map.html escapes quotes, uses DocumentFragment, clears markers, and retries loadZones.
+        # map.html loads external public_map.js with quote escaping, DocumentFragment, marker clearing, and loadZones retry.
         map_page = self.client.get(reverse("damages:map"))
         self.assertEqual(map_page.status_code, 200)
-        self.assertContains(map_page, ".replaceAll('\"', '&quot;')")
-        self.assertContains(map_page, "document.createDocumentFragment()")
-        self.assertContains(map_page, "markerLayer.clearLayers();")
-        self.assertContains(map_page, "() => { load(); loadZones(); }")
+        self.assertContains(map_page, 'id="public-map-config"')
+        map_js = (js_dir / "public_map.js").read_text(encoding="utf-8")
+        self.assertIn(".replaceAll('\"', '&quot;')", map_js)
+        self.assertIn("document.createDocumentFragment()", map_js)
+        self.assertIn("markerLayer.clearLayers();", map_js)
+        self.assertIn("() => { load(); loadZones(); }", map_js)
 
-        # zone_editor.html exposes maxPoints and client validation messages.
+        # zone_editor.html exposes JSON editor config with maxPoints and client validation messages.
         self.client.force_login(self.admin)
         editor_page = self.client.get(reverse("damages:zone_editor"))
         self.assertEqual(editor_page.status_code, 200)
-        self.assertContains(editor_page, "maxPoints: 2000")
-        self.assertContains(editor_page, "tooManyPoints:")
-        self.assertContains(editor_page, "selfIntersects:")
+        self.assertContains(editor_page, 'id="zone-editor-config"')
+        self.assertContains(editor_page, '"maxPoints": 2000')
+        self.assertContains(editor_page, '"tooManyPoints":')
+        self.assertContains(editor_page, '"selfIntersects":')
 
-        # stat_street.html guards fitBounds with bounds.isValid().
+        # stat_street.js guards fitBounds with bounds.isValid().
         west = Zone.objects.get(code="DEMO_RUSE")
         street_page = self.client.get(reverse("damages:stat_without_street", args=[west.pk]))
         self.assertEqual(street_page.status_code, 200)
-        self.assertContains(street_page, "if (bounds.isValid()) map.fitBounds(")
+        street_js = (js_dir / "stat_street.js").read_text(encoding="utf-8")
+        self.assertIn("if (bounds.isValid()) map.fitBounds(", street_js)
 
-        # register.html marks contractor fields for dynamic toggling.
+        # register.html marks contractor fields and loads register.js.
         self.client.logout()
         reg_page = self.client.get(reverse("accounts:register"))
         self.assertEqual(reg_page.status_code, 200)
         self.assertContains(reg_page, '<div class="form-field" data-contractor-field>', count=3)
-        self.assertContains(reg_page, "syncContractorFields")
+        reg_js = (js_dir / "register.js").read_text(encoding="utf-8")
+        self.assertIn("syncContractorFields", reg_js)
 
 
 class AccessibilityAndMobileStageThreeTests(TestCase):
@@ -735,11 +746,12 @@ class AccessibilityAndMobileStageThreeTests(TestCase):
         west_street = self.west.street_set.get()
         street_page = self.client.get(reverse("damages:stat_street", args=[self.west.pk, west_street.pk]))
         self.assertContains(street_page, 'id="street-map" class="map street-map" role="region" aria-label="')
-        # Photo preview dialog has loading/error states (in Bulgarian by default).
+        # Photo preview dialog has loading/error states (in Bulgarian by default) and loads external JS.
         self.assertContains(street_page, "street-photo-status")
         self.assertContains(street_page, 'data-loading="Зареждане на снимката…"')
         self.assertContains(street_page, 'data-error="Снимката не можа да бъде заредена."')
-        self.assertContains(street_page, "image.addEventListener('error'")
+        preview_js = (Path(settings.BASE_DIR) / "static/js/street_photo_preview.js").read_text(encoding="utf-8")
+        self.assertIn("image.addEventListener('error'", preview_js)
 
         # Submit page map aria-label.
         self.client.force_login(self.citizen)
@@ -753,20 +765,22 @@ class AccessibilityAndMobileStageThreeTests(TestCase):
         self.assertNotContains(editor_page, "<h3")
         self.assertContains(editor_page, 'id="zone-map" class="map" role="region" aria-label="')
 
-        # Catalog: h1, ARIA tabpanel + keyboard nav, data-label on unit & technique.
+        # Catalog: h1, ARIA tabpanel + keyboard nav via tabs.js, data-label on unit & technique.
+        tabs_js = (Path(settings.BASE_DIR) / "static/js/tabs.js").read_text(encoding="utf-8")
+        self.assertIn("ArrowRight", tabs_js)
         catalog_page = self.client.get(reverse("damages:catalog"))
         self.assertContains(catalog_page, "<h1", count=1)
         self.assertContains(catalog_page, 'role="tabpanel"', count=2)
         self.assertContains(catalog_page, 'aria-controls="panel-catalog"')
-        self.assertContains(catalog_page, "ArrowRight")
+        self.assertContains(catalog_page, 'data-default-tab="catalog"')
         self.assertContains(catalog_page, f"<td>{self.pothole.name}</td>", html=True)
 
-        # Contracts: sr-only h1 + ARIA tabpanel + keyboard nav.
+        # Contracts: sr-only h1 + ARIA tabpanel + keyboard nav via tabs.js.
         contracts_page = self.client.get(reverse("repairs:contracts"))
         self.assertContains(contracts_page, '<h1 class="sr-only">')
         self.assertContains(contracts_page, 'role="tabpanel"', count=2)
         self.assertContains(contracts_page, 'aria-controls="panel-contracts"')
-        self.assertContains(contracts_page, "ArrowRight")
+        self.assertContains(contracts_page, 'data-default-tab="contracts"')
 
         # Universal estimate uses <nav class="tabs"> rather than invalid role="tablist" for links.
         est_page = self.client.get(reverse("reports:universal_estimate", args=[report.pk]))
@@ -779,3 +793,127 @@ class AccessibilityAndMobileStageThreeTests(TestCase):
         self.assertIn("100dvh", css)
         self.assertIn("66dvh", css)
         self.assertEqual(css.count("@media (max-width: 860px)"), 1)
+
+
+class FrontendSecurityAndI18nStageFourTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_patch", stdout=StringIO())
+        call_command("seed_geography", stdout=StringIO())
+        cls.admin = User.objects.get(email="admin@patch.local")
+        cls.official = User.objects.get(email="inspector@patch.local")
+        cls.citizen = User.objects.get(email="citizen@patch.local")
+        cls.pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
+        cls.west = Zone.objects.get(code="DEMO_RUSE")
+
+    def test_csp_sri_no_inline_scripts_styles_or_query_cache_busting(self):
+        import re
+
+        report = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.95, 43.84, srid=4326), "https://private.example/csp-1"
+        )
+        workflow.moderate(self.official.pk, report.pk, "verified", "OK")
+        west_street = self.west.street_set.get()
+
+        leaflet_css_sri = 'integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="'
+        leaflet_js_sri = 'integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="'
+        inline_script_re = re.compile(r"<script(?![^>]*\bsrc=)(?![^>]*type=['\"]application/json['\"])[^>]*>", re.I)
+
+        self.client.force_login(self.admin)
+        pages = [
+            (reverse("home"), False),
+            (reverse("damages:map"), True),
+            (reverse("damages:register"), False),
+            (reverse("damages:catalog"), False),
+            (reverse("damages:zone_editor"), True),
+            (reverse("damages:heatmap"), True),
+            (reverse("damages:stat_zone", args=[self.west.pk]), False),
+            (reverse("damages:stat_street", args=[self.west.pk, west_street.pk]), True),
+            (reverse("damages:public_report", args=[report.pk]), True),
+            (reverse("repairs:contracts"), False),
+            (reverse("accounts:users"), False),
+            ("/nonexistent-page-for-csp-check/", False),
+        ]
+        for url, uses_leaflet in pages:
+            with self.subTest(url=url):
+                res = self.client.get(url)
+                csp = res.headers.get("Content-Security-Policy", "")
+                self.assertIn("script-src 'self' https://unpkg.com", csp)
+                self.assertNotIn("script-src 'self' 'unsafe-inline'", csp)
+                html = res.content.decode("utf-8")
+                self.assertIsNone(inline_script_re.search(html), f"Found inline script on {url}")
+                self.assertNotIn("<style", html.lower())
+                self.assertNotIn("onsubmit=", html.lower())
+                self.assertNotIn("onclick=", html.lower())
+                self.assertNotIn("javascript:", html.lower())
+                self.assertNotIn("?v=", html)
+                if uses_leaflet:
+                    self.assertIn(leaflet_css_sri, html)
+                    self.assertIn(leaflet_js_sri, html)
+                    self.assertIn('crossorigin=""', html)
+
+        self.client.force_login(self.citizen)
+        submit_res = self.client.get(reverse("reports:submit"))
+        submit_html = submit_res.content.decode("utf-8")
+        self.assertIsNone(inline_script_re.search(submit_html))
+        self.assertIn(leaflet_css_sri, submit_html)
+        self.assertIn(leaflet_js_sri, submit_html)
+
+    def test_osm_attribution_safe_window_open_locale_and_fill_bg(self):
+        import importlib.util
+        from pathlib import Path
+        from django.conf import settings
+
+        js_dir = Path(settings.BASE_DIR) / "static/js"
+        for name in ("public_map.js", "report_mini_map.js", "report_submit.js", "stat_street.js", "heatmap.js", "zone_editor.js"):
+            with self.subTest(js=name):
+                src = (js_dir / name).read_text(encoding="utf-8")
+                self.assertIn("OpenStreetMap contributors", src)
+
+        base_js = (js_dir / "base.js").read_text(encoding="utf-8")
+        self.assertIn("'noopener,noreferrer'", base_js)
+        self.assertEqual(base_js.count("window.open("), base_js.count("'noopener,noreferrer'"))
+
+        editor_js = (js_dir / "zone_editor.js").read_text(encoding="utf-8")
+        self.assertIn("document.documentElement.lang", editor_js)
+        self.assertNotIn("localeCompare(b.properties.name, 'bg')", editor_js)
+
+        heatmap_js = (js_dir / "heatmap.js").read_text(encoding="utf-8")
+        self.assertIn("€", heatmap_js)
+        self.assertNotIn("style: 'currency'", heatmap_js)
+
+        # Verify fill_bg.quote escapes newlines literally instead of emitting raw newlines.
+        spec = importlib.util.spec_from_file_location("fill_bg", Path(settings.BASE_DIR) / "locale/fill_bg.py")
+        fill_bg = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(fill_bg)
+        self.assertEqual(fill_bg.quote("line1\nline2"), '"line1\\nline2"')
+
+    def test_uniform_eur_suffix_and_translated_brand_tagline(self):
+        from decimal import Decimal
+        from registry.models import DamageDetection
+
+        report = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.95, 43.84, srid=4326), "https://private.example/eur-1"
+        )
+        DamageDetection.objects.create(
+            report=report, catalog=self.pothole, is_selected=True, confidence=1, raw_bbox=[],
+            is_confirmed_by_human=True, estimated_repair_cost=Decimal("12.50"),
+        )
+        workflow.moderate(self.official.pk, report.pk, "verified", "OK")
+
+        reg_page = self.client.get(reverse("damages:register"))
+        self.assertContains(reg_page, "12,50 €")
+        self.assertNotContains(reg_page, "€ 12")
+
+        zone_page = self.client.get(reverse("damages:stat_zone", args=[self.west.pk]))
+        self.assertContains(zone_page, "12,50 €")
+
+        self.client.cookies["django_language"] = "bg"
+        bg_home = self.client.get(reverse("home"))
+        self.assertContains(bg_home, "СИСТЕМА ЗА ПЪТНИ СИГНАЛИ")
+        self.assertNotContains(bg_home, "computer-vision")
+
+        self.client.cookies["django_language"] = "en"
+        en_home = self.client.get(reverse("home"))
+        self.assertContains(en_home, "ROAD SIGNAL SYSTEM")
+        self.assertNotContains(en_home, "computer-vision")

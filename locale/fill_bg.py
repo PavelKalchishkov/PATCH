@@ -1,7 +1,7 @@
 """Copy translations from bg_translations.py into the Bulgarian .po file.
 
 Usage (from the project root):
-    python manage.py makemessages -l bg --ignore=.venv --ignore=_*
+    python manage.py makemessages -l bg --ignore=.venv --ignore=sent_emails --ignore=staticfiles
     python locale/fill_bg.py
     python manage.py compilemessages -l bg
 """
@@ -21,7 +21,7 @@ def unquote(block):
 
 
 def quote(text):
-    return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\n") + '"'
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
 
 
 def field(entry, name):

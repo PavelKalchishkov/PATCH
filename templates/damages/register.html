@@ -20,7 +20,7 @@
         </td>
         <td data-label="{{ damages_label }}">{{ report.catalog.name }}</td>
         <td data-label="{{ priority_label }}">{{ report.priority_label }}</td>
-        <td data-label="{{ cost_label }}">{% if report.cost is not None %}€ {{ report.cost }}{% else %}—{% endif %}</td>
+        <td data-label="{{ cost_label }}">{% if report.cost is not None %}{{ report.cost|floatformat:2 }} €{% else %}—{% endif %}</td>
         <td data-label="{{ status_label }}"><span class="badge {{ report.public_status.0 }}">{{ report.public_status.1 }}</span></td>
         <td data-label="{{ submitted_label }}">{{ report.created_at|date:"d.m.Y" }}</td>
       </tr>

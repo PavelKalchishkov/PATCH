@@ -25,7 +25,7 @@ from accounts.mixins import role_required
 from accounts.models import SPAM_STRIKE_LIMIT, User, UserRole
 from damages.statistics import etag_matches
 from reports import antispam, photo_quality
-from reports.forms import DuplicateConfirmationForm, RegistryReviewForm, ReportSubmitForm
+from reports.forms import DuplicateConfirmationForm, MAX_PHOTO_AGE_SECONDS, RegistryReviewForm, ReportSubmitForm
 from registry import estimates, photos, workflow
 from registry.geography import nearby_streets
 from registry.models import AWAITING_REVIEW as REGISTRY_AWAITING_REVIEW
@@ -113,6 +113,55 @@ def submit_report(request):
     ip = antispam.client_ip(request)
     block, quota = _reporting_block(request.user, ip=ip)
     form = ReportSubmitForm(request.POST or None, request.FILES or None)
+    submit_config = {
+        "zonesUrl": reverse("damages:zones_geojson"),
+        "geocodeUrl": reverse("reports:geocode"),
+        "nearbyUrl": reverse("reports:nearby"),
+        "maxPhotoAgeMs": MAX_PHOTO_AGE_SECONDS * 1000,
+        "blocked": bool(block),
+        "text": {
+            "starting": _("Starting the camera…"),
+            "insecure": _("The camera and location only work over a secure connection (HTTPS). Open PATCH through its https:// address."),
+            "unsupported": _("This browser can't use the camera. Try a current version of Chrome, Safari, Firefox or Edge."),
+            "cameraBlocked": _("Camera access is blocked. Allow the camera for this site in your browser settings, then reload the page."),
+            "noCamera": _("No camera was found on this device."),
+            "cameraBusy": _("The camera is being used by another app. Close it and reload the page."),
+            "cameraFailed": _("The camera couldn't be started. Reload the page to try again."),
+            "locating": _("Getting your location…"),
+            "located": _("Location found (± {m} m)."),
+            "photoLocated": _("Photo taken here (± {m} m)."),
+            "waitingFix": _("Photo taken. Waiting for your location…"),
+            "locationBlocked": _("Location access is blocked. Allow location for this site in your browser settings, then reload the page."),
+            "locationFailed": _("Your location couldn't be found. Turn on location services, step outside if you can, and retake the photo."),
+            "noPhoto": _("Take a photo of the damage with the camera."),
+            "noLocation": _("Your location wasn't captured. Allow location access and take the photo again."),
+            "tooOld": _("The photo is too old. Take a new photo and send the report right away."),
+            "sending": _("Sending…"),
+            "outside": _("Outside registered zones"),
+            "choose": _("Choose a zone covering this location."),
+            "chooseStreet": _("Choose the street where the damage is located."),
+            "lookupFailed": _("Zone lookup failed. Please retry."),
+            "catalog": _("Choose a damage type."),
+            "zoneClosed": _("This zone is closed for new reports."),
+            "zoneInside": _("You are in a registered zone: {zone}"),
+            "zoneOutside": _("You are not in a registered zone. You can still send a report, but it might not be a priority or might not be approved."),
+            "photoOutside": _("This place is not a registered zone. The report might not be a priority or might not be approved."),
+            "nearbyTitle": _("Possible duplicate nearby"),
+            "nearbyBody": _("There are already open reports close to this location. Check them before sending a duplicate."),
+            "nearbyYours": _("Your report"),
+            "nearbyView": _("View report"),
+            "nearbyMeters": _("{m} m away"),
+            "photoFailed": _("The photo couldn't be read. Please take it again."),
+            "photoTooLarge": _("The photo file is too large (maximum 10 MB). Please take it again."),
+            "photoProblem": {
+                "too_small": _("The photo is too small. Take it with the camera on this page."),
+                "too_dark": _("The photo is too dark. Make sure nothing covers the camera and there is enough light, then take it again."),
+                "too_bright": _("The photo is almost white. Don't point the camera at the sun or a bright light, then take it again."),
+                "blank": _("The photo looks blank, with no detail. Point the camera at the road damage and take it again."),
+                "blurry": _("The photo is too blurry. Hold the phone still for a moment and take it again."),
+            },
+        },
+    }
     context = {
         "form": form,
         # Not "block": inside {% block %} tags Django already uses that name.
@@ -122,6 +171,7 @@ def submit_report(request):
         "unverified_notice": not request.user.email_verified and not antispam.is_exempt(request.user),
         "limits": {"hour": antispam.HOURLY_LIMIT, "day": antispam.DAILY_LIMIT},
         "photo_quality": photo_quality.client_thresholds(),
+        "submit_config": submit_config,
     }
     if request.method != "POST":
         return render(request, "reports/submit.html", context)

@@ -7,7 +7,7 @@
   <div class="auth-brand">
     <img class="auth-brand-mark" src="{% static 'img/logo-mark.png' %}" alt="" aria-hidden="true">
     <img class="auth-brand-wordmark" src="{% static 'img/logo-wordmark.png' %}" alt="PATCH">
-    <span class="auth-brand-tagline">{% if LANGUAGE_CODE == "bg" %}СИСТЕМА ЗА ПЪТНИ СИГНАЛИ{% else %}ROAD SIGNAL SYSTEM{% endif %}</span>
+    <span class="auth-brand-tagline">{% trans "ROAD SIGNAL SYSTEM" %}</span>
   </div>
   <h2>{% trans "Create a PATCH account" %}</h2>
   <p class="muted">{% trans "Citizens report damage, contractors repair it. Inspector access has to be approved by an administrator." %}</p>
@@ -26,22 +26,5 @@
 </section>
 {% endblock %}
 {% block extra_js %}
-<script>
-  (() => {
-    const roleSelect = document.getElementById('id_role');
-    if (!roleSelect) return;
-    const contractorFields = [...document.querySelectorAll('[data-contractor-field]')];
-    const companyInput = document.getElementById('id_company_name');
-    function syncContractorFields() {
-      const isContractor = roleSelect.value === 'contractor';
-      for (const wrapper of contractorFields) {
-        const hasErrors = Boolean(wrapper.querySelector('.errorlist'));
-        wrapper.hidden = !isContractor && !hasErrors;
-      }
-      if (companyInput) companyInput.required = isContractor;
-    }
-    roleSelect.addEventListener('change', syncContractorFields);
-    syncContractorFields();
-  })();
-</script>
+<script src="{% static 'js/register.js' %}"></script>
 {% endblock %}

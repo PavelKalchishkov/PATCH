@@ -7,7 +7,7 @@
   <div class="auth-brand">
     <img class="auth-brand-mark" src="{% static 'img/logo-mark.png' %}" alt="" aria-hidden="true">
     <img class="auth-brand-wordmark" src="{% static 'img/logo-wordmark.png' %}" alt="PATCH">
-    <span class="auth-brand-tagline">{% if LANGUAGE_CODE == "bg" %}СИСТЕМА ЗА ПЪТНИ СИГНАЛИ{% else %}ROAD SIGNAL SYSTEM{% endif %}</span>
+    <span class="auth-brand-tagline">{% trans "ROAD SIGNAL SYSTEM" %}</span>
   </div>
   <h2>{% trans "Sign in" %}</h2>
   <p class="muted">{% trans "Use the email address you registered with." %}</p>

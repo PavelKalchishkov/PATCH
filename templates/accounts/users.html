@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load static i18n %}
 {% block title %}{% trans "Users" %}{% endblock %}
 {% block content %}
 {% if pending %}
@@ -18,7 +18,7 @@
           <button class="btn ghost btn-sm" type="submit">{% trans "Decline" %}</button>
         </form>
         <form method="post" action="{% url 'accounts:review_request' account.id 'approve' %}"
-              onsubmit="return confirm('{% filter escapejs %}{% blocktrans with name=account.full_name %}Give {{ name }} inspector access?{% endblocktrans %}{% endfilter %}');">{% csrf_token %}
+              data-confirm="{% blocktrans with name=account.full_name %}Give {{ name }} inspector access?{% endblocktrans %}">{% csrf_token %}
           <button class="btn btn-sm" type="submit">{% blocktrans with role=account.get_requested_role_display %}Approve as {{ role }}{% endblocktrans %}</button>
         </form>
       </div>
@@ -48,7 +48,8 @@
           {% if account == user %}
             {{ account.get_role_display }} <span class="muted small">({% trans "you" %})</span>
           {% else %}
-          <form class="role-form" method="post" action="{% url 'accounts:change_role' account.id %}">{% csrf_token %}
+          <form class="role-form" method="post" action="{% url 'accounts:change_role' account.id %}"
+                data-confirm-role="{% trans 'Change this account to {role}?' %}">{% csrf_token %}
             <select name="role" aria-label="{% blocktrans with name=account.full_name %}Role for {{ name }}{% endblocktrans %}" data-current="{{ account.role }}">
               {% for value, label in roles %}
                 <option value="{{ value }}" {% if value == account.role %}selected{% endif %}>{{ label }}</option>
@@ -66,7 +67,7 @@
           <span class="strikes {% if account.reporting_banned %}is-banned{% endif %}">{{ account.spam_strikes }} / {{ strike_limit }}</span>
           {% if account.spam_strikes %}
           <form method="post" action="{% url 'accounts:reset_strikes' account.id %}" style="display:inline"
-                onsubmit="return confirm('{% filter escapejs %}{% trans "Reset this person's spam strikes? They'll be able to report again." %}{% endfilter %}');">{% csrf_token %}
+                data-confirm="{% trans "Reset this person's spam strikes? They'll be able to report again." %}">{% csrf_token %}
             <button class="btn ghost btn-sm" type="submit">{% trans "Reset" %}</button>
           </form>
           {% endif %}
@@ -100,20 +101,5 @@
 </section>
 {% endblock %}
 {% block extra_js %}
-<script>
-  const changeRoleTo = "{% filter escapejs %}{% trans 'Change this account to {role}?' %}{% endfilter %}";
-  // Show "Save" only once the role picker actually differs from the saved role,
-  // and confirm before handing out the powerful roles.
-  document.querySelectorAll('.role-form').forEach(function (form) {
-    const select = form.querySelector('select');
-    const save = form.querySelector('button');
-    select.addEventListener('change', function () {
-      save.hidden = select.value === select.dataset.current;
-    });
-    form.addEventListener('submit', function (event) {
-      const label = select.options[select.selectedIndex].text;
-      if (!confirm(changeRoleTo.replace('{role}', label))) event.preventDefault();
-    });
-  });
-</script>
+<script src="{% static 'js/users.js' %}"></script>
 {% endblock %}

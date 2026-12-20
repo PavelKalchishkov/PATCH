@@ -12,6 +12,7 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
 from django.http import HttpResponse, HttpResponseNotModified, JsonResponse
 from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_GET, require_POST
 
@@ -94,10 +95,70 @@ def zone_editor(request):
     suggestions = json.loads(source.read_text(encoding="utf-8")) if source.exists() else _collection([])
     taken = {name.casefold() for name in Zone.objects.values_list("name_bg", flat=True)}
     suggestions["features"] = [f for f in suggestions["features"] if f["properties"]["name"].casefold() not in taken]
+    editor_config = {
+        "saveUrl": reverse("damages:save_zone"),
+        "deleteUrl": reverse("damages:delete_zone", args=[0]),
+        "contentsUrl": reverse("damages:zone_contents", args=[0]),
+        "maxPoints": MAX_POINTS,
+        "text": {
+            "dangerTitle": _("Delete “{name}” and everything in it?"),
+            "dangerType": _("To confirm, type the zone name: {name}"),
+            "danger": {
+                "reports": _("Reports, with their history, estimates and repair proofs: {n}"),
+                "elsewhere": _("Of those, reports in other zones that are duplicates of reports here: {n}"),
+                "streets": _("Streets: {n}"),
+                "tasks_deleted": _("Repair tasks: {n}"),
+                "tasks_changed": _("Repair tasks that stay but lose reports: {n}"),
+            },
+            "newTitle": _("New zone"),
+            "editTitle": _("Edit zone"),
+            "defaultName": _("Zone {n}"),
+            "drawingFree": _("Click on the map to place the corners ({n} placed)."),
+            "closeHint": _("Click the large point to close the shape."),
+            "closeHere": _("Click to close"),
+            "rightClick": _("Right-click removes the last point."),
+            "drawingBox": _("Click one corner of the rectangle."),
+            "drawingBox2": _("Now click the opposite corner."),
+            "editing": _("Drag the points to adjust the outline."),
+            "suggestion": _("This is a suggested outline."),
+            "freeSteps": [
+                _("Click the map at each corner of the zone."),
+                _("Made a mistake? Right-click to remove the last point."),
+                _("Click the first point again to close the shape."),
+                _("Rename it if you like, then select “Save”."),
+            ],
+            "boxSteps": [
+                _("Click one corner on the map."),
+                _("Click the opposite corner."),
+                _("Rename it if you like, then select “Save”."),
+            ],
+            "editSteps": [
+                _("Drag a white point to move a corner."),
+                _("Drag a small point between two corners to add one."),
+                _("Click a corner to remove it."),
+            ],
+            "fixedShape": _("This zone has several parts, so only its name can be changed here."),
+            "unsaved": _("Unsaved changes"),
+            "discard": _("Discard the unsaved changes?"),
+            "saving": _("Saving…"),
+            "saved": _("Zone saved."),
+            "notAdded": _("Select “Add this zone”, then “Save”."),
+            "notClosed": _("Not saved: close the shape first."),
+            "needName": _("Not saved: the zone needs a name."),
+            "tooManyPoints": _("Not saved: the outline has more than {max} points."),
+            "selfIntersects": _("Not saved: the outline lines must not cross."),
+            "failed": _("Not saved. Check your connection and try again."),
+            "done": _("Done"),
+            "cancel": _("Cancel"),
+            "deleted": _("Zone deleted."),
+            "confirmDelete": _("Delete this zone?"),
+        },
+    }
     return render(request, "damages/zone_editor.html", {
         "zones": _collection([_feature(z) for z in zones]),
         "suggestions": suggestions,
         "max_points": MAX_POINTS,
+        "editor_config": editor_config,
     })
 
 

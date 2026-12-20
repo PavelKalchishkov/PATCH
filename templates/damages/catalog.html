@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% load i18n l10n %}
+{% load static i18n l10n %}
 {% block title %}{% trans "Damage catalog" %}{% endblock %}
 {% block content %}
 <section class="card">
   <div class="section-head">
     <h1>{% trans "Damage catalog" %}</h1>
-    <div class="tabs card-tabs" role="tablist" aria-label="{% trans 'Damage catalog' %}">
+    <div class="tabs card-tabs" role="tablist" data-default-tab="catalog" aria-label="{% trans 'Damage catalog' %}">
       <button type="button" class="tab is-active" id="tab-catalog" data-tab="catalog" role="tab" aria-selected="true" aria-controls="panel-catalog" tabindex="0">
         {% trans "Damage catalog" %} <span class="tab-count">{{ items|length }}</span>
       </button>
@@ -39,14 +39,14 @@
           <td>{{ item.name }}</td>
           <td data-label="{{ unit_label }}">{{ item.unit }}</td>
           <td data-label="{{ base_label }}">
-            <span class="base-price{% if item.custom_price is not None %} is-replaced{% endif %}">{% if item.base_price_per_unit is not None %}€ {{ item.base_price_per_unit }}{% else %}—{% endif %}</span>
-            {% if item.price_info %}<small class="price-meta">{{ item.price_info.label }} · € {{ item.price_info.low }}–{{ item.price_info.high }}</small>{% endif %}
+            <span class="base-price{% if item.custom_price is not None %} is-replaced{% endif %}">{% if item.base_price_per_unit is not None %}{{ item.base_price_per_unit|floatformat:2 }} €{% else %}—{% endif %}</span>
+            {% if item.price_info %}<small class="price-meta">{{ item.price_info.label }} · {{ item.price_info.low|floatformat:2 }}–{{ item.price_info.high|floatformat:2 }} €</small>{% endif %}
           </td>
           <td data-label="{{ custom_label }}">
             {% if user.is_admin_role %}
               <span class="price-input-wrap"><span class="currency">€</span><input class="input price-input" type="number" name="custom-{{ item.pk }}" value="{{ item.custom_price|default_if_none:''|unlocalize }}" min="0" max="99999999.99" step="0.01" aria-label="{{ custom_label }} · {{ item.name }}" data-has-base="{{ item.base_price_per_unit|yesno:'1,1,' }}"></span>
               <small class="price-note" aria-live="polite"></small>
-            {% elif item.custom_price is not None %}€ {{ item.custom_price }}
+            {% elif item.custom_price is not None %}{{ item.custom_price|floatformat:2 }} €
             {% else %}—{% endif %}
           </td>
           <td data-label="{{ technique_label }}">{{ item.repair_method|default:"—" }}</td>
@@ -98,10 +98,10 @@
               <td data-label="{{ cat_label }}">{{ entry.category }}</td>
               <td data-label="{{ item_label }}">{{ entry.name }}</td>
               <td class="nowrap" data-label="{{ unit_label }}">{{ entry.unit }}</td>
-              <td class="num" data-label="{{ min_label }}">€ {{ entry.low }}</td>
-              <td class="num" data-label="{{ mid_label }}"><strong>€ {{ entry.rate }}</strong></td>
-              <td class="num" data-label="{{ max_label }}">€ {{ entry.high }}</td>
-              <td class="num" data-label="{{ vat_label }}">€ {{ entry.rate_with_vat }}</td>
+              <td class="num" data-label="{{ min_label }}">{{ entry.low|floatformat:2 }} €</td>
+              <td class="num" data-label="{{ mid_label }}"><strong>{{ entry.rate|floatformat:2 }} €</strong></td>
+              <td class="num" data-label="{{ max_label }}">{{ entry.high|floatformat:2 }} €</td>
+              <td class="num" data-label="{{ vat_label }}">{{ entry.rate_with_vat|floatformat:2 }} €</td>
               <td class="nowrap" data-label="{{ src_label }}">{{ entry.source }}</td>
               <td data-label="{{ note_label }}">{{ entry.note|default:"—" }}</td>
             </tr>
@@ -114,142 +114,9 @@
     {% endif %}
   </div>
 </section>
+{{ catalog_notes|json_script:"catalog-notes" }}
 {% endblock %}
 {% block extra_js %}
-<script>
-  const NOTES = {
-    custom: "{% filter escapejs %}{% trans '✓ Custom price in use' %}{% endfilter %}",
-    base: "{% filter escapejs %}{% trans 'Base price in use' %}{% endfilter %}",
-    none: "{% filter escapejs %}{% trans 'No price yet' %}{% endfilter %}",
-    typing: "{% filter escapejs %}{% trans 'Not saved yet: will be used instead of the base price' %}{% endfilter %}",
-    removing: "{% filter escapejs %}{% trans 'Not saved yet: custom price will be removed' %}{% endfilter %}",
-    invalid: "{% filter escapejs %}{% trans 'Not saved: enter a price of 0 or more.' %}{% endfilter %}",
-    saving: "{% filter escapejs %}{% trans 'Saving…' %}{% endfilter %}",
-    saved: "{% filter escapejs %}{% trans 'Prices saved.' %}{% endfilter %}",
-    sessionExpired: "{% filter escapejs %}{% trans 'Your session expired. Reload the page and sign in again.' %}{% endfilter %}",
-    failed: "{% filter escapejs %}{% trans 'Not saved. Check your connection and try again.' %}{% endfilter %}",
-  };
-  (function () {
-    const form = document.getElementById('price-form');
-    if (!form) return;
-    const saveButton = document.getElementById('price-save');
-    const status = document.getElementById('price-save-status');
-    const inputs = [...form.querySelectorAll('.price-input')];
-    const saved = new Map(inputs.map(input => [input, input.value]));
-    let saving = false;
-
-    // A half-typed number can read as empty even though the input is invalid.
-    const isDirty = input => !input.validity.valid || input.value !== saved.get(input);
-
-    function render() {
-      saveButton.disabled = saving || !inputs.some(isDirty) || inputs.some(input => !input.validity.valid);
-      for (const input of inputs) {
-        const row = input.closest('tr');
-        const note = row.querySelector('.price-note');
-        const dirty = isDirty(input);
-        let key = input.value ? 'custom' : input.dataset.hasBase ? 'base' : 'none';
-        if (!input.validity.valid) key = 'invalid';
-        else if (dirty) key = input.value ? 'typing' : 'removing';
-        note.textContent = NOTES[key];
-        input.classList.toggle('is-unsaved', dirty);
-        note.classList.toggle('is-unsaved', dirty);
-        row.querySelector('.base-price').classList.toggle('is-replaced', input.value !== '');
-      }
-    }
-
-    function showStatus(message) {
-      status.textContent = message;
-      status.hidden = !message;
-    }
-
-    form.addEventListener('submit', event => event.preventDefault());
-    form.addEventListener('input', () => {
-      if (!saving) showStatus('');
-      render();
-    });
-
-    saveButton.addEventListener('click', async () => {
-      if (saveButton.disabled) return;
-      const changes = inputs.filter(isDirty).map(input => [input, input.value]);
-      const body = new FormData();
-      body.set('csrfmiddlewaretoken', form.elements.csrfmiddlewaretoken.value);
-      for (const [input, value] of changes) body.set(input.name, value);
-
-      saving = true;
-      render();
-      showStatus(NOTES.saving);
-      try {
-        const response = await fetch(location.pathname, {
-          method: 'POST',
-          body,
-          headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'},
-        });
-        const contentType = response.headers.get('content-type') || '';
-        const isJson = contentType.includes('application/json');
-        if (response.redirected || response.status === 401 || response.status === 403 || !isJson) {
-          throw new Error(NOTES.sessionExpired);
-        }
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || NOTES.failed);
-        for (const [input, value] of changes) saved.set(input, value);
-        showStatus(inputs.some(isDirty) ? '' : NOTES.saved);
-      } catch (error) {
-        showStatus(error instanceof TypeError ? NOTES.failed : error.message);
-      } finally {
-        saving = false;
-        render();
-      }
-    });
-
-    window.addEventListener('beforeunload', event => {
-      if (!saving && !inputs.some(isDirty)) return;
-      event.preventDefault();
-      event.returnValue = true;
-    });
-    render();
-  })();
-
-  document.getElementById('price-book-filter')?.addEventListener('change', (event) => {
-    const selected = event.target.value;
-    document.querySelectorAll('.price-book-table tbody tr').forEach((tr) => {
-      tr.hidden = Boolean(selected && tr.dataset.category !== selected);
-    });
-  });
-
-  (function () {
-    const buttons = [...document.querySelectorAll('[data-tab]')];
-    const panels = [...document.querySelectorAll('[data-tab-panel]')];
-    function selectTab(name, pushUrl = false, focusTab = false) {
-      buttons.forEach((btn) => {
-        const active = btn.dataset.tab === name;
-        btn.classList.toggle('is-active', active);
-        btn.setAttribute('aria-selected', active ? 'true' : 'false');
-        btn.tabIndex = active ? 0 : -1;
-        if (active && focusTab) btn.focus();
-      });
-      panels.forEach((panel) => { panel.hidden = panel.dataset.tabPanel !== name; });
-      if (pushUrl && history.replaceState) {
-        const url = new URL(location.href);
-        if (name === 'catalog') url.searchParams.delete('tab');
-        else url.searchParams.set('tab', name);
-        history.replaceState(null, '', url);
-      }
-    }
-    buttons.forEach((btn, index) => {
-      btn.addEventListener('click', () => selectTab(btn.dataset.tab, true));
-      btn.addEventListener('keydown', (event) => {
-        let targetIndex = null;
-        if (event.key === 'ArrowRight') targetIndex = (index + 1) % buttons.length;
-        else if (event.key === 'ArrowLeft') targetIndex = (index - 1 + buttons.length) % buttons.length;
-        else if (event.key === 'Home') targetIndex = 0;
-        else if (event.key === 'End') targetIndex = buttons.length - 1;
-        if (targetIndex === null) return;
-        event.preventDefault();
-        selectTab(buttons[targetIndex].dataset.tab, true, true);
-      });
-    });
-    const initial = new URLSearchParams(location.search).get('tab');
-    if (initial === 'prices') selectTab('prices');
-  })();
-</script>
+<script src="{% static 'js/tabs.js' %}"></script>
+<script src="{% static 'js/catalog.js' %}"></script>
 {% endblock %}

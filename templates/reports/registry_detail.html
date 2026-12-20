@@ -53,7 +53,7 @@
     <table class="table">
       <thead><tr><th>{% trans "Item" %}</th><th>{% trans "Quantity" %}</th><th>{% trans "Unit rate" %}</th><th>{% trans "Amount" %}</th></tr></thead>
       <tbody>{% for line in item.boqitem_set.all %}
-        <tr><td>{{ line.material_or_service|app_text }}</td><td>{{ line.quantity }} {{ line.unit|unit_text }}</td><td>{{ line.unit_rate }} €</td><td>{{ line.total_line_cost }} €</td></tr>
+        <tr><td>{{ line.material_or_service|app_text }}</td><td>{{ line.quantity }} {{ line.unit|unit_text }}</td><td>{{ line.unit_rate|floatformat:2 }} €</td><td>{{ line.total_line_cost|floatformat:2 }} €</td></tr>
       {% endfor %}</tbody>
     </table>
     {% if item.is_selected and item.is_confirmed_by_human %}
@@ -120,7 +120,7 @@
   <h3>{% trans "Delete report" %}</h3>
   <p class="muted">{% trans "Remove this report permanently along with its photos, detections, duplicate children, and history. This cannot be undone." %}</p>
   <form method="post" action="{% url 'reports:registry_admin_delete' report.pk %}"
-        onsubmit="return confirm('{% filter escapejs %}{% trans "Delete this report permanently? Its photos, detections, duplicate links, and history will be removed. This cannot be undone." %}{% endfilter %}');">{% csrf_token %}
+        data-confirm="{% trans 'Delete this report permanently? Its photos, detections, duplicate links, and history will be removed. This cannot be undone.' %}">{% csrf_token %}
     <label for="delete-reason">{% trans "Reason" %}</label>
     <textarea class="input" id="delete-reason" name="reason" rows="2" maxlength="500" required></textarea>
     <button class="btn danger" type="submit">{% trans "Delete report permanently" %}</button>
