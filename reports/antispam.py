@@ -13,7 +13,7 @@ from reports.models import ReportStatus, RoadReport, SubmissionLog
 
 HOURLY_LIMIT = 3
 DAILY_LIMIT = 10
-DUPLICATE_RADIUS_M = 25
+DUPLICATE_RADIUS_M = 10
 # A confirmation must be close to the report it confirms; GPS drift gets a little slack.
 CONFIRMATION_MAX_DISTANCE_M = 60
 OPEN_STATUSES = (

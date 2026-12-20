@@ -678,6 +678,7 @@ class RegistryStageOneFeatureTests(TestCase):
         workflow.moderate(self.official.pk, r_rejected.pk, "rejected", "Spam", is_spam=True)
 
         r_far = self._make_report(user=self.other, lon=25.952, lat=43.84000, idx=13)
+        r_just_outside = self._make_report(user=self.other, lon=25.9502, lat=43.84000, idx=15)
         r_repaired = self._make_report(user=self.other, lon=25.95001, lat=43.84000, idx=14)
         self._repair_report(r_repaired)
 
@@ -685,6 +686,7 @@ class RegistryStageOneFeatureTests(TestCase):
         self.assertEqual([r.pk for r, _ in found], [r_pending.pk, r_verified.pk])
         self.assertNotIn(r_rejected.pk, [r.pk for r, _ in found])
         self.assertNotIn(r_far.pk, [r.pk for r, _ in found])
+        self.assertNotIn(r_just_outside.pk, [r.pk for r, _ in found])
         self.assertNotIn(r_repaired.pk, [r.pk for r, _ in found])
 
         # Another citizen sees no URL or image for unverified report, public URL/image for verified report.
