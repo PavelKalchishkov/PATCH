@@ -59,6 +59,8 @@
 
 **Проверка за приемане (Етап 3).** Проверка за достъпност (axe / Chrome DevTools a11y) не отчита контрастни грешки или липсващи `<h1>`/ARIA атрибути; на екран с ширина 375 px всички таблици показват етикетите си коректно.
 
+**Етапът е реализиран и проверен.**
+
 ## Етап 4. Фронтенд сигурност, архитектура и локализация
 
 - **SRI, OSM атрибуция и подготовка за CSP ([base.html](../../templates/base.html), [map.html](../../templates/damages/map.html), [report.html](../../templates/damages/report.html), [heatmap.html](../../templates/damages/heatmap.html), [zone_editor.html](../../templates/damages/zone_editor.html), [stat_street.html](../../templates/damages/stat_street.html), [error.html](../../templates/error.html)):**

@@ -52,7 +52,7 @@
 {% block content %}
 <section class="map-layout">
   <div class="card map-card">
-    <h2>{% trans "Public damage map" %}</h2>
+    <h1>{% trans "Public damage map" %}</h1>
     <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
     · <a href="{% url 'damages:heatmap' %}">{% trans "Heat map" %}</a>
     <p class="muted">{% trans "Reports from the registry. Blue ones are still waiting for an inspector. Select a marker to see the damage and its location." %}</p>
@@ -88,7 +88,7 @@
         </div>
       </div>
     </div>
-    <div id="public-map" class="map"></div>
+    <div id="public-map" class="map" role="region" aria-label="{% trans 'Public damage map' %}"></div>
     <div class="map-legend">
       <span><i class="dot dot-repaired"></i>{% trans "Repaired" context "count" %}</span>
       <span><i class="dot dot-open"></i>{% trans "Not repaired" context "count" %}</span>
@@ -97,7 +97,7 @@
     </div>
   </div>
   <aside class="card map-aside">
-    <h3>{% trans "Registered problems" %}</h3>
+    <h2>{% trans "Registered problems" %}</h2>
     <p class="muted" id="problem-hint">{% trans "Click a pin on the map, or pick one below." %}</p>
     <div id="map-error" class="form-error" role="alert" hidden>
       <strong>{% trans "The map data couldn't be loaded." %}</strong>

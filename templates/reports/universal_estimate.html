@@ -9,13 +9,13 @@
     <p class="muted">{{ report.catalog.repair_method }}</p>
   {% endif %}
 
-  <div class="tabs" role="tablist">
-    <a class="tab {% if mode == 'quick' %}is-active{% endif %}" href="?mode=quick">{% trans "Quick catalog estimate" %}</a>
-    <a class="tab {% if mode == 'boq' %}is-active{% endif %}" href="?mode=boq">{% trans "BOQ builder (price list)" %}</a>
+  <nav class="tabs" aria-label="{% trans 'Estimate mode' %}">
+    <a class="tab {% if mode == 'quick' %}is-active{% endif %}" href="?mode=quick"{% if mode == 'quick' %} aria-current="page"{% endif %}>{% trans "Quick catalog estimate" %}</a>
+    <a class="tab {% if mode == 'boq' %}is-active{% endif %}" href="?mode=boq"{% if mode == 'boq' %} aria-current="page"{% endif %}>{% trans "BOQ builder (price list)" %}</a>
     {% if report.catalog.damage_code == "POTHOLE" %}
       <a class="tab" href="{% url 'reports:measured_estimate' report.pk %}">{% trans "Measured asphalt repair" %}</a>
     {% endif %}
-  </div>
+  </nav>
 
   {% if errors %}
     <ul class="errorlist">

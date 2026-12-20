@@ -4,18 +4,18 @@
 {% block content %}
 <section class="card">
   <div class="section-head">
-    <h2>{% trans "Damage catalog" %}</h2>
-    <div class="tabs card-tabs" role="tablist">
-      <button type="button" class="tab is-active" data-tab="catalog" role="tab" aria-selected="true">
+    <h1>{% trans "Damage catalog" %}</h1>
+    <div class="tabs card-tabs" role="tablist" aria-label="{% trans 'Damage catalog' %}">
+      <button type="button" class="tab is-active" id="tab-catalog" data-tab="catalog" role="tab" aria-selected="true" aria-controls="panel-catalog" tabindex="0">
         {% trans "Damage catalog" %} <span class="tab-count">{{ items|length }}</span>
       </button>
-      <button type="button" class="tab" data-tab="prices" role="tab" aria-selected="false">
+      <button type="button" class="tab" id="tab-prices" data-tab="prices" role="tab" aria-selected="false" aria-controls="panel-prices" tabindex="-1">
         {% trans "Reference price list" %} <span class="tab-count">{{ entries|length }}</span>
       </button>
     </div>
   </div>
 
-  <div class="tab-panel" data-tab-panel="catalog">
+  <div class="tab-panel" id="panel-catalog" role="tabpanel" aria-labelledby="tab-catalog" tabindex="0" data-tab-panel="catalog">
     <p class="muted">
       {% trans "Base prices are from" %}
       <a href="{% url 'damages:price_source' %}">{% trans "the 2026 road repair price list (Excel)" %}</a>:
@@ -30,13 +30,14 @@
       {% if user.is_admin_role %}<button type="button" class="btn" id="price-save" disabled>{% trans "Save" %}</button>{% endif %}
     </div>
     {% trans "Base price" as base_label %}{% trans "Custom price" as custom_label %}
+    {% trans "Unit" as unit_label %}{% trans "Technique" as technique_label %}
     <table class="table catalog-table">
-      <thead><tr><th>{% trans "Name" %}</th><th>{% trans "Unit" %}</th><th>{{ base_label }}</th><th>{{ custom_label }}</th><th>{% trans "Technique" %}</th></tr></thead>
+      <thead><tr><th>{% trans "Name" %}</th><th>{{ unit_label }}</th><th>{{ base_label }}</th><th>{{ custom_label }}</th><th>{{ technique_label }}</th></tr></thead>
       <tbody>
         {% for item in items %}
         <tr>
           <td>{{ item.name }}</td>
-          <td>{{ item.unit }}</td>
+          <td data-label="{{ unit_label }}">{{ item.unit }}</td>
           <td data-label="{{ base_label }}">
             <span class="base-price{% if item.custom_price is not None %} is-replaced{% endif %}">{% if item.base_price_per_unit is not None %}€ {{ item.base_price_per_unit }}{% else %}—{% endif %}</span>
             {% if item.price_info %}<small class="price-meta">{{ item.price_info.label }} · € {{ item.price_info.low }}–{{ item.price_info.high }}</small>{% endif %}
@@ -48,7 +49,7 @@
             {% elif item.custom_price is not None %}€ {{ item.custom_price }}
             {% else %}—{% endif %}
           </td>
-          <td>{{ item.repair_method|default:"—" }}</td>
+          <td data-label="{{ technique_label }}">{{ item.repair_method|default:"—" }}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -56,7 +57,7 @@
     {% if user.is_admin_role %}</form>{% endif %}
   </div>
 
-  <div class="tab-panel" data-tab-panel="prices" hidden>
+  <div class="tab-panel" id="panel-prices" role="tabpanel" aria-labelledby="tab-prices" tabindex="0" data-tab-panel="prices" hidden>
     {% if book and entries %}
       <div class="section-head">
         <p class="muted">
@@ -93,7 +94,7 @@
           <tbody>
             {% for entry in entries %}
             <tr data-category="{{ entry.category }}">
-              <td class="num">{{ entry.number }}</td>
+              <td class="num" data-label="№">{{ entry.number }}</td>
               <td data-label="{{ cat_label }}">{{ entry.category }}</td>
               <td data-label="{{ item_label }}">{{ entry.name }}</td>
               <td class="nowrap" data-label="{{ unit_label }}">{{ entry.unit }}</td>
@@ -218,11 +219,13 @@
   (function () {
     const buttons = [...document.querySelectorAll('[data-tab]')];
     const panels = [...document.querySelectorAll('[data-tab-panel]')];
-    function selectTab(name, pushUrl = false) {
+    function selectTab(name, pushUrl = false, focusTab = false) {
       buttons.forEach((btn) => {
         const active = btn.dataset.tab === name;
         btn.classList.toggle('is-active', active);
         btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        btn.tabIndex = active ? 0 : -1;
+        if (active && focusTab) btn.focus();
       });
       panels.forEach((panel) => { panel.hidden = panel.dataset.tabPanel !== name; });
       if (pushUrl && history.replaceState) {
@@ -232,7 +235,19 @@
         history.replaceState(null, '', url);
       }
     }
-    buttons.forEach((btn) => btn.addEventListener('click', () => selectTab(btn.dataset.tab, true)));
+    buttons.forEach((btn, index) => {
+      btn.addEventListener('click', () => selectTab(btn.dataset.tab, true));
+      btn.addEventListener('keydown', (event) => {
+        let targetIndex = null;
+        if (event.key === 'ArrowRight') targetIndex = (index + 1) % buttons.length;
+        else if (event.key === 'ArrowLeft') targetIndex = (index - 1 + buttons.length) % buttons.length;
+        else if (event.key === 'Home') targetIndex = 0;
+        else if (event.key === 'End') targetIndex = buttons.length - 1;
+        if (targetIndex === null) return;
+        event.preventDefault();
+        selectTab(buttons[targetIndex].dataset.tab, true, true);
+      });
+    });
     const initial = new URLSearchParams(location.search).get('tab');
     if (initial === 'prices') selectTab('prices');
   })();

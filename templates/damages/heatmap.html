@@ -30,7 +30,7 @@
   </div>
   <p class="muted" id="heat-status" role="status" hidden></p>
   <button type="button" class="btn ghost btn-sm" id="heat-retry" hidden>{% trans "Try again" %}</button>
-  <div class="map" id="heat-map"></div>
+  <div class="map" id="heat-map" role="region" aria-label="{% trans 'Heat map' %}"></div>
   <div class="map-legend" id="heat-legend" aria-live="polite"></div>
 </section>
 {% endblock %}

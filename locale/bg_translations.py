@@ -1245,4 +1245,11 @@ BG = {
     "Not saved: use up to 2 decimal places for %(item)s.": "Не е запазено: използвайте до 2 знака след десетичната запетая за %(item)s.",
     "Not saved: enter a valid price of 0 or more for %(item)s.": "Не е запазено: въведете валидна цена от 0 или повече за %(item)s.",
     "The price list file is not available.": "Файлът с ценоразписа не е наличен.",
+    "Skip to main content": "Прескочи към основното съдържание",
+    "Estimate mode": "Начин на изчисляване",
+    "Damage location map": "Карта на местоположението на повредата",
+    "Street damage map": "Карта на повредите по улицата",
+    "Report location map": "Карта на местоположението на сигнала",
+    "Loading photo…": "Зареждане на снимката…",
+    "The photo could not be loaded.": "Снимката не можа да бъде заредена.",
 }

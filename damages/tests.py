@@ -682,3 +682,100 @@ class FrontendAndCatalogStageTwoTests(TestCase):
         self.assertEqual(reg_page.status_code, 200)
         self.assertContains(reg_page, '<div class="form-field" data-contractor-field>', count=3)
         self.assertContains(reg_page, "syncContractorFields")
+
+
+class AccessibilityAndMobileStageThreeTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_patch", stdout=StringIO())
+        call_command("seed_geography", stdout=StringIO())
+        cls.admin = User.objects.get(email="admin@patch.local")
+        cls.official = User.objects.get(email="inspector@patch.local")
+        cls.citizen = User.objects.get(email="citizen@patch.local")
+        cls.pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
+        cls.west = Zone.objects.get(code="DEMO_RUSE")
+
+    def test_skip_link_headings_data_labels_aria_tabs_and_map_labels(self):
+        from pathlib import Path
+        from django.conf import settings
+
+        report = workflow.submit(
+            self.citizen.pk, self.pothole.pk, Point(25.95, 43.84, srid=4326), "https://private.example/a11y-1"
+        )
+        workflow.moderate(self.official.pk, report.pk, "verified", "OK")
+
+        # Home: skip link, main landmark, h1 -> h2 (no h3 jump), data-label on table cells.
+        home_page = self.client.get(reverse("home"))
+        self.assertEqual(home_page.status_code, 200)
+        self.assertContains(home_page, 'class="skip-link" href="#main-content"')
+        self.assertContains(home_page, '<main class="wrap" id="main-content" tabindex="-1">')
+        self.assertContains(home_page, "<h1", count=1)
+        self.assertNotContains(home_page, "<h3")
+        self.assertContains(home_page, 'data-label="')
+
+        # Public register: h1 + data-label on cells.
+        reg_page = self.client.get(reverse("damages:register"))
+        self.assertEqual(reg_page.status_code, 200)
+        self.assertContains(reg_page, "<h1", count=1)
+        self.assertContains(reg_page, 'data-label="', count=6)
+
+        # Public map & report & heatmap & stat_street: h1 + map aria-label.
+        map_page = self.client.get(reverse("damages:map"))
+        self.assertContains(map_page, "<h1", count=1)
+        self.assertNotContains(map_page, "<h3")
+        self.assertContains(map_page, 'id="public-map" class="map" role="region" aria-label="')
+
+        report_page = self.client.get(reverse("damages:public_report", args=[report.pk]))
+        self.assertContains(report_page, "<h1", count=1)
+        self.assertContains(report_page, 'id="mini-map" class="map" style="height:240px;" role="region" aria-label="')
+
+        heat_page = self.client.get(reverse("damages:heatmap"))
+        self.assertContains(heat_page, 'id="heat-map" role="region" aria-label="')
+
+        west_street = self.west.street_set.get()
+        street_page = self.client.get(reverse("damages:stat_street", args=[self.west.pk, west_street.pk]))
+        self.assertContains(street_page, 'id="street-map" class="map street-map" role="region" aria-label="')
+        # Photo preview dialog has loading/error states (in Bulgarian by default).
+        self.assertContains(street_page, "street-photo-status")
+        self.assertContains(street_page, 'data-loading="Зареждане на снимката…"')
+        self.assertContains(street_page, 'data-error="Снимката не можа да бъде заредена."')
+        self.assertContains(street_page, "image.addEventListener('error'")
+
+        # Submit page map aria-label.
+        self.client.force_login(self.citizen)
+        submit_page = self.client.get(reverse("reports:submit"))
+        self.assertContains(submit_page, 'id="picker" class="map" role="region" aria-label="')
+
+        # Zone editor: no h1 -> h3 jump + map role/aria-label.
+        self.client.force_login(self.admin)
+        editor_page = self.client.get(reverse("damages:zone_editor"))
+        self.assertContains(editor_page, "<h1", count=1)
+        self.assertNotContains(editor_page, "<h3")
+        self.assertContains(editor_page, 'id="zone-map" class="map" role="region" aria-label="')
+
+        # Catalog: h1, ARIA tabpanel + keyboard nav, data-label on unit & technique.
+        catalog_page = self.client.get(reverse("damages:catalog"))
+        self.assertContains(catalog_page, "<h1", count=1)
+        self.assertContains(catalog_page, 'role="tabpanel"', count=2)
+        self.assertContains(catalog_page, 'aria-controls="panel-catalog"')
+        self.assertContains(catalog_page, "ArrowRight")
+        self.assertContains(catalog_page, f"<td>{self.pothole.name}</td>", html=True)
+
+        # Contracts: sr-only h1 + ARIA tabpanel + keyboard nav.
+        contracts_page = self.client.get(reverse("repairs:contracts"))
+        self.assertContains(contracts_page, '<h1 class="sr-only">')
+        self.assertContains(contracts_page, 'role="tabpanel"', count=2)
+        self.assertContains(contracts_page, 'aria-controls="panel-contracts"')
+        self.assertContains(contracts_page, "ArrowRight")
+
+        # Universal estimate uses <nav class="tabs"> rather than invalid role="tablist" for links.
+        est_page = self.client.get(reverse("reports:universal_estimate", args=[report.pk]))
+        self.assertContains(est_page, '<nav class="tabs"')
+        self.assertNotContains(est_page, 'role="tablist"')
+
+        # CSS checks: WCAG AA --ink-faint, 100dvh, single @media (max-width: 860px) block.
+        css = (Path(settings.BASE_DIR) / "static/css/app.css").read_text(encoding="utf-8")
+        self.assertIn("--ink-faint: #5f6b7a;", css)
+        self.assertIn("100dvh", css)
+        self.assertIn("66dvh", css)
+        self.assertEqual(css.count("@media (max-width: 860px)"), 1)

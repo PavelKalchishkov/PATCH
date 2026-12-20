@@ -22,7 +22,7 @@
   <aside class="card zone-panel" id="zone-panel">
     <button type="button" class="btn zone-wide" id="zone-new">＋ {% trans "Draw a new zone" %}</button>
     <div id="zone-form" hidden>
-      <h3 id="zone-form-title"></h3>
+      <h2 id="zone-form-title"></h2>
       <div class="zone-shapes" id="zone-shapes" role="group" aria-label="{% trans 'How to draw' %}">
         <button type="button" class="map-filter is-active" data-shape="free" aria-pressed="true">{% trans "Free shape" %}</button>
         <button type="button" class="map-filter" data-shape="box" aria-pressed="false">{% trans "Rectangle" %}</button>
@@ -39,11 +39,11 @@
         <button type="button" class="btn ghost btn-sm zone-delete" id="zone-delete">{% trans "Delete zone" %}</button>
       </div>
     </div>
-    <h3>{% trans "Registered zones" %} <span class="tab-count" id="zone-count">0</span></h3>
+    <h2>{% trans "Registered zones" %} <span class="tab-count" id="zone-count">0</span></h2>
     <p class="muted small" id="zone-empty" hidden>{% trans "No zones yet. Draw the first one." %}</p>
     <ul class="zone-list" id="zone-list"></ul>
     <div id="suggestion-box">
-      <h3>{% trans "Suggested outlines" %}</h3>
+      <h2>{% trans "Suggested outlines" %}</h2>
       <p class="muted small">{% trans "Rough outlines from OpenStreetMap. Open one, check it and add it." %}</p>
       <ul class="zone-list" id="suggestion-list"></ul>
     </div>
@@ -58,7 +58,7 @@
       </div>
       <button type="button" class="btn" id="zone-save" disabled>{% trans "Save" %}</button>
     </div>
-    <div id="zone-map" class="map" aria-label="{% trans 'Zone map' %}"></div>
+    <div id="zone-map" class="map" role="region" aria-label="{% trans 'Zone map' %}"></div>
   </div>
 </section>
 <dialog class="zone-danger" id="zone-danger" aria-labelledby="danger-title">

@@ -16,6 +16,7 @@
   {% block extra_head %}{% endblock %}
 </head>
 <body>
+  <a class="skip-link" href="#main-content">{% trans "Skip to main content" %}</a>
   <header class="topbar">
     <a class="brand" href="{% url 'home' %}">
       <img class="brand-mark" src="{% static 'img/logo-mark.png' %}" alt="" aria-hidden="true">
@@ -117,7 +118,7 @@
     </div>
   </header>
 
-  <main class="wrap">
+  <main class="wrap" id="main-content" tabindex="-1">
     {% if messages %}
       <ul class="messages">
         {% for message in messages %}

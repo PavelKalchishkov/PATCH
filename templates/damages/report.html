@@ -25,7 +25,7 @@
   </div>
   <div class="stack">
     <div class="card">
-      <h2>{{ report.catalog.name }}</h2>
+      <h1>{{ report.catalog.name }}</h1>
       <p>{% if report.awaiting_review %}<span class="badge processing">{% trans "Awaiting review" %}</span>
          {% else %}<span class="badge {{ report.public_status.0 }}">{{ report.public_status.1 }}</span>{% endif %}</p>
       {% if report.citizen_description %}<p>{{ report.citizen_description }}</p>{% endif %}
@@ -52,7 +52,7 @@
       {% endif %}
     </div>
     <div class="card">
-      <div id="mini-map" class="map" style="height:240px;"></div>
+      <div id="mini-map" class="map" style="height:240px;" role="region" aria-label="{% trans 'Damage location map' %}"></div>
     </div>
   </div>
 </section>
