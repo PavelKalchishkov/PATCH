@@ -38,6 +38,8 @@
 
 ## Етап 3. Попълване на тестовите празнини и QA/repo хигиена
 
+**Етапът е реализиран и проверен.**
+
 - **Тестове за празните приложения ([damages/tests.py](../../damages/tests.py), [repairs/tests.py](../../repairs/tests.py), [vision/tests.py](../../vision/tests.py)):**
   - В `damages/tests.py`: тестове за `save_zone` (припокриване, изпадащи сигнали, неактивни зони), `delete_zone` (S3 почистване, многопозиционни задачи), `catalog` ценови промени, `heatmap_streets`, `patch_heat_cells` и статистики `zones`/`zone`.
   - В `repairs/tests.py`: тестове за `assignments.release`, `decide_dates` (отказ и забрана върху `approved`), `change_dates` IDOR/презаписване, `edit_contract`, забрана за неактивна фирма и `inspections.review` (запазване на бележки/етап).

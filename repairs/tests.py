@@ -576,6 +576,68 @@ class WorkflowStageTwoTests(TestCase):
         with self.assertRaises(ValueError):
             workflow.request_dates(self.worker.pk, task.pk, today, today + timedelta(days=5), "Overwrite")
 
+    def test_release_decide_dates_reject_and_cross_contractor_idor(self):
+        other_firm = Contractor.objects.create(eik_bulstat="OTHER-FIRM-S3", company_name="Other Firm Ltd")
+        other_worker = User.objects.create_user(
+            email="other_worker_s3@example.test",
+            full_name="Other Worker",
+            role=UserRole.CONTRACTOR,
+            contractor=other_firm,
+        )
+        today = timezone.localdate()
+        report = self._verified_report(25.9571)
+        task = workflow.reserve(self.worker.pk, report.pk, today + timedelta(days=1), today + timedelta(days=3))
+
+        # Cross-contractor IDOR on release and change_dates is blocked.
+        self.client.force_login(other_worker)
+        self.assertEqual(self.client.post(reverse("repairs:release", args=[task.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("repairs:change_dates", args=[task.pk])).status_code, 404)
+        self.assertEqual(
+            self.client.post(
+                reverse("repairs:change_dates", args=[task.pk]),
+                {
+                    "finish_from": today + timedelta(days=1),
+                    "finish_to": today + timedelta(days=4),
+                    "reason": "Unauthorized",
+                },
+            ).status_code,
+            404,
+        )
+
+        # Owning contractor can release a reserved task, making the report available again.
+        self.client.force_login(self.worker)
+        rel_res = self.client.post(reverse("repairs:release", args=[task.pk]))
+        self.assertRedirects(rel_res, reverse("repairs:assignments"))
+        task.refresh_from_db()
+        report.refresh_from_db()
+        self.assertEqual(task.status, "declined")
+        self.assertEqual(report.status, "verified")
+
+        # Re-reserve, request a date change, and verify admin reject clears pending fields without changing dates.
+        initial_from, initial_to = today + timedelta(days=1), today + timedelta(days=3)
+        task2 = workflow.reserve(self.worker.pk, report.pk, initial_from, initial_to)
+        change_res = self.client.post(
+            reverse("repairs:change_dates", args=[task2.pk]),
+            {
+                "finish_from": initial_from,
+                "finish_to": initial_to + timedelta(days=2),
+                "reason": "Weather delay",
+            },
+        )
+        self.assertRedirects(change_res, reverse("repairs:assignments"))
+        task2.refresh_from_db()
+        self.assertEqual(task2.requested_to, initial_to + timedelta(days=2))
+        self.assertEqual(task2.request_reason, "Weather delay")
+
+        self.client.force_login(self.admin)
+        dec_res = self.client.post(reverse("repairs:decide_dates", args=[task2.pk]), {"decision": "reject"})
+        self.assertRedirects(dec_res, reverse("repairs:assignment", args=[task2.pk]))
+        task2.refresh_from_db()
+        self.assertIsNone(task2.requested_from)
+        self.assertIsNone(task2.requested_to)
+        self.assertIsNone(task2.request_reason)
+        self.assertEqual((task2.finish_from, task2.finish_to), (initial_from, initial_to))
+
     @tag("owner_db")
     def test_catalog_sync_is_atomic(self):
         original_price = self.catalog.base_price_per_unit
@@ -779,3 +841,37 @@ class WorkflowConcurrencyTests(TransactionTestCase):
             res2 = self.client.post(verdict_url, {"decision": "approve", "notes": "OK", "photo": upload()})
         self.assertEqual(res2.status_code, 409)
         self.assertEqual(flags, [("save", False), ("delete", False)])
+
+    def test_concurrent_confirm_finding_produces_single_derived_report_without_deadlock(self):
+        from registry import estimates
+        from registry.models import RoadReport
+
+        report = workflow.submit(
+            self.citizen.pk, self.catalog.pk, Point(25.9608, 43.84, srid=4326), "https://private.example/tt-cf"
+        )
+        estimates.prepare_demo(self.official.pk, report.pk)
+        curb_finding = report.damagedetection_set.get(catalog__damage_code="BROKEN_CURB")
+
+        errors = [None, None]
+        barrier = threading.Barrier(2)
+
+        def worker(idx, actor_id):
+            try:
+                barrier.wait(timeout=5)
+                estimates.confirm_finding(actor_id, report.pk, curb_finding.pk)
+            except Exception as exc:
+                errors[idx] = exc
+            finally:
+                connections.close_all()
+
+        t1 = threading.Thread(target=worker, args=(0, self.official.pk))
+        t2 = threading.Thread(target=worker, args=(1, self.official2.pk))
+        t1.start()
+        t2.start()
+        t1.join(timeout=15)
+        t2.join(timeout=15)
+        self.assertEqual(errors, [None, None])
+        self.assertEqual(RoadReport.objects.filter(source_report=report).count(), 1)
+        curb_finding.refresh_from_db()
+        self.assertTrue(curb_finding.is_selected)
+        self.assertTrue(curb_finding.is_confirmed_by_human)

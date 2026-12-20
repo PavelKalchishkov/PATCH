@@ -9,17 +9,14 @@ import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-if str(BASE_DIR) not in sys.path:
-    sys.path.insert(0, str(BASE_DIR))
+def _setup_django() -> None:
+    if str(BASE_DIR) not in sys.path:
+        sys.path.insert(0, str(BASE_DIR))
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "PATCH.settings")
+    import django
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "PATCH.settings")
+    django.setup()
 
-import django  # noqa: E402
-
-django.setup()
-
-from django.contrib.gis.geos import GEOSGeometry, MultiPolygon, Polygon  # noqa: E402
-from django.db import connection  # noqa: E402
 
 MAJOR_ROAD_KINDS = ("trunk", "primary", "secondary", "tertiary")
 
@@ -64,6 +61,10 @@ def load_streets_extract(path: Path) -> dict:
 
 
 def build_zones(drafts_path: Path, streets_path: Path, output_path: Path) -> list[dict]:
+    _setup_django()
+    from django.contrib.gis.geos import GEOSGeometry, MultiPolygon, Polygon
+    from django.db import connection
+
     drafts = json.loads(drafts_path.read_text(encoding="utf-8"))
     streets = load_streets_extract(streets_path)
 
