@@ -32,6 +32,7 @@ from registry.models import AWAITING_REVIEW as REGISTRY_AWAITING_REVIEW
 from registry.models import DamageDetection as RegistryDetection
 from registry.models import TaskInspection
 from registry.models import Zone, RoadReport as RegistryReport
+from vision.pipeline import enqueue_vision_job
 
 logger = logging.getLogger(__name__)
 
@@ -147,6 +148,8 @@ def submit_report(request):
                                          "location_accuracy_m": round(data["location_accuracy"], 1),
                                      })
             antispam.log_submission(actor)
+            if settings.PATCH_VISION_ENABLED:
+                enqueue_vision_job(report)
     except Exception:
         logger.exception("Saving a registry report failed")
         if url:

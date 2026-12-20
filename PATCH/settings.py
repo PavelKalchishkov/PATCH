@@ -264,3 +264,8 @@ PATCH_S3_KEY = os.getenv("PATCH_S3_KEY")
 PATCH_S3_SECRET = os.getenv("PATCH_S3_SECRET")
 PATCH_S3_SECRET_FILE = os.getenv("PATCH_S3_SECRET_FILE")
 PATCH_S3_REGION = os.getenv("PATCH_S3_REGION", "us-east-1")
+
+# Computer vision background pipeline (disabled by default until the CV model is connected).
+PATCH_VISION_ENABLED = _env_flag("PATCH_VISION_ENABLED", default=False)
+# Optional dotted Python path to a callable(image, report) -> list[dict] CV detector.
+PATCH_VISION_DETECTOR = os.environ.get("PATCH_VISION_DETECTOR", "")
