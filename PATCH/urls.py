@@ -1,9 +1,17 @@
 from django.conf import settings
 from django.contrib import admin
+from django.http import Http404
 from django.urls import include, path, re_path
 from django.views.static import serve
 
 from PATCH import errors, views
+
+
+def _debug_media(request, path):
+    if not settings.DEBUG:
+        raise Http404
+    return serve(request, path, document_root=settings.MEDIA_ROOT)
+
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -16,12 +24,11 @@ urlpatterns = [
     path("vision/", include("vision.urls")),
 ]
 
-# Uploaded photos. Django serves them itself, also with DEBUG off: fine for a small test
-# site; a busy one would move them to object storage (S3, R2) behind a CDN.
-urlpatterns += [re_path(r"^media/(?P<path>.*)$", serve, {"document_root": settings.MEDIA_ROOT})]
-
 if settings.DEBUG:
-    urlpatterns += [path("errors/<int:code>/", errors.preview, name="error_preview")]
+    urlpatterns += [
+        re_path(r"^media/(?P<path>.*)$", _debug_media),
+        path("errors/<int:code>/", errors.preview, name="error_preview"),
+    ]
 
 handler400 = "PATCH.errors.bad_request"
 handler403 = "PATCH.errors.permission_denied"

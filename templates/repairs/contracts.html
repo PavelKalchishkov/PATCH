@@ -1,8 +1,9 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load static i18n %}
 {% block title %}{% trans "Contracts" %}{% endblock %}
 {% block content %}
 <section class="card">
+  <h1 class="sr-only">{% trans "Contracts" %}</h1>
   <div class="section-head">
     <nav class="tabs card-tabs" aria-label="{% trans 'Contracts' %}">
       <a class="tab{% if tab == 'contracts' %} is-active{% endif %}" href="?" {% if tab == "contracts" %}aria-current="page"{% endif %}>

@@ -1,5 +1,6 @@
 """Friendly error screens for failed requests and operations."""
 from django.shortcuts import render
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 
 
@@ -37,11 +38,15 @@ def server_error(request):
 
 
 def csrf_failure(request, reason=""):
+    referer = request.META.get("HTTP_REFERER") or ""
+    retry_url = referer if url_has_allowed_host_and_scheme(
+        referer, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ) else None
     return error_page(
         request, 403, _("Your form expired"),
         _("For your security, forms expire after a while or when you sign in somewhere else. "
           "Nothing was saved. Reload the page and submit it again."),
-        retry_url=request.META.get("HTTP_REFERER") or None,
+        retry_url=retry_url,
         retry_label=_("Reload the form"),
     )
 

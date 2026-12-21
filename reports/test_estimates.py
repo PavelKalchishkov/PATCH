@@ -5,18 +5,20 @@ from unittest.mock import patch
 
 from django.contrib.gis.geos import Point
 from django.core.management import call_command
-from django.db import connection
-from django.test import TestCase
+from django.core.management.base import CommandError
+from django.db import IntegrityError, connection, transaction
+from django.test import TestCase, override_settings, tag
 from django.urls import reverse
 
 from accounts.models import User
-from registry import workflow
+from registry import patch_cost, universal_cost, workflow
 from registry.demo_geography import seed_geography
-from registry.models import BOQItem, DamageCatalog, DamageDetection, PriceBook, RoadReport
-from registry.management.commands.import_prices import DEFAULT_FILE
+from registry.models import BOQItem, Contract, DamageCatalog, DamageDetection, PriceBook, RoadReport
+from registry.management.commands.import_prices import DEFAULT_FILE, amount as import_amount
 from openpyxl import load_workbook
 
 
+@tag("owner_db")
 class DemoEstimateTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -104,6 +106,7 @@ class DemoEstimateTests(TestCase):
         self.assertEqual(second_entries.number, 2)
         self.assertEqual(len(second_entries), 9)
 
+    @override_settings(DEBUG=True)
     def test_two_confirmations_share_photo_and_count_each_estimate_once(self):
         self.assertEqual(self.client.get(self.demo).status_code, 405)
         self.client.post(self.demo)
@@ -137,6 +140,7 @@ class DemoEstimateTests(TestCase):
             cursor.execute("SELECT report_count, estimated_eur FROM patch_street_budget")
             self.assertEqual(cursor.fetchall(), [(2, Decimal("129.21"))])
 
+    @override_settings(DEBUG=True)
     def test_failed_demo_rolls_back_findings_and_leaves_original_private(self):
         with patch.object(BOQItem.objects, "create", side_effect=RuntimeError("storage failure")):
             with self.assertRaises(RuntimeError):
@@ -146,6 +150,14 @@ class DemoEstimateTests(TestCase):
         self.assertFalse(self.source.damagedetection_set.exists())
         self.assertTrue(all(f["properties"]["review"]
                             for f in self.client.get(reverse("damages:map_geojson")).json()["features"]))
+
+    @override_settings(DEBUG=False)
+    def test_demo_analysis_returns_404_when_debug_is_false(self):
+        response = self.client.post(self.demo)
+        self.assertEqual(response.status_code, 404)
+        self.source.refresh_from_db()
+        self.assertEqual(self.source.status, "submitted")
+        self.assertFalse(self.source.damagedetection_set.exists())
 
     def test_universal_quick_estimate_uses_custom_base_and_manual_rates(self):
         lamp = DamageCatalog.objects.get(damage_code="STREETLIGHT_OUT")
@@ -248,3 +260,165 @@ class DemoEstimateTests(TestCase):
         })
         self.assertEqual(low_preview.context["total"], Decimal("3.36"))
         self.assertEqual(high_preview.context["total"], Decimal("19.32"))
+
+    def test_universal_estimate_handles_confirm_value_error_without_500(self):
+        lamp = DamageCatalog.objects.get(damage_code="STREETLIGHT_OUT")
+        report = workflow.submit(self.citizen.pk, lamp.pk, Point(25.955, 43.84, srid=4326), "https://private.example/lamp-race")
+        url = reverse("reports:universal_estimate", args=[report.pk])
+        self.client.force_login(self.official)
+        preview = self.client.post(url, {"mode": "quick", "quantity": "1", "unit_rate": "50.00", "action": "preview"})
+        self.assertEqual(preview.status_code, 200)
+        with patch("reports.universal_estimate.universal_cost.confirm", side_effect=ValueError("Already confirmed")):
+            conflict = self.client.post(url, {
+                "mode": "quick",
+                "quantity": "1",
+                "unit_rate": "50.00",
+                "preview": preview.context["preview"],
+                "action": "confirm",
+            })
+        self.assertEqual(conflict.status_code, 400)
+        self.assertIn("Already confirmed", conflict.context["errors"])
+
+    def test_universal_cost_guards_overflow_non_finite_and_empty_lines(self):
+        lamp = DamageCatalog.objects.get(damage_code="STREETLIGHT_OUT")
+        for bad_rate in (Decimal("99999999.999"), Decimal("NaN"), Decimal("Infinity"), Decimal("-1")):
+            with self.subTest(bad_rate=bad_rate):
+                with self.assertRaises(ValueError):
+                    universal_cost.calculate_quick(lamp, Decimal("1"), manual_rate=bad_rate)
+        for bad_qty in (Decimal("NaN"), Decimal("Infinity")):
+            with self.subTest(bad_qty=bad_qty):
+                with self.assertRaises(ValueError):
+                    universal_cost.calculate_quick(lamp, bad_qty, manual_rate=Decimal("10.00"))
+        with self.assertRaises(ValueError):
+            universal_cost.calculate_boq(
+                None, "rate", [], [("material", "Test", Decimal("1"), "бр.", Decimal("99999999.999"))]
+            )
+        with self.assertRaises(ValueError):
+            universal_cost.calculate_boq(
+                None, "rate", [], [("material", "Test", Decimal("NaN"), "бр.", Decimal("10.00"))]
+            )
+
+        report = workflow.submit(self.citizen.pk, lamp.pk, Point(25.956, 43.84, srid=4326), "https://private.example/u-empty")
+        with self.assertRaises(ValueError):
+            universal_cost.confirm(self.official.pk, report.pk, [], "manual_rate_v1", {}, {"detected_items_count": 1})
+        huge_line = patch_cost.CostLine("material", "Huge", Decimal("1"), "бр.", Decimal("100000000.00"))
+        with self.assertRaises(ValueError):
+            universal_cost.confirm(self.official.pk, report.pk, [huge_line], "manual_rate_v1", {}, {"detected_items_count": 1})
+
+    def test_measured_estimate_comma_decimals_english_filters_depth_and_constraints(self):
+        call_command("import_prices")
+        book = PriceBook.objects.get()
+        pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
+        report = workflow.submit(self.citizen.pk, pothole.pk, Point(25.957, 43.84, srid=4326), "https://private.example/comma")
+        url = reverse("reports:measured_estimate", args=[report.pk])
+        self.client.force_login(self.official)
+        values = {"area": "2,5", "thickness": "5,5", "density": "2,4", "hours": "1,5", "labor_rate": "18,5"}
+
+        preview = self.client.post(url, {**values, "action": "preview"}, headers={"accept-language": "en"})
+        self.assertEqual(preview.status_code, 200)
+        self.assertContains(preview, "Dense asphalt concrete (material)")
+        self.assertContains(preview, "Vibratory roller compaction (labour)")
+        self.assertContains(preview, " t</td>")
+        self.assertContains(preview, " h</td>")
+
+        confirm = self.client.post(
+            url, {**values, "preview": preview.context["preview"], "action": "confirm"},
+            headers={"accept-language": "en"},
+        )
+        self.assertRedirects(confirm, reverse("reports:registry_detail", args=[report.pk]))
+        finding = report.damagedetection_set.get()
+        self.assertEqual(finding.estimated_area_sqm, Decimal("2.500"))
+        self.assertEqual(finding.estimated_depth_cm, Decimal("5.50"))
+
+        with self.assertRaises(ValueError):
+            patch_cost.confirm(self.official.pk, report.pk, book, {}, [])
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            DamageDetection.objects.create(
+                report=report, catalog=pothole, confidence=1, raw_bbox=[], estimated_length_m=Decimal("-0.500")
+            )
+
+    @override_settings(DEBUG=True)
+    def test_secondary_finding_confirm_after_assignment_unit_and_cross_catalog_guard(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from io import StringIO
+
+        call_command("seed_patch", stdout=StringIO())
+        pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
+        curb = DamageCatalog.objects.get(damage_code="BROKEN_CURB")
+
+        # Cross-catalog unconfirmed finding must block verifying the source report.
+        r_cross = workflow.submit(self.citizen.pk, pothole.pk, Point(25.958, 43.84, srid=4326), "https://private.example/cross")
+        curb_only = DamageDetection.objects.create(
+            report=r_cross, catalog=curb, confidence=Decimal("0.9"), raw_bbox=[], estimated_length_m=Decimal("2")
+        )
+        BOQItem.objects.create(
+            detection=curb_only, item_type="material", material_or_service="Бетонов пътен бордюр 15/25",
+            quantity=Decimal("2"), unit="м", unit_rate=Decimal("9.41"),
+        )
+        self.client.force_login(self.official)
+        blocked = self.client.post(
+            reverse("reports:registry_detail", args=[r_cross.pk]),
+            {"status": "verified", "reason": "Skip estimate"},
+        )
+        self.assertEqual(blocked.status_code, 400)
+        r_cross.refresh_from_db()
+        self.assertEqual(r_cross.status, "submitted")
+
+        # Secondary finding can still be confirmed after primary report is assigned_to_task, and uses unit "м".
+        self.client.post(reverse("reports:demo_analysis", args=[self.source.pk]))
+        pothole_finding = self.source.damagedetection_set.get(catalog=pothole)
+        curb_finding = self.source.damagedetection_set.get(catalog=curb)
+        self.assertEqual(set(curb_finding.boqitem_set.values_list("unit", flat=True)), {"м"})
+
+        self.client.post(reverse("reports:confirm_estimate", args=[self.source.pk, pothole_finding.pk]))
+        contract = Contract.objects.get(contract_number="PATCH-DEMO-ROAD")
+        workflow.assign(
+            self.official.pk, "PATCH-S3-SEC", contract.pk, [self.source.pk], timezone.now() + timedelta(days=5)
+        )
+        self.source.refresh_from_db()
+        self.assertEqual(self.source.status, "assigned_to_task")
+
+        detail_page = self.client.get(reverse("reports:registry_detail", args=[self.source.pk]))
+        confirm_secondary_url = reverse("reports:confirm_estimate", args=[self.source.pk, curb_finding.pk])
+        self.assertContains(detail_page, confirm_secondary_url)
+        self.assertRedirects(
+            self.client.post(confirm_secondary_url),
+            reverse("reports:registry_detail", args=[self.source.pk]),
+        )
+        child = RoadReport.objects.get(source_report=self.source)
+        self.assertEqual((child.catalog_id, child.status), (curb.pk, "verified"))
+
+    def test_import_prices_rejects_booleans_and_overflow_and_parses_midpoint_formulas(self):
+        for bad_value in (True, False, Decimal("99999999.999"), float("inf"), float("nan")):
+            with self.subTest(bad_value=bad_value):
+                with self.assertRaises(CommandError):
+                    import_amount(bad_value, 5)
+
+        with TemporaryDirectory() as tmp:
+            bool_num_path = Path(tmp) / "bool_num.xlsx"
+            wb = load_workbook(DEFAULT_FILE)
+            wb["Ценоразпис"]["A5"] = True
+            wb.save(bool_num_path)
+            wb.close()
+            with self.assertRaises(CommandError):
+                call_command("import_prices", str(bool_num_path))
+
+            bool_price_path = Path(tmp) / "bool_price.xlsx"
+            wb = load_workbook(DEFAULT_FILE)
+            wb["Ценоразпис"]["E5"] = True
+            wb.save(bool_price_path)
+            wb.close()
+            with self.assertRaises(CommandError):
+                call_command("import_prices", str(bool_price_path))
+
+            formula_path = Path(tmp) / "flexible_formulas.xlsx"
+            wb = load_workbook(DEFAULT_FILE)
+            wb["Ценоразпис"]["F8"] = " =average($e8, $g8) "
+            wb["Ценоразпис"]["F9"] = "=(E9+G9)/2"
+            wb.save(formula_path)
+            wb.close()
+            call_command("import_prices", str(formula_path))
+            book = PriceBook.objects.get()
+            self.assertEqual(book.priceentry_set.count(), 34)

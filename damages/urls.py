@@ -13,6 +13,7 @@ urlpatterns = [
     path("map/heat/", statistics.heatmap, name="heatmap"),
     path("map/heat/streets.geojson", statistics.heatmap_streets, name="heatmap_streets"),
     path("statistics/", statistics.zones, name="statistics"),
+    path("statistics/outside/", statistics.street, name="stat_outside"),
     path("statistics/<int:zone_id>/", statistics.zone, name="stat_zone"),
     path("statistics/<int:zone_id>/streets/<int:street_id>/", statistics.street, name="stat_street"),
     path("statistics/<int:zone_id>/without-street/", statistics.street, name="stat_without_street"),
@@ -24,5 +25,4 @@ urlpatterns = [
     path("register/", views.public_register, name="register"),
     path("catalog/", views.catalog_list, name="catalog"),
     path("catalog/price-list/", views.price_source, name="price_source"),
-    path("<uuid:detection_id>/priority/", views.override_priority, name="override_priority"),
 ]

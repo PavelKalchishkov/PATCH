@@ -1,17 +1,29 @@
 from django.conf import settings
 from django.contrib import messages
+from django.core.exceptions import NON_FIELD_ERRORS
+from django.forms.utils import ErrorDict
 from django.contrib.auth import login, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth.views import LoginView, LogoutView
+from django.contrib.auth.views import (
+    LoginView,
+    LogoutView,
+    PasswordResetCompleteView,
+    PasswordResetConfirmView,
+    PasswordResetDoneView,
+    PasswordResetView,
+)
 from django.shortcuts import get_object_or_404, redirect, render
 from django.db import transaction
 from django.db.models import CharField, Count
 from django.db.models.functions import Cast
+from django.http import HttpResponseBadRequest
+from django.views.decorators.http import require_POST
 from registry.models import Contractor, RepairTask
-from django.urls import reverse
+from django.urls import reverse, reverse_lazy
 from django.utils.translation import gettext as _
 from django.utils.translation import pgettext
 
+from PATCH import ratelimit
 from PATCH.errors import error_page
 from PATCH.pagination import paginate
 from accounts import verification
@@ -22,9 +34,30 @@ from accounts.forms import (
     RegisterForm,
     RoleChangeForm,
     StyledPasswordChangeForm,
+    StyledPasswordResetForm,
+    StyledSetPasswordForm,
 )
 from accounts.mixins import role_required
 from accounts.models import SPAM_STRIKE_LIMIT, ContractorProfile, User, UserRole
+
+
+LOGIN_ACCOUNT_LIMIT = 5
+LOGIN_IP_LIMIT = 20
+LOGIN_WINDOW_SECONDS = 15 * 60
+REGISTER_IP_LIMIT = 5
+REGISTER_WINDOW_SECONDS = 60 * 60
+PASSWORD_RESET_IP_LIMIT = 5
+PASSWORD_RESET_EMAIL_LIMIT = 3
+PASSWORD_RESET_WINDOW_SECONDS = 15 * 60
+
+
+def _normalized_email(value):
+    return (value or "").strip().lower()
+
+
+def _rate_limited_form(form, message):
+    form._errors = ErrorDict({NON_FIELD_ERRORS: form.error_class([message])})
+    return form
 
 
 class PatchLoginView(LoginView):
@@ -32,17 +65,105 @@ class PatchLoginView(LoginView):
     authentication_form = LoginForm
     redirect_authenticated_user = True
 
+    def post(self, request, *args, **kwargs):
+        ip = ratelimit.client_ip(request)
+        email = _normalized_email(request.POST.get("username"))
+        ip_status = ratelimit.check_limit("login_ip", ip, LOGIN_IP_LIMIT, LOGIN_WINDOW_SECONDS)
+        acct_allowed = True
+        if email:
+            acct_allowed = ratelimit.check_limit(
+                "login_account", f"{ip}:{email}", LOGIN_ACCOUNT_LIMIT, LOGIN_WINDOW_SECONDS
+            ).allowed
+        if not ip_status.allowed or not acct_allowed:
+            form = _rate_limited_form(
+                self.form_class(request=request, initial={"username": request.POST.get("username", "")}),
+                _("Too many failed sign-in attempts. Please wait a few minutes and try again."),
+            )
+            return self.render_to_response(self.get_context_data(form=form), status=429)
+        return super().post(request, *args, **kwargs)
+
+    def form_valid(self, form):
+        ip = ratelimit.client_ip(self.request)
+        email = _normalized_email(self.request.POST.get("username"))
+        if email:
+            ratelimit.clear_limit("login_account", f"{ip}:{email}", LOGIN_WINDOW_SECONDS)
+        return super().form_valid(form)
+
+    def form_invalid(self, form):
+        ip = ratelimit.client_ip(self.request)
+        email = _normalized_email(self.request.POST.get("username"))
+        ratelimit.record_hit("login_ip", ip, LOGIN_IP_LIMIT, LOGIN_WINDOW_SECONDS)
+        if email:
+            ratelimit.record_hit("login_account", f"{ip}:{email}", LOGIN_ACCOUNT_LIMIT, LOGIN_WINDOW_SECONDS)
+        return super().form_invalid(form)
+
 
 class PatchLogoutView(LogoutView):
     next_page = "home"
 
 
+class PatchPasswordResetView(PasswordResetView):
+    template_name = "accounts/password_reset_form.html"
+    email_template_name = "accounts/email/password_reset_email.txt"
+    subject_template_name = "accounts/email/password_reset_subject.txt"
+    form_class = StyledPasswordResetForm
+    success_url = reverse_lazy("accounts:password_reset_done")
+
+    def post(self, request, *args, **kwargs):
+        ip = ratelimit.client_ip(request)
+        email = _normalized_email(request.POST.get("email"))
+        ip_status = ratelimit.check_limit("password_reset_ip", ip, PASSWORD_RESET_IP_LIMIT, PASSWORD_RESET_WINDOW_SECONDS)
+        email_allowed = True
+        if email:
+            email_allowed = ratelimit.check_limit(
+                "password_reset_email", f"{ip}:{email}", PASSWORD_RESET_EMAIL_LIMIT, PASSWORD_RESET_WINDOW_SECONDS
+            ).allowed
+        if not ip_status.allowed or not email_allowed:
+            form = _rate_limited_form(
+                self.form_class(initial={"email": request.POST.get("email", "")}),
+                _("Too many password reset requests. Please wait a few minutes and try again."),
+            )
+            return self.render_to_response(self.get_context_data(form=form), status=429)
+        ratelimit.record_hit("password_reset_ip", ip, PASSWORD_RESET_IP_LIMIT, PASSWORD_RESET_WINDOW_SECONDS)
+        if email:
+            ratelimit.record_hit(
+                "password_reset_email", f"{ip}:{email}", PASSWORD_RESET_EMAIL_LIMIT, PASSWORD_RESET_WINDOW_SECONDS
+            )
+        return super().post(request, *args, **kwargs)
+
+
+class PatchPasswordResetDoneView(PasswordResetDoneView):
+    template_name = "accounts/password_reset_done.html"
+
+
+class PatchPasswordResetConfirmView(PasswordResetConfirmView):
+    template_name = "accounts/password_reset_confirm.html"
+    form_class = StyledSetPasswordForm
+    success_url = reverse_lazy("accounts:password_reset_complete")
+
+
+class PatchPasswordResetCompleteView(PasswordResetCompleteView):
+    template_name = "accounts/password_reset_complete.html"
+
+
 def register(request):
     if request.user.is_authenticated:
         return redirect("home")
+    ip = ratelimit.client_ip(request)
+    if request.method == "POST":
+        if not ratelimit.check_limit("register_ip", ip, REGISTER_IP_LIMIT, REGISTER_WINDOW_SECONDS).allowed:
+            form = _rate_limited_form(
+                RegisterForm(initial={
+                    "email": request.POST.get("email", ""),
+                    "full_name": request.POST.get("full_name", ""),
+                }),
+                _("Too many registration attempts from this network. Please try again later."),
+            )
+            return render(request, "accounts/register.html", {"form": form}, status=429)
     form = RegisterForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         user = form.save()
+        ratelimit.record_hit("register_ip", ip, REGISTER_IP_LIMIT, REGISTER_WINDOW_SECONDS)
         login(request, user)
         _report_sending(request, verification.send_verification_email(request, user, force=True), user)
         if user.has_pending_role_request:
@@ -191,7 +312,7 @@ def user_directory(request):
                        parameter="pending_page")
     page = paginate(request, users)
     page.object_list = (users.filter(pk__in=page.object_list.values("pk"))
-                        .annotate(report_count=Count("road_reports", distinct=True) + Count("roadreport", distinct=True)))
+                        .annotate(report_count=Count("roadreport", distinct=True)))
     return render(
         request,
         "accounts/users.html",
@@ -203,10 +324,8 @@ def user_directory(request):
 def user_reports(request, user_id):
     """Every report one account has sent, whatever its status."""
     account = get_object_or_404(User, pk=user_id)
-    reports = account.road_reports.order_by("-created_at", "pk")
     registry = account.roadreport_set.select_related("catalog", "zone", "street", "parent_report")
     return render(request, "reports/list.html", {
-        "reports": paginate(request, reports, parameter="older_page"),
         "title": _("Reports by %(name)s") % {"name": account.full_name},
         "account": account,
         "registry_reports": paginate(request, registry.order_by("-created_at", "pk")),
@@ -215,20 +334,28 @@ def user_reports(request, user_id):
 
 
 @role_required(UserRole.ADMIN)
+@require_POST
+@transaction.atomic
 def review_role_request(request, user_id, decision):
-    target = get_object_or_404(User, pk=user_id)
-    if request.method != "POST" or not target.has_pending_role_request:
+    if decision not in {"approve", "decline"}:
+        return HttpResponseBadRequest(_("Invalid decision"))
+    target = get_object_or_404(User.objects.select_for_update(), pk=user_id)
+    if not target.has_pending_role_request:
         return redirect("accounts:users")
     requested = target.get_requested_role_display()
     if decision == "approve":
         target.role = target.requested_role
+        if target.is_contractor and not target.contractor_id:
+            target.contractor = Contractor.objects.create(company_name=target.full_name)
+        elif not target.is_contractor:
+            target.contractor = None
         messages.success(request, _("Approved: %(name)s is now %(role)s.") % {"name": target.full_name, "role": requested})
     else:
         messages.success(
             request, _("Declined %(name)s's request to become %(role)s.") % {"name": target.full_name, "role": requested}
         )
     target.requested_role = ""
-    target.save(update_fields=["role", "requested_role", "updated_at"])
+    target.save(update_fields=["role", "contractor", "requested_role", "updated_at"])
     return redirect("accounts:users")
 
 
@@ -267,6 +394,7 @@ def reset_strikes(request, user_id):
 
 
 @role_required(UserRole.ADMIN)
+@require_POST
 def toggle_block(request, user_id):
     target = get_object_or_404(User, pk=user_id)
     if target == request.user:

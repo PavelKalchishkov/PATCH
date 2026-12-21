@@ -1,4 +1,3 @@
-from decimal import Decimal
 import uuid
 
 from django.contrib.gis.db import models
@@ -6,9 +5,15 @@ from django.conf import settings
 from django.utils.translation import gettext_lazy as _
 from django.db.models.functions import Now
 from django.contrib.postgres.functions import RandomUUID
+from django.contrib.postgres.indexes import GistIndex
 from django.db.models import Case, F, Q, Value, When
 
-from registry.catalog import BASE_PRICES, CATEGORY_NAMES, DAMAGE_NAMES, DEFAULT_METHOD_BG, REPAIR_METHODS
+from registry.catalog import (
+    BASE_PRICES,  # noqa: F401 - re-exported for historical migration 0014_custom_prices
+    DAMAGE_NAMES,
+    DEFAULT_METHOD_BG,
+    REPAIR_METHODS,
+)
 from .fields import EnumField
 
 
@@ -69,6 +74,13 @@ class Street(models.Model):
 
     class Meta:
         db_table = "streets"
+        indexes = [
+            GistIndex(
+                fields=["line_geom"],
+                condition=Q(is_active=True),
+                name="street_active_line_geom_gist",
+            ),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["zone", "street_type", "name_bg"],
@@ -112,6 +124,12 @@ class Contract(UUIDRecord):
 
     class Meta:
         db_table = "contracts"
+        indexes = [
+            models.Index(
+                fields=["contractor", "is_active", "valid_from", "valid_until"],
+                name="contract_active_window",
+            ),
+        ]
         constraints = [models.CheckConstraint(condition=Q(valid_until__gte=F("valid_from")), name="contract_dates")]
 
 
@@ -209,6 +227,7 @@ class RoadReport(UUIDRecord):
     device_metadata = models.JSONField(blank=True, null=True)
     moderated_by_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True)
     moderation_notes = models.TextField(null=True, blank=True)
+    is_spam = models.BooleanField(db_default=False, default=False)
     created_at = models.DateTimeField(db_default=Now())
     updated_at = models.DateTimeField(db_default=Now())
 
@@ -233,12 +252,21 @@ class RoadReport(UUIDRecord):
         indexes = [
             models.Index(fields=["zone", "street", "status"], name="reports_zone_street_status"),
             models.Index(fields=["official_priority", "-created_at"], name="reports_priority_created"),
+            models.Index(fields=["status", "-created_at"], name="reports_status_created"),
         ]
         constraints = [
             models.CheckConstraint(condition=Q(original_image_url__regex=r"^https://[^/\s]+"), name="report_photo_https"),
+            models.CheckConstraint(
+                condition=Q(annotated_image_url__isnull=True) | Q(annotated_image_url="") | Q(annotated_image_url__regex=r"^https://[^/\s]+"),
+                name="report_annotated_photo_https",
+            ),
             models.CheckConstraint(condition=(Q(status="merged_duplicate") & Q(parent_report__isnull=False)) |
                                    (~Q(status="merged_duplicate") & Q(parent_report__isnull=True)), name="report_merge_link"),
             models.CheckConstraint(condition=~Q(id=F("parent_report")), name="report_not_own_parent"),
+            models.CheckConstraint(
+                condition=~Q(is_spam=True) | Q(status="rejected"),
+                name="report_spam_must_be_rejected",
+            ),
         ]
 
 
@@ -314,6 +342,10 @@ class DamageDetection(UUIDRecord):
             models.CheckConstraint(condition=Q(confidence__range=(0, 1), detected_items_count__gt=0,
                                              estimated_repair_cost__gte=0, estimated_area_sqm__gte=0,
                                              estimated_depth_cm__gte=0), name="valid_detection_measurements"),
+            models.CheckConstraint(
+                condition=Q(estimated_length_m__isnull=True) | Q(estimated_length_m__gte=0),
+                name="detection_length_nonnegative",
+            ),
         ]
 
 
@@ -339,7 +371,7 @@ class RepairTask(UUIDRecord):
     STATUS_LABELS = {
         "assigned": _("Assigned"), "accepted": _("Accepted"), "postpone_requested": _("Postponement requested"),
         "declined": _("Task declined"), "cancelled": _("Task cancelled"), "approved": _("Approved"),
-        "completed_pending_inspection": _("Awaiting inspection"), "inspection_accepted": _("Inspection passed"),
+        "completed_pending_inspection": _("Awaiting inspection"), "inspection_accepted": _("Visit accepted"),
         "inspection_declined": _("Inspection failed"), "rework_required": _("Rework required"),
     }
 
@@ -352,8 +384,8 @@ class RepairTask(UUIDRecord):
         "done": _("Finished"), "closed": _("Cancelled"),
     }
     CLOSED_STATUSES = ("declined", "cancelled")
-    DONE_STATUSES = ("approved", "inspection_accepted")
-    CHECK_STATUS = "completed_pending_inspection"
+    DONE_STATUSES = ("approved",)
+    CHECK_STATUSES = ("completed_pending_inspection", "inspection_accepted")
     PROGRESS_STATUSES = ("rework_required", "inspection_declined")
 
     @classmethod
@@ -361,7 +393,7 @@ class RepairTask(UUIDRecord):
         return Case(
             When(status__in=cls.CLOSED_STATUSES, then=Value("closed")),
             When(status__in=cls.DONE_STATUSES, then=Value("done")),
-            When(status=cls.CHECK_STATUS, then=Value("check")),
+            When(status__in=cls.CHECK_STATUSES, then=Value("check")),
             When(Q(started_at__isnull=False) | Q(status__in=cls.PROGRESS_STATUSES), then=Value("progress")),
             default=Value("reserved"),
         )
@@ -373,7 +405,7 @@ class RepairTask(UUIDRecord):
             return "closed"
         if self.status in self.DONE_STATUSES:
             return "done"
-        if self.status == self.CHECK_STATUS:
+        if self.status in self.CHECK_STATUSES:
             return "check"
         if self.started_at or self.status in self.PROGRESS_STATUSES:
             return "progress"
@@ -386,14 +418,19 @@ class RepairTask(UUIDRecord):
     @property
     def name(self):
         """Place, problem and a running number, such as "Zone 4 · Pothole #12"."""
-        items = sorted(self.repairtaskitem_set.all(), key=lambda item: (item.added_at, str(item.pk)))
+        prefetched = getattr(self, "_prefetched_objects_cache", {})
+        if "repairtaskitem_set" in prefetched:
+            raw_items = self.repairtaskitem_set.all()
+        else:
+            raw_items = self.repairtaskitem_set.select_related("report__catalog", "report__street", "report__zone")
+        items = sorted(raw_items, key=lambda item: (item.added_at, str(item.pk)))
         return self.name_with_items(items[0] if items else None, len(items))
 
     def name_with_items(self, first, count):
         if first is None:
             return f"#{self.serial}"
         report = first.report
-        street = f"{report.street.street_type} {report.street.name_bg}, " if report.street else ""
+        street = f"{report.street.street_type} {report.street.name_bg}, " if report.street_id else ""
         more = f" +{count - 1}" if count > 1 else ""
         return f"{street}{report.zone_label} · {report.catalog.name}{more} #{self.serial}"
 
@@ -424,11 +461,23 @@ class RepairTask(UUIDRecord):
 
     class Meta:
         db_table = "repair_tasks"
+        indexes = [
+            models.Index(fields=["status", "deadline"], name="task_status_deadline"),
+        ]
         constraints = [
+            models.UniqueConstraint(fields=["serial"], name="repair_task_serial_unique"),
             models.CheckConstraint(condition=~Q(status__in=["declined", "postpone_requested"]) |
                 Q(contractor_explanation__isnull=False, contractor_explanation__regex=r"\S"), name="task_needs_explanation"),
             models.CheckConstraint(condition=~Q(status="cancelled") |
                 Q(cancellation_reason__isnull=False, cancellation_reason__regex=r"\S"), name="task_cancellation_reason"),
+            models.CheckConstraint(
+                condition=Q(finish_from__isnull=True) | Q(finish_to__isnull=True) | Q(finish_to__gte=F("finish_from")),
+                name="finish_range_valid",
+            ),
+            models.CheckConstraint(
+                condition=Q(requested_from__isnull=True) | Q(requested_to__isnull=True) | Q(requested_to__gte=F("requested_from")),
+                name="requested_range_valid",
+            ),
         ]
 
 
@@ -456,6 +505,9 @@ class TaskInspection(UUIDRecord):
     contractor_proof_image_url = models.URLField(max_length=2048)
     contractor_notes = models.TextField(null=True, blank=True)
     submitted_at = models.DateTimeField(db_default=Now())
+    visit_inspector_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
     inspector_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True)
     inspection_accepted = models.BooleanField(null=True)
     inspection_image_url = models.URLField(max_length=2048, null=True)
@@ -492,6 +544,10 @@ class Notification(UUIDRecord):
 
     class Meta:
         db_table = "notifications"
-        indexes = [models.Index(fields=["recipient_user"], condition=Q(is_read=False), name="notification_unread")]
+        indexes = [
+            models.Index(fields=["recipient_user"], condition=Q(is_read=False), name="notification_unread"),
+            models.Index(fields=["type", "related_task"], name="notification_type_task"),
+            models.Index(fields=["recipient_user", "-created_at"], name="notification_recipient_created"),
+        ]
         constraints = [models.CheckConstraint(condition=Q(is_read=True, read_at__isnull=False) |
                                               Q(is_read=False, read_at__isnull=True), name="notification_read_time")]

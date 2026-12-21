@@ -13,7 +13,7 @@
   <ul class="review-list">{% for report in registry_reports %}
     <li>
       <a class="review-card" href="{% url 'reports:registry_detail' report.pk %}">
-        <img class="review-thumb" src="{% url 'reports:original' report.pk %}" alt="" loading="lazy">
+        <img class="review-thumb" src="{% url 'reports:original' report.pk %}?size=thumb" alt="" loading="lazy">
         <span class="review-body">
           <strong>{{ report.catalog.name }}</strong>
           <span class="muted">{{ report.zone_label }}</span>
@@ -22,51 +22,15 @@
         </span>
         <span class="review-side">
           <span class="badge {{ report.status }}">{{ report.status_label }}</span>
+          {% if report.is_spam %}<span class="badge rejected">{% trans "Spam" %}</span>{% endif %}
           {% if report.parent_report_id %}<span class="muted small">{% trans "Main report status" %} · {{ report.parent_report.status_label }}</span>{% endif %}
         </span>
       </a>
     </li>
   {% endfor %}</ul>
   {% include "pagination.html" with page=registry_reports %}
-  {% if not registry_reports and not reports %}
+  {% if not registry_reports %}
     <p class="muted">{% if admin_view %}{% trans "This account hasn't sent any reports." %}{% else %}{% trans "No reports yet." %}{% endif %}</p>
-  {% endif %}
-  {% if reports %}
-  {% if registry_reports %}<h3>{% trans "Older reports" %}</h3>{% endif %}
-  <table class="table">
-    <thead><tr><th>{% trans "Zone" %}</th><th>{% trans "Status" %}</th><th>{% trans "Filed" %}</th><th></th></tr></thead>
-    <tbody>
-      {% for report in reports %}
-      <tr class="click-row{% if report.status == 'repaired' %} is-repaired{% endif %}">
-        <td>
-          <a class="row-cover" href="{% if report.status == 'repaired' and not admin_view %}{% url 'reports:before_after' report.id %}{% else %}{% url 'reports:detail' report.id %}{% endif %}">
-            {{ report.zone|default:"—" }}
-          </a>
-        </td>
-        <td>
-          <span class="badge {{ report.status }}">{{ report.get_status_display }}</span>
-          {% if admin_view and report.is_spam %}<span class="badge rejected">{% trans "Spam" %}</span>{% endif %}
-        </td>
-        <td>{{ report.created_at|date:"d.m.Y H:i" }}</td>
-        <td class="row-actions">
-          {% if admin_view %}
-          <form method="post" action="{% url 'reports:admin_delete' report.id %}"
-                onsubmit="return confirm('{% filter escapejs %}{% trans "Delete this report permanently? Its photos, any repair task and the contractor's photos, confirmations and votes are deleted too. This cannot be undone." %}{% endfilter %}');">{% csrf_token %}
-            <input type="hidden" name="next" value="{{ request.get_full_path }}">
-            <button class="btn ghost btn-sm" type="submit">{% trans "Delete" %}</button>
-          </form>
-          {% elif report.user_id == user.id and report.can_owner_delete %}
-          <form method="post" action="{% url 'reports:delete' report.id %}"
-                onsubmit="return confirm('{% filter escapejs %}{% trans "Delete this report permanently?" %}{% endfilter %}');">{% csrf_token %}
-            <button class="btn ghost btn-sm" type="submit">{% trans "Delete" %}</button>
-          </form>
-          {% endif %}
-        </td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% include "pagination.html" with page=reports %}
   {% endif %}
 </section>
 {% endblock %}

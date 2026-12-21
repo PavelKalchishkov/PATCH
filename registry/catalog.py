@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.db import transaction
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
@@ -148,34 +149,36 @@ def sync_base_prices(book, catalog_model=None, using=None):
         return 0
     qs = _catalog_qs(catalog_model, using)
     updated = 0
-    for code, info in details.items():
-        updated += qs.filter(damage_code=code).exclude(base_price_per_unit=info["rate"]).update(
-            base_price_per_unit=info["rate"]
-        )
+    with transaction.atomic(using=using):
+        for code, info in details.items():
+            updated += qs.filter(damage_code=code).exclude(base_price_per_unit=info["rate"]).update(
+                base_price_per_unit=info["rate"]
+            )
     return updated
 
 
 def sync_catalog(catalog_model=None, book=None, using=None):
     """Ensure all 14 catalog items and default repair methods exist and match the active PriceBook."""
-    qs = _catalog_qs(catalog_model, using)
-    for code, category, name_bg, unit, requires_area, method_bg in CATALOG_ITEMS:
-        qs.get_or_create(
-            damage_code=code,
-            defaults={
-                "category": category,
-                "name_bg": name_bg,
-                "unit_of_measure": unit,
-                "requires_area_calc": requires_area,
-                "base_price_per_unit": BASE_PRICES.get(code),
-                "default_repair_method": method_bg,
-            },
-        )
-        qs.filter(damage_code=code).filter(
-            Q(default_repair_method__isnull=True) | Q(default_repair_method="")
-        ).update(default_repair_method=method_bg)
-    if book is None and catalog_model is None:
-        from registry.models import PriceBook
-        pb_qs = PriceBook.objects.using(using) if using else PriceBook.objects
-        book = pb_qs.order_by("-pk").first()
-    if book is not None:
-        sync_base_prices(book, catalog_model=catalog_model, using=using)
+    with transaction.atomic(using=using):
+        qs = _catalog_qs(catalog_model, using)
+        for code, category, name_bg, unit, requires_area, method_bg in CATALOG_ITEMS:
+            qs.get_or_create(
+                damage_code=code,
+                defaults={
+                    "category": category,
+                    "name_bg": name_bg,
+                    "unit_of_measure": unit,
+                    "requires_area_calc": requires_area,
+                    "base_price_per_unit": BASE_PRICES.get(code),
+                    "default_repair_method": method_bg,
+                },
+            )
+            qs.filter(damage_code=code).filter(
+                Q(default_repair_method__isnull=True) | Q(default_repair_method="")
+            ).update(default_repair_method=method_bg)
+        if book is None and catalog_model is None:
+            from registry.models import PriceBook
+            pb_qs = PriceBook.objects.using(using) if using else PriceBook.objects
+            book = pb_qs.order_by("-pk").first()
+        if book is not None:
+            sync_base_prices(book, catalog_model=catalog_model, using=using)

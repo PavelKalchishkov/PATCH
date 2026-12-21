@@ -3,7 +3,7 @@ import logging
 from django import forms
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import DatabaseError, transaction
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext_lazy as _
@@ -35,42 +35,82 @@ class VerdictForm(VisitForm):
     photo = forms.ImageField(label=_("Control photo"), validators=[validate_photo])
 
 
+def _can_review(attempt, verdict):
+    return (
+        attempt.item.active
+        and attempt.is_positive_evaluation is None
+        and attempt.inspection_accepted is (True if verdict else None)
+    )
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def review(request, task_id, attempt_id, verdict=False):
     if not request.user.is_inspector:
         raise PermissionDenied
     posting = request.method == "POST"
+    task = get_object_or_404(RepairTask.objects.all(), pk=task_id)
+    attempt = get_object_or_404(TaskInspection.objects.select_related("item__report__catalog"),
+                                pk=attempt_id, item__task=task)
+    if not _can_review(attempt, verdict):
+        return error_page(request, None, _("The assignment changed. Reopen it before submitting."),
+                          task.name, status=409)
+    cls = VerdictForm if verdict else VisitForm
+    form = cls(request.POST if posting else None, request.FILES if posting else None)
+    if not posting or not form.is_valid():
+        return render(request, "repairs/inspection_form.html", {"task": task, "attempt": attempt, "form": form},
+                      status=400 if posting else 200)
+
+    values = form.cleaned_data
     url = None
+    committed = False
+    response = None
     try:
-        with transaction.atomic():
-            tasks = RepairTask.objects.select_for_update() if posting else RepairTask.objects.all()
-            task = get_object_or_404(tasks, pk=task_id)
-            attempt = get_object_or_404(TaskInspection.objects.select_related("item__report__catalog"),
-                                        pk=attempt_id, item__task=task)
-            if (not attempt.item.active or attempt.is_positive_evaluation is not None
-                    or attempt.inspection_accepted is not (True if verdict else None)):
+        if verdict:
+            try:
+                url = photos.save(values["photo"])
+            except Exception:
+                logger.exception("Could not upload inspection photo %s", attempt_id)
+                return error_page(request, None, _("Photo unavailable"), _("Please try again."), status=503)
+
+        try:
+            with transaction.atomic():
+                task = get_object_or_404(RepairTask.objects.select_for_update(), pk=task_id)
+                attempt = get_object_or_404(
+                    TaskInspection.objects.select_for_update(of=("self",)).select_related("item__report__catalog"),
+                    pk=attempt_id, item__task=task,
+                )
+                if not _can_review(attempt, verdict):
+                    response = error_page(request, None, _("The assignment changed. Reopen it before submitting."),
+                                          task.name, status=409)
+                else:
+                    workflow.inspect(request.user.pk, attempt.pk, accept_visit=values["decision"] != "decline",
+                                     positive=values["decision"] == "approve" if verdict else None,
+                                     photo=url, notes=values["notes"])
+                    committed = True
+        except Http404:
+            raise
+        except PermissionError:
+            raise PermissionDenied
+        except ValueError:
+            return error_page(request, None, _("The assignment changed. Reopen it before submitting."),
+                              task.name, status=409)
+        except DatabaseError as error:
+            if workflow.pg_sqlstate(error) in workflow.CONFLICT_SQLSTATES:
                 return error_page(request, None, _("The assignment changed. Reopen it before submitting."),
                                   task.name, status=409)
-            cls = VerdictForm if verdict else VisitForm
-            form = cls(request.POST if posting else None, request.FILES if posting else None)
-            if form.is_valid():
-                values = form.cleaned_data
-                if verdict:
-                    url = photos.save(values["photo"])
-                workflow.inspect(request.user.pk, attempt.pk, accept_visit=values["decision"] != "decline",
-                                 positive=values["decision"] == "approve" if verdict else None,
-                                 photo=url, notes=values["notes"])
-                return redirect("repairs:assignment", task.pk)
-    except Http404:
-        raise
-    except Exception:
-        logger.exception("Could not save inspection %s", attempt_id)
-        if url:
+            logger.exception("Could not save inspection %s", attempt_id)
+            return error_page(request, None, _("Something went wrong on our side"), _("Please try again."), status=503)
+        except Exception:
+            logger.exception("Could not save inspection %s", attempt_id)
+            return error_page(request, None, _("Something went wrong on our side"), _("Please try again."), status=503)
+    finally:
+        if url and not committed:
             try:
                 photos.delete(url)
             except Exception:
                 logger.exception("Could not remove unreferenced inspection photo %s", url)
-        return error_page(request, None, _("Something went wrong on our side"), _("Please try again."), status=503)
-    return render(request, "repairs/inspection_form.html", {"task": task, "attempt": attempt, "form": form},
-                  status=400 if posting else 200)
+
+    if response is not None:
+        return response
+    return redirect("repairs:assignment", task.pk)

@@ -1,36 +1,16 @@
-{% load i18n %}
-<dialog id="street-photo-preview" class="street-photo-preview" aria-label="{% trans 'Photo of the damage' %}">
+{% load static i18n %}
+{% trans "Loading photo…" as loading_photo_label %}
+{% trans "The photo could not be loaded." as photo_error_label %}
+<dialog id="street-photo-preview" class="street-photo-preview"
+        aria-label="{% trans 'Photo of the damage' %}"
+        data-loading="{{ loading_photo_label }}"
+        data-error="{{ photo_error_label }}">
   <div class="street-photo-content">
     <form method="dialog">
       <button type="submit" class="btn ghost btn-sm" autofocus>{% trans "Close" %}</button>
     </form>
+    <p class="street-photo-status" role="status" hidden></p>
     <img alt="{% trans 'Photo of the damage' %}">
   </div>
 </dialog>
-<script>
-(() => {
-  const preview = document.getElementById('street-photo-preview');
-  if (typeof preview.showModal !== 'function') return;
-  const image = preview.querySelector('img');
-
-  image.addEventListener('load', () => {
-    if (image.naturalHeight) {
-      image.style.setProperty('--preview-photo-ratio', image.naturalWidth / image.naturalHeight);
-    }
-  });
-  document.addEventListener('click', (event) => {
-    const link = event.target.closest('.street-photo-link');
-    if (!link || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    image.style.removeProperty('--preview-photo-ratio');
-    image.src = link.href;
-    preview.showModal();
-  });
-  preview.addEventListener('click', (event) => {
-    if (event.target === preview) preview.close();
-  });
-  preview.addEventListener('close', () => {
-    if (!preview.open) image.removeAttribute('src');
-  });
-})();
-</script>
+<script src="{% static 'js/street_photo_preview.js' %}"></script>

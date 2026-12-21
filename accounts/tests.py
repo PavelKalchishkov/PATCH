@@ -3,14 +3,19 @@ from io import StringIO
 
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import Point
 from django.core import mail
+from django.core.cache import cache
 from django.core.management import call_command
-from django.test import TestCase, override_settings
+from django.db import connection
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts import verification
+from PATCH.errors import csrf_failure
 from registry import workflow as flow
 from registry.models import Contractor, DamageCatalog, Notification, RepairTask, RoadReport
 from .models import UserRole
@@ -214,3 +219,239 @@ class RegistryHomeAndProfileTests(TestCase):
         self.client.force_login(self.admin)
         admin_home = self.client.get(reverse("home"))
         self.assertNotContains(admin_home, reverse("vision:jobs"))
+
+
+class AccountSecurityTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command("seed_patch", stdout=StringIO())
+        cls.admin = User.objects.get(email="admin@patch.local")
+        cls.citizen = User.objects.get(email="citizen@patch.local")
+
+    def test_toggle_block_and_review_request_require_post_and_validate_decision(self):
+        self.client.force_login(self.admin)
+        toggle_url = reverse("accounts:toggle_block", args=[self.citizen.pk])
+        self.assertEqual(self.client.get(toggle_url).status_code, 405)
+        self.citizen.refresh_from_db()
+        self.assertTrue(self.citizen.is_active)
+
+        self.assertRedirects(self.client.post(toggle_url), reverse("accounts:users"))
+        self.citizen.refresh_from_db()
+        self.assertFalse(self.citizen.is_active)
+
+        self.citizen.requested_role = UserRole.MUNICIPAL_OFFICIAL
+        self.citizen.save(update_fields=["requested_role"])
+        approve_url = reverse("accounts:review_request", args=[self.citizen.pk, "approve"])
+        self.assertEqual(self.client.get(approve_url).status_code, 405)
+        bad_url = reverse("accounts:review_request", args=[self.citizen.pk, "invalid"])
+        self.assertEqual(self.client.post(bad_url).status_code, 400)
+
+        self.assertRedirects(self.client.post(approve_url), reverse("accounts:users"))
+        self.citizen.refresh_from_db()
+        self.assertEqual(self.citizen.role, UserRole.MUNICIPAL_OFFICIAL)
+        self.assertEqual(self.citizen.requested_role, "")
+
+    def test_csrf_failure_drops_external_referer_and_keeps_same_host(self):
+        rf = RequestFactory()
+        external = rf.post("/reports/submit/", HTTP_HOST="localhost", HTTP_REFERER="https://evil.example/phish")
+        res_ext = csrf_failure(external)
+        self.assertEqual(res_ext.status_code, 403)
+        self.assertNotContains(res_ext, "https://evil.example/phish", status_code=403)
+
+        internal = rf.post(
+            "/reports/submit/",
+            HTTP_HOST="localhost",
+            HTTP_REFERER="http://localhost/reports/submit/",
+        )
+        res_int = csrf_failure(internal)
+        self.assertEqual(res_int.status_code, 403)
+        self.assertContains(res_int, "http://localhost/reports/submit/", status_code=403)
+
+    def test_contractor_profile_form_does_not_rename_shared_firm(self):
+        worker = User.objects.get(email="contractor@patch.local")
+        original_name = worker.contractor.company_name
+        self.client.force_login(worker)
+        res = self.client.post(
+            reverse("accounts:profile"),
+            {
+                "form": "contractor",
+                "company_name": "Hijacked Firm Name",
+                "license_number": "LIC-777",
+                "address": "Ruse Center",
+                "notes": "Crew A",
+            },
+        )
+        self.assertRedirects(res, reverse("accounts:profile"))
+        worker.contractor.refresh_from_db()
+        self.assertEqual(worker.contractor.company_name, original_name)
+        self.assertEqual(worker.contractor_profile.license_number, "LIC-777")
+
+    @override_settings(MAILERS={"default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}})
+    def test_password_reset_end_to_end_flow(self):
+        login_res = self.client.get(reverse("accounts:login"))
+        self.assertContains(login_res, reverse("accounts:password_reset"))
+
+        mail.outbox.clear()
+        reset_res = self.client.post(
+            reverse("accounts:password_reset"),
+            {"email": self.citizen.email},
+        )
+        self.assertRedirects(reset_res, reverse("accounts:password_reset_done"))
+        self.assertEqual(len(mail.outbox), 1)
+        match = re.search(r"https?://[^\s]+/accounts/password-reset/[^\s]+", mail.outbox[0].body)
+        self.assertIsNotNone(match)
+        reset_url = match.group(0)
+
+        confirm_page = self.client.get(reset_url, follow=True)
+        self.assertEqual(confirm_page.status_code, 200)
+        self.assertTrue(confirm_page.context["validlink"])
+
+        new_password = "New-Strong-PATCH-Password-2026!"
+        set_url = confirm_page.request["PATH_INFO"]
+        done = self.client.post(set_url, {"new_password1": new_password, "new_password2": new_password})
+        self.assertRedirects(done, reverse("accounts:password_reset_complete"))
+
+        self.assertFalse(self.client.login(username=self.citizen.email, password="citizen123"))
+        self.assertTrue(self.client.login(username=self.citizen.email, password=new_password))
+
+        reused = self.client.get(reset_url, follow=True)
+        self.assertFalse(reused.context["validlink"])
+
+    @override_settings(MAILERS={"default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}})
+    def test_shared_database_cache_and_verification_cooldown(self):
+        self.assertEqual(settings.CACHES["default"]["BACKEND"], "django.core.cache.backends.db.DatabaseCache")
+        self.assertEqual(settings.CACHES["default"]["LOCATION"], "patch_cache")
+        with connection.cursor() as cursor:
+            for priv in ("SELECT", "INSERT", "UPDATE", "DELETE"):
+                cursor.execute("SELECT has_table_privilege('patch_app', 'patch_cache', %s)", [priv])
+                self.assertTrue(cursor.fetchone()[0], priv)
+
+        cache.clear()
+        rf = RequestFactory()
+        req = rf.get("/", HTTP_HOST="localhost")
+        first = verification.send_verification_email(req, self.citizen)
+        second = verification.send_verification_email(req, self.citizen)
+        self.assertIn(first, (verification.SENT, verification.SAVED_LOCALLY))
+        self.assertEqual(second, verification.TOO_SOON)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT count(*) FROM patch_cache")
+            self.assertGreaterEqual(cursor.fetchone()[0], 1)
+
+
+@override_settings(MAILERS={"default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}})
+class AuthRateLimitTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            email="ratelimit@example.com",
+            full_name="Rate Limit User",
+            password="Correct-Password-2026!",
+            role=UserRole.CITIZEN,
+        )
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_login_rate_limit_blocks_after_five_failures_and_resets_on_success(self):
+        from accounts.views import LOGIN_ACCOUNT_LIMIT
+
+        login_url = reverse("accounts:login")
+        ip = "203.0.113.55"
+
+        # 3 failed attempts followed by a successful login clears the account counter.
+        for _ in range(3):
+            res = self.client.post(
+                login_url,
+                {"username": self.user.email, "password": "wrong-password"},
+                REMOTE_ADDR=ip,
+            )
+            self.assertEqual(res.status_code, 200)
+        ok = self.client.post(
+            login_url,
+            {"username": self.user.email, "password": "Correct-Password-2026!"},
+            REMOTE_ADDR=ip,
+        )
+        self.assertRedirects(ok, reverse("home"))
+        self.client.post(reverse("accounts:logout"))
+
+        # Now 5 consecutive failures trigger 429 on the 6th attempt even with the right password.
+        for _ in range(LOGIN_ACCOUNT_LIMIT):
+            res = self.client.post(
+                login_url,
+                {"username": self.user.email, "password": "wrong-password"},
+                REMOTE_ADDR=ip,
+            )
+            self.assertEqual(res.status_code, 200)
+
+        blocked = self.client.post(
+            login_url,
+            {"username": self.user.email, "password": "Correct-Password-2026!"},
+            REMOTE_ADDR=ip,
+        )
+        self.assertEqual(blocked.status_code, 429)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_register_rate_limit_per_ip(self):
+        from accounts.views import REGISTER_IP_LIMIT
+
+        url = reverse("accounts:register")
+        ip = "198.51.100.20"
+        other_ip = "198.51.100.21"
+        for i in range(REGISTER_IP_LIMIT):
+            res = self.client.post(
+                url,
+                {
+                    "email": f"bulk_{i}@example.com",
+                    "full_name": f"Bulk {i}",
+                    "role": "citizen",
+                    "password1": "Welcome-PATCH-3256",
+                    "password2": "Welcome-PATCH-3256",
+                },
+                REMOTE_ADDR=ip,
+            )
+            self.assertRedirects(res, reverse("home"))
+            self.client.post(reverse("accounts:logout"))
+
+        blocked = self.client.post(
+            url,
+            {
+                "email": "bulk_blocked@example.com",
+                "full_name": "Bulk Blocked",
+                "role": "citizen",
+                "password1": "Welcome-PATCH-3256",
+                "password2": "Welcome-PATCH-3256",
+            },
+            REMOTE_ADDR=ip,
+        )
+        self.assertEqual(blocked.status_code, 429)
+        self.assertFalse(User.objects.filter(email="bulk_blocked@example.com").exists())
+
+        allowed = self.client.post(
+            url,
+            {
+                "email": "bulk_other_ip@example.com",
+                "full_name": "Bulk Other",
+                "role": "citizen",
+                "password1": "Welcome-PATCH-3256",
+                "password2": "Welcome-PATCH-3256",
+            },
+            REMOTE_ADDR=other_ip,
+        )
+        self.assertRedirects(allowed, reverse("home"))
+        self.assertTrue(User.objects.filter(email="bulk_other_ip@example.com").exists())
+
+    def test_password_reset_rate_limit_per_email_and_ip(self):
+        from accounts.views import PASSWORD_RESET_EMAIL_LIMIT
+
+        url = reverse("accounts:password_reset")
+        ip = "192.0.2.44"
+        mail.outbox.clear()
+        for _ in range(PASSWORD_RESET_EMAIL_LIMIT):
+            res = self.client.post(url, {"email": self.user.email}, REMOTE_ADDR=ip)
+            self.assertRedirects(res, reverse("accounts:password_reset_done"))
+        self.assertEqual(len(mail.outbox), PASSWORD_RESET_EMAIL_LIMIT)
+
+        blocked = self.client.post(url, {"email": self.user.email}, REMOTE_ADDR=ip)
+        self.assertEqual(blocked.status_code, 429)
+        self.assertEqual(len(mail.outbox), PASSWORD_RESET_EMAIL_LIMIT)

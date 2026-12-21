@@ -25,7 +25,7 @@
         {% if task.instructions %}<p class="task-note">{{ task.instructions }}</p>{% endif %}
         <ul class="task-items">{% for item in task.repairtaskitem_set.all %}
           <li>
-            <img src="{% url 'damages:public_photo' item.report_id %}" alt="" loading="lazy">
+            <img src="{% url 'damages:public_photo' item.report_id %}?size=thumb" alt="" loading="lazy">
             <span>
               <strong>{{ item.report.catalog.name }}</strong>
               <span class="muted small">{% if item.report.street %}{{ item.report.street.street_type }} {{ item.report.street.name_bg }}, {% endif %}{{ item.report.zone_label }}</span>
@@ -37,6 +37,5 @@
     {% empty %}<li class="inbox-empty">{% trans "Nothing here." %}</li>{% endfor %}
   </ul>
   {% include "pagination.html" with page=tasks %}
-  {% if not user.is_contractor %}<a class="muted small" href="{% url 'repairs:list' %}">{% trans "Prototype repair tasks" %}</a>{% endif %}
 </section>
 {% endblock %}

@@ -7,7 +7,8 @@
   const modeButtons = [...section.querySelectorAll('[data-mode]')];
   const language = document.documentElement.lang || undefined;
   const number = new Intl.NumberFormat(language);
-  const euro = new Intl.NumberFormat(language, {style: 'currency', currency: 'EUR'});
+  const euroNumber = new Intl.NumberFormat(language, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  const euro = {format: (value) => `${euroNumber.format(value)} €`};
   const priorities = ['low', 'medium', 'high', 'critical'];
   const streetColors = ['#b77816', '#df6324', '#c2342b', '#800026'];
   const neutral = '#84919c';

@@ -7,7 +7,7 @@
   <div class="auth-brand">
     <img class="auth-brand-mark" src="{% static 'img/logo-mark.png' %}" alt="" aria-hidden="true">
     <img class="auth-brand-wordmark" src="{% static 'img/logo-wordmark.png' %}" alt="PATCH">
-    <span class="auth-brand-tagline">{% if LANGUAGE_CODE == "bg" %}СИСТЕМА ЗА ПЪТНИ СИГНАЛИ{% else %}ROAD SIGNAL SYSTEM{% endif %}</span>
+    <span class="auth-brand-tagline">{% trans "ROAD SIGNAL SYSTEM" %}</span>
   </div>
   <h2>{% trans "Sign in" %}</h2>
   <p class="muted">{% trans "Use the email address you registered with." %}</p>
@@ -15,6 +15,7 @@
     {{ form.as_p }}
     <button class="btn" type="submit">{% trans "Continue" %}</button>
   </form>
+  <p class="muted"><a href="{% url 'accounts:password_reset' %}">{% trans "Forgot your password?" %}</a></p>
   <p class="muted">{% trans "No account yet?" %} <a href="{% url 'accounts:register' %}">{% trans "Register" %}</a></p>
 </section>
 {% endblock %}

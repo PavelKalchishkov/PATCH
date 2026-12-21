@@ -14,7 +14,9 @@
     <thead><tr><th>{% trans "Zone" %}</th><th>{% trans "Public reports" %}</th></tr></thead>
     <tbody>{% for id, name, count in zones %}
       <tr><td><a href="{% url 'damages:stat_zone' id %}">{{ name }}</a></td><td data-label="{{ reports_label }}">{{ count }}</td></tr>
-    {% empty %}<tr><td colspan="2">{% trans "No zones." %}</td></tr>{% endfor %}</tbody>
+    {% empty %}<tr><td colspan="2">{% trans "No zones." %}</td></tr>{% endfor %}
+      <tr><td><a href="{% url 'damages:stat_outside' %}">{% trans "Outside registered zones" %}</a></td><td data-label="{{ reports_label }}">{{ outside_count }}</td></tr>
+    </tbody>
   </table>
   {% include "pagination.html" with page=zones %}
   <h2>{% trans "Time to first contractor response" %}</h2>

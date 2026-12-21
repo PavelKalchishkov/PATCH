@@ -1,34 +1,59 @@
+import logging
 from decimal import Decimal, ROUND_HALF_UP
+from pathlib import Path
 
 from django import forms
-from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
 from django.db.models import Min, Q, Sum
 from django.db.models.expressions import RawSQL
 from registry.catalog import price_list_details
 from registry.management.commands.import_prices import DEFAULT_FILE as PRICE_LIST
 from registry import workflow
-from registry.estimates import REVIEWERS
 from registry.models import DamageCatalog, PRIORITY_LABELS, PriceBook
 from registry.models import DamageDetection as RegistryDetection
 from registry.models import RoadReport as RegistryReport
-from django.http import FileResponse, JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.http import FileResponse, Http404, JsonResponse
+from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
-from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from PATCH.pagination import paginate
 from accounts.mixins import role_required
 from accounts.models import UserRole
 from damages.map_data import taken_note
-from damages.models import DamageDetection
 from reports.views import private_photo_response
+
+logger = logging.getLogger(__name__)
 
 
 def public_map(request):
-    return render(request, "damages/map.html")
+    map_config = {
+        "mapUrl": reverse("damages:map_geojson"),
+        "listUrl": reverse("damages:map_reports"),
+        "zonesUrl": reverse("damages:zones_geojson"),
+        "text": {
+            "roadReport": _("Road report"),
+            "wholeReport": _("See the whole report"),
+            "photo": _("Photo of the damage"),
+            "reason": _("Reason (required to reject)"),
+            "approve": _("Approve"),
+            "reserve": _("Reserve"),
+            "reject": _("Reject"),
+            "markSpam": _("Mark as spam (counts toward reporting ban)"),
+            "notReviewed": _("An inspector hasn't checked this report yet. The photo appears after approval."),
+            "unnamed": _("Unnamed location"),
+            "empty": _("No registered problems on the map yet."),
+            "emptyZone": _("No reports match the zone filter."),
+            "emptyFilter": {
+                "open": _("No unrepaired road problems right now."),
+                "fixed": _("No repaired road problems yet."),
+                "review": _("Nothing is waiting for review. Every report has been verified or rejected."),
+            },
+        },
+    }
+    return render(request, "damages/map.html", {"map_config": map_config})
 
 
 def _published_report(report_id):
@@ -40,7 +65,7 @@ def _published_report(report_id):
 @require_safe
 def public_report(request, report_id):
     user = request.user
-    reviewer = user.is_authenticated and user.role in REVIEWERS
+    reviewer = user.is_authenticated and user.can_moderate
     report = None
     if reviewer:
         # Inspectors see the same page before approval, with the buttons to decide.
@@ -62,9 +87,14 @@ def public_report(request, report_id):
 
 
 @require_safe
-@never_cache
 def public_photo(request, report_id):
-    return private_photo_response(request, _published_report(report_id).original_image_url)
+    report = _published_report(report_id)
+    return private_photo_response(
+        request,
+        report.annotated_image_url or report.original_image_url,
+        public=True,
+        thumb=request.GET.get("size") == "thumb",
+    )
 
 
 def public_register(request):
@@ -85,16 +115,28 @@ def public_register(request):
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def price_source(request):
-    return FileResponse(PRICE_LIST.open("rb"), as_attachment=True, filename=PRICE_LIST.name)
+    book = PriceBook.objects.order_by("-pk").first()
+    reference_dir = PRICE_LIST.parent.resolve()
+    if book is not None:
+        if not book.filename or Path(book.filename).name != book.filename:
+            raise Http404(_("The price list file is not available."))
+        target = (reference_dir / book.filename).resolve()
+        if target.parent != reference_dir or not target.is_file():
+            raise Http404(_("The price list file is not available."))
+    else:
+        target = PRICE_LIST.resolve()
+        if not target.is_file():
+            raise Http404(_("The price list file is not available."))
+    return FileResponse(target.open("rb"), as_attachment=True, filename=target.name)
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def catalog_list(request):
-    items = list(DamageCatalog.objects.order_by("category", "name_bg"))
     if request.method == "POST":
         if not request.user.is_admin_role:
             raise PermissionDenied
-        return _save_prices(request, items)
+        return _save_prices(request)
+    items = list(DamageCatalog.objects.order_by("category", "name_bg"))
     book = PriceBook.objects.order_by("-pk").first()
     details = price_list_details(book)
     for item in items:
@@ -113,39 +155,54 @@ def catalog_list(request):
         entries = paginate(request, book_entries.order_by("number"), query_params={"tab": "prices"})
         for entry in entries:
             entry.rate_with_vat = (entry.rate * Decimal("1.20")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    catalog_notes = {
+        "custom": _("✓ Custom price in use"),
+        "base": _("Base price in use"),
+        "none": _("No price yet"),
+        "typing": _("Not saved yet: will be used instead of the base price"),
+        "removing": _("Not saved yet: custom price will be removed"),
+        "invalid": _("Not saved: enter a price of 0 or more."),
+        "saving": _("Saving…"),
+        "saved": _("Prices saved."),
+        "sessionExpired": _("Your session expired. Reload the page and sign in again."),
+        "failed": _("Not saved. Check your connection and try again."),
+    }
     return render(request, "damages/catalog.html", {
         "items": items, "book": book, "entries": entries, "entry_categories": entry_categories,
+        "catalog_notes": catalog_notes,
         "category": category,
     })
 
 
-def _save_prices(request, items):
-    """Save the custom prices sent by the page, or none of them when one is not a valid amount."""
+def _save_prices(request):
+    """Save the custom prices sent by the page atomically, or none of them when one is invalid."""
     field = forms.DecimalField(min_value=0, max_digits=10, decimal_places=2)
-    changed = []
-    for item in items:
-        value = request.POST.get(f"custom-{item.pk}")
-        if value is None:
-            continue
-        value = value.strip().replace(",", ".")
-        try:
-            # An empty box removes the custom price.
-            price = field.clean(value) if value else None
-        except ValidationError:
-            return JsonResponse({"error": _("Not saved: enter a price of 0 or more.")}, status=400)
-        if price != item.custom_price:
-            item.custom_price = price
-            changed.append(item)
-    DamageCatalog.objects.bulk_update(changed, ["custom_price"])
+    with transaction.atomic():
+        items = list(DamageCatalog.objects.select_for_update().order_by("category", "name_bg"))
+        changed = []
+        audit_entries = []
+        for item in items:
+            value = request.POST.get(f"custom-{item.pk}")
+            if value is None:
+                continue
+            value = value.strip().replace(",", ".")
+            try:
+                # An empty box removes the custom price.
+                price = field.clean(value) if value else None
+            except ValidationError as exc:
+                codes = {e.code for e in getattr(exc, "error_list", []) if e.code}
+                if codes & {"max_digits", "max_whole_digits"}:
+                    msg = _("Not saved: price for %(item)s exceeds the maximum allowed amount.") % {"item": item.name}
+                elif "max_decimal_places" in codes:
+                    msg = _("Not saved: use up to 2 decimal places for %(item)s.") % {"item": item.name}
+                else:
+                    msg = _("Not saved: enter a valid price of 0 or more for %(item)s.") % {"item": item.name}
+                return JsonResponse({"error": msg}, status=400)
+            if price != item.custom_price:
+                audit_entries.append(f"{item.damage_code}: {item.custom_price} -> {price}")
+                item.custom_price = price
+                changed.append(item)
+        if changed:
+            DamageCatalog.objects.bulk_update(changed, ["custom_price"])
+            logger.info("Catalog custom prices updated by user %s: %s", request.user.pk, ", ".join(audit_entries))
     return JsonResponse({})
-
-
-@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
-def override_priority(request, detection_id):
-    detection = get_object_or_404(DamageDetection, pk=detection_id)
-    if request.method == "POST":
-        value = request.POST.get("priority_override")
-        detection.priority_override = int(value) if value else None
-        detection.save(update_fields=["priority_override"])
-        messages.success(request, _("Priority override saved."))
-    return redirect("reports:detail", report_id=detection.report_id)
