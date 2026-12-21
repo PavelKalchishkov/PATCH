@@ -59,6 +59,7 @@
     {% endfor %}
     </tbody>
   </table>
+  {% include "pagination.html" with page=streets %}
 </section>
 {% include 'damages/_street_photo_preview.html' %}
 {% endblock %}

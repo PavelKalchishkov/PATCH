@@ -83,9 +83,6 @@
   }
 
   document.getElementById('price-book-filter')?.addEventListener('change', (event) => {
-    const selected = event.target.value;
-    document.querySelectorAll('.price-book-table tbody tr').forEach((tr) => {
-      tr.hidden = Boolean(selected && tr.dataset.category !== selected);
-    });
+    event.target.form.requestSubmit();
   });
 })();

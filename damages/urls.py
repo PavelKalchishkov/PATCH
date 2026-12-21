@@ -1,6 +1,6 @@
 from django.urls import path
 
-from damages import statistics, views, zones
+from damages import map_data, statistics, views, zones
 
 app_name = "damages"
 
@@ -18,7 +18,8 @@ urlpatterns = [
     path("statistics/<int:zone_id>/streets/<int:street_id>/", statistics.street, name="stat_street"),
     path("statistics/<int:zone_id>/without-street/", statistics.street, name="stat_without_street"),
     path("map/", views.public_map, name="map"),
-    path("map.geojson", views.map_geojson, name="map_geojson"),
+    path("map.geojson", map_data.map_geojson, name="map_geojson"),
+    path("map/reports.json", map_data.report_list, name="map_reports"),
     path("map/<uuid:report_id>/", views.public_report, name="public_report"),
     path("map/<uuid:report_id>/photo/", views.public_photo, name="public_photo"),
     path("register/", views.public_register, name="register"),

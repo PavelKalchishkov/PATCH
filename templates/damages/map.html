@@ -44,6 +44,11 @@
       </div>
     </div>
     <div id="public-map" class="map" role="region" aria-label="{% trans 'Public damage map' %}"></div>
+    <div id="map-error" class="form-error" role="alert" hidden>
+      <strong>{% trans "The map data couldn't be loaded." %}</strong>
+      <span>{% trans "Check your connection and try again." %}</span>
+      <button type="button" class="btn btn-sm" id="map-retry">{% trans "Try again" %}</button>
+    </div>
     <div class="map-legend">
       <span><i class="dot dot-repaired"></i>{% trans "Repaired" context "count" %}</span>
       <span><i class="dot dot-open"></i>{% trans "Not repaired" context "count" %}</span>
@@ -54,15 +59,15 @@
   <aside class="card map-aside">
     <h2>{% trans "Registered problems" %}</h2>
     <p class="muted" id="problem-hint">{% trans "Click a pin on the map, or pick one below." %}</p>
-    <div id="map-error" class="form-error" role="alert" hidden>
-      <strong>{% trans "The map data couldn't be loaded." %}</strong>
+    <div id="problem-error" class="form-error" role="alert" hidden>
       <span>{% trans "Check your connection and try again." %}</span>
-      <button type="button" class="btn btn-sm" id="map-retry">{% trans "Try again" %}</button>
+      <button type="button" class="btn btn-sm" id="problem-retry">{% trans "Try again" %}</button>
     </div>
     <div id="problem-detail" class="problem-detail" hidden></div>
     {% if user.can_moderate %}<form id="decide-token" hidden>{% csrf_token %}</form>{% endif %}
     <p class="muted filter-empty" id="filter-empty" hidden></p>
     <div id="problem-list" class="problem-list"></div>
+    <div id="problem-pagination" hidden></div>
   </aside>
 </section>
 {{ map_config|json_script:"public-map-config" }}

@@ -279,6 +279,21 @@ class RepairWorkflowTests(TestCase):
         self.assertTrue(pin["repaired"])
         self.assertContains(repaired_street, f'<span class="street-pin repaired">{pin["number"]}</span>', html=True)
 
+    @patch("PATCH.pagination.PAGE_SIZE", 1)
+    def test_street_statistics_numbers_the_same_reports_on_the_map_and_table(self):
+        street = Street.objects.get(zone__code="DEMO_RUSE")
+        url = reverse("damages:stat_street", args=[street.zone_id, street.pk])
+        first = self.client.get(url)
+        second = self.client.get(url, {"page": 2})
+
+        first_report, = list(first.context["reports"])
+        second_report, = list(second.context["reports"])
+        self.assertNotEqual(first_report[0], second_report[0])
+        pin, = second.context["snapshot"]["pins"]
+        self.assertEqual(pin["url"], reverse("damages:public_report", args=[second_report[0]]))
+        self.assertEqual(pin["number"], 2)
+        self.assertContains(second, f'<span class="street-pin {second_report[-1]}">2</span>', html=True)
+
     def test_group_inspection_and_notifications_through_site(self):
         reports = [self.new_report(25.95 + i * .001) for i in range(5)]
         for report in reports:
@@ -419,6 +434,44 @@ class RepairWorkflowTests(TestCase):
         flow.moderate(self.official.pk, report.pk, "verified", "Преглед")
         self.assertContains(self.client.get(url), link)
 
+    def test_public_map_viewport_and_list_have_independent_limits(self):
+        zone = Zone.objects.get(code="DEMO_RUSE")
+        for _ in range(26):
+            self.new_report()
+        far = self.new_report(25.955)
+        outside = flow.submit(self.citizen.pk, self.pothole.pk, Point(25.5, 43.5, srid=4326),
+                              "https://private.example/outside")
+        flow.moderate(self.official.pk, far.pk, "verified", "Проверено")
+        list_url = reverse("damages:map_reports")
+        map_url = reverse("damages:map_geojson")
+        params = {"zone": zone.pk, "show": "review"}
+
+        first = self.client.get(list_url, params).json()
+        second = self.client.get(list_url, {**params, "page": 2}).json()
+        self.assertEqual((first["page"], first["pages"], second["page"]), (1, 2, 2))
+        self.assertEqual((len(first["features"]), len(second["features"])), (25, first["counts"]["review"] - 25))
+        self.assertEqual(first["counts"], second["counts"])
+        first_ids = {row["properties"]["id"] for row in first["features"]}
+        second_ids = {row["properties"]["id"] for row in second["features"]}
+        self.assertTrue(first_ids.isdisjoint(second_ids))
+
+        bbox = "25.952,43.839,25.954,43.841"
+        markers = self.client.get(map_url, {**params, "bbox": bbox, "page": 2}).json()["features"]
+        ids = {row["properties"]["id"] for row in markers}
+        self.assertGreater(len(ids), 25)
+        self.assertTrue(ids.issubset(first_ids | second_ids))
+        self.assertNotIn(str(far.pk), ids)
+        self.assertTrue(all(not row["properties"]["photo"] for row in markers))
+        self.assertEqual(self.client.get(map_url, {"bbox": "nan,43.8,25.9,43.9"}).status_code, 400)
+
+        linked = self.client.get(map_url, {"show": "open", "report": far.pk}).json()["features"]
+        self.assertEqual([row["properties"]["id"] for row in linked], [str(far.pk)])
+        offscreen = self.client.get(map_url, {"show": "open", "report": far.pk, "bbox": bbox})
+        self.assertEqual(offscreen.json()["features"], [])
+        both = self.client.get(map_url, {"show": "review", "zone": [zone.pk, "outside"],
+                                         "bbox": "25.4,43.4,26.0,43.9"}).json()["features"]
+        self.assertIn(str(outside.pk), {row["properties"]["id"] for row in both})
+
     def test_inspector_approves_or_rejects_from_the_map(self):
         first, second = self.new_report(), self.new_report(x=25.955)
         decide = reverse("reports:decide", args=[first.pk])
@@ -558,6 +611,39 @@ class RepairWorkflowTests(TestCase):
         self.assertNotContains(self.client.get(listing), opened)
         self.client.force_login(self.citizen)
         self.assertEqual(self.client.get(listing).status_code, 403)
+
+    @patch("PATCH.pagination.PAGE_SIZE", 1)
+    def test_assignment_keeps_selected_reports_when_changing_pages(self):
+        first, second = self.new_report(), self.new_report(25.955)
+        for report in (first, second):
+            flow.moderate(self.official.pk, report.pk, "verified", "Проверено")
+        eligible = list(RoadReport.objects.filter(status="verified").order_by("created_at", "pk")
+                        .values_list("pk", flat=True))
+        first_page = eligible.index(first.pk) + 1
+        second_page = eligible.index(second.pk) + 1
+        url = reverse("repairs:assign")
+        self.client.force_login(self.official)
+        initial = self.client.get(url, {"page": first_page})
+        self.assertEqual([report.pk for report in initial.context["report_page"]], [first.pk])
+
+        data = {"contract": str(self.task.contract_id), "reports": [str(first.pk)],
+                "deadline": (timezone.localtime() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"),
+                "instructions": "Възлагане от две страници"}
+        after = self.client.post(url, {**data, "reports_page": second_page})
+        self.assertEqual(after.status_code, 200)
+        self.assertEqual(after.context["selected_on_other_pages"], [str(first.pk)])
+        self.assertEqual([report.pk for report in after.context["report_page"]], [second.pk])
+        self.assertFalse(RepairTask.objects.filter(instructions=data["instructions"]).exists())
+        self.assertRedirects(self.client.post(url, {**data, "page": second_page,
+                                                   "reports": [str(first.pk), str(second.pk)]}),
+                             reverse("repairs:assignments"))
+        task = RepairTask.objects.get(instructions=data["instructions"])
+        self.assertEqual(set(task.repairtaskitem_set.values_list("report_id", flat=True)), {first.pk, second.pk})
+        detail = reverse("repairs:assignment", args=[task.pk])
+        report_id = task.repairtaskitem_set.order_by("-added_at", "-pk").first().report_id
+        response = self.client.get(detail, {"from": "notifications", "report": report_id})
+        self.assertEqual(response.context["items"].number, 2)
+        self.assertEqual([item.report_id for item in response.context["items"]], [report_id])
 
     def test_rerun_demo_preserves_work(self):
         call_command("seed_demo",stdout=StringIO())

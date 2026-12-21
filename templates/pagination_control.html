@@ -1,0 +1,14 @@
+{% if not number %}
+  <button type="button" disabled
+{% elif submit_name %}
+  <button type="submit" name="{{ submit_name }}" value="{{ number }}" formnovalidate
+{% elif async_controls %}
+  <button type="button" data-page="{{ number }}"
+{% else %}
+  <a href="{{ url }}"{% if direction %} rel="{{ direction }}"{% endif %}
+{% endif %}
+  class="pagination-control{% if direction %} pagination-direction{% endif %}"{% if label %} aria-label="{{ label }}"{% endif %}>
+  {% if direction == "prev" %}<span class="pagination-chevron points-left" aria-hidden="true"></span>{% endif %}
+  {% if direction %}<span class="pagination-direction-text">{{ text }}</span>{% else %}{{ number }}{% endif %}
+  {% if direction == "next" %}<span class="pagination-chevron" aria-hidden="true"></span>{% endif %}
+{% if not number or submit_name or async_controls %}</button>{% else %}</a>{% endif %}

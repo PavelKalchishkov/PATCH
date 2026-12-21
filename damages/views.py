@@ -1,30 +1,28 @@
 import logging
-import math
 from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 from django import forms
-from django.contrib.gis.geos import Polygon
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.core.paginator import Paginator
-from django.db import connection, transaction
-from django.db.models import Q, Sum
+from django.db import transaction
+from django.db.models import Min, Q, Sum
 from django.db.models.expressions import RawSQL
 from registry.catalog import price_list_details
 from registry.management.commands.import_prices import DEFAULT_FILE as PRICE_LIST
 from registry import workflow
-from registry.models import DamageCatalog, PRIORITY_LABELS, PriceBook, damage_name, public_status
+from registry.models import DamageCatalog, PRIORITY_LABELS, PriceBook
 from registry.models import DamageDetection as RegistryDetection
 from registry.models import RoadReport as RegistryReport
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
-from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
+from PATCH.pagination import paginate
 from accounts.mixins import role_required
 from accounts.models import UserRole
+from damages.map_data import taken_note
 from reports.views import private_photo_response
 
 logger = logging.getLogger(__name__)
@@ -33,6 +31,7 @@ logger = logging.getLogger(__name__)
 def public_map(request):
     map_config = {
         "mapUrl": reverse("damages:map_geojson"),
+        "listUrl": reverse("damages:map_reports"),
         "zonesUrl": reverse("damages:zones_geojson"),
         "text": {
             "roadReport": _("Road report"),
@@ -57,97 +56,6 @@ def public_map(request):
     return render(request, "damages/map.html", {"map_config": map_config})
 
 
-REGISTER_PAGE_SIZE = 50
-MAP_GEOJSON_LIMIT = 2000
-
-
-def _parse_bbox(raw):
-    if not raw:
-        return None
-    parts = [part.strip() for part in raw.split(",")]
-    if len(parts) != 4:
-        return None
-    try:
-        min_lng, min_lat, max_lng, max_lat = (float(p) for p in parts)
-    except ValueError:
-        return None
-    if not all(math.isfinite(v) for v in (min_lng, min_lat, max_lng, max_lat)):
-        return None
-    if not (-180 <= min_lng < max_lng <= 180 and -90 <= min_lat < max_lat <= 90):
-        return None
-    return min_lng, min_lat, max_lng, max_lat
-
-
-def _awaiting_review(user, *, bbox=None, limit=MAP_GEOJSON_LIMIT):
-    """Reports no inspector has decided on. Everyone sees where they are; the photo stays private."""
-    reports = (RegistryReport.objects.filter(status__in=("submitted", "processing", "pending_manual_review"))
-               .select_related("catalog", "zone", "street").order_by("-created_at", "pk"))
-    if bbox is not None:
-        reports = reports.filter(geom__bboverlaps=Polygon.from_bbox(bbox))
-    if limit is not None:
-        reports = reports[:limit]
-    reviewer = user.is_authenticated and user.can_moderate
-    for report in reports:
-        can_open = user.is_authenticated and (user.can_moderate or report.user_id == user.pk)
-        page = "damages:public_report" if reviewer else "reports:registry_detail"
-        yield {"type": "Feature", "geometry": {"type": "Point", "coordinates": [report.geom.x, report.geom.y]},
-               "properties": {"id": report.pk, "status": report.status, "status_label": _("Awaiting review"),
-                              "review": True, "repaired": False, "damage": report.catalog.name,
-                              "zone": str(report.zone_label), "zone_id": report.zone_id,
-                              "street_name": report.street.name_bg if report.street else "",
-                              "url": reverse(page, args=[report.pk]) if can_open else "",
-                              "description": (report.citizen_description or "") if can_open else "",
-                              "decide": reverse("reports:decide", args=[report.pk]) if reviewer else "",
-                              "photo": f"{reverse('reports:original', args=[report.pk])}?size=thumb" if can_open else ""}}
-
-
-def _taken_note(user, status):
-    """Tells a contractor why an unrepaired report has no Reserve button."""
-    if user.is_authenticated and user.is_contractor:
-        if status == "assigned_to_task":
-            return _("Already reserved.")
-        if status in ("repaired_by_contractor", "awaiting_inspection"):
-            return _("Repaired, waiting for the inspector's check.")
-    return ""
-
-
-@never_cache
-def map_geojson(request):
-    bbox = _parse_bbox(request.GET.get("bbox"))
-    waiting_features = list(_awaiting_review(request.user, bbox=bbox, limit=MAP_GEOJSON_LIMIT))
-    remaining = max(0, MAP_GEOJSON_LIMIT - len(waiting_features))
-    features = []
-    if remaining:
-        reservable = set(workflow.reservable(request.user).values_list("pk", flat=True))
-        where_clause = "WHERE m.geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326)" if bbox else ""
-        params = [*bbox, remaining] if bbox else [remaining]
-        with connection.cursor() as cursor:
-            cursor.execute(f"""
-                SELECT m.id, ST_X(m.geom), ST_Y(m.geom), m.status, m.damage_code, m.name_bg, d.name_bg, s.name_bg, m.zone_id
-                FROM patch_public_map m
-                LEFT JOIN zones d ON d.id = m.zone_id
-                LEFT JOIN streets s ON s.id = m.street_id AND s.zone_id = m.zone_id
-                {where_clause}
-                ORDER BY m.created_at DESC, m.id
-                LIMIT %s
-            """, params)
-            features = [
-                {"type": "Feature", "geometry": {"type": "Point", "coordinates": [lng, lat]},
-                 "properties": {"id": report_id, "status": public_status(status)[0], "status_label": str(public_status(status)[1]),
-                                "repaired": status == "repaired", "damage": damage_name(code, damage),
-                                "zone": zone or _("Outside registered zones"), "zone_id": zone_id,
-                                "street_name": street or "",
-                                "url": reverse("damages:public_report", args=[report_id]),
-                                "reserve": reverse("repairs:reserve_report", args=[report_id])
-                                           if report_id in reservable else "",
-                                "note": str(_taken_note(request.user, status)),
-                                "photo": f"{reverse('damages:public_photo', args=[report_id])}?size=thumb"}}
-                for report_id, lng, lat, status, code, damage, zone, street, zone_id in cursor
-            ]
-    return JsonResponse({"type": "FeatureCollection",
-                         "features": [*waiting_features, *features]})
-
-
 def _published_report(report_id):
     """A report anyone may see: only those on the public map, so nothing an inspector has not verified."""
     on_map = RawSQL("SELECT id FROM patch_public_map WHERE id = %s", [report_id])
@@ -168,7 +76,7 @@ def public_report(request, report_id):
         "report": report,
         "can_decide": reviewer and report.awaiting_review,
         "can_reserve": workflow.reservable(user).filter(pk=report.pk).exists(),
-        "taken_note": _taken_note(user, report.status),
+        "taken_note": taken_note(user, report.status),
         "duplicates": len(workflow.nearby(report.pk)) if reviewer and report.awaiting_review else 0,
         "priority": PRIORITY_LABELS[report.official_priority],
         "cost": RegistryDetection.objects.filter(report=report, is_selected=True)
@@ -192,16 +100,17 @@ def public_photo(request, report_id):
 def public_register(request):
     """The same verified reports as the public map, as a table."""
     on_map = RawSQL("SELECT id FROM patch_public_map", [])
-    reports = (
-        RegistryReport.objects.filter(pk__in=on_map)
+    order = ("-created_at", "pk")
+    page = paginate(request, RegistryReport.objects.filter(pk__in=on_map).order_by(*order))
+    page.object_list = (
+        RegistryReport.objects.filter(pk__in=page.object_list.values("pk"))
         .select_related("catalog", "zone", "street")
         .annotate(cost=Sum("damagedetection__estimated_repair_cost", filter=Q(damagedetection__is_selected=True)))
-        .order_by("-created_at", "pk")
+        .order_by(*order)
     )
-    page = Paginator(reports, REGISTER_PAGE_SIZE).get_page(request.GET.get("page"))
-    for report in page.object_list:
+    for report in page:
         report.priority_label = PRIORITY_LABELS[report.official_priority]
-    return render(request, "damages/register.html", {"reports": page, "page": page})
+    return render(request, "damages/register.html", {"reports": page})
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
@@ -234,9 +143,16 @@ def catalog_list(request):
         item.price_info = details.get(item.damage_code)
     entries = []
     entry_categories = []
+    category = request.GET.get("category", "")
     if book is not None:
-        entries = list(book.priceentry_set.order_by("number"))
-        entry_categories = list(dict.fromkeys(entry.category for entry in entries))
+        book_entries = book.priceentry_set.all()
+        entry_categories = list(book_entries.values("category").annotate(first_number=Min("number"))
+                                .order_by("first_number", "category").values_list("category", flat=True))
+        if category and category in entry_categories:
+            book_entries = book_entries.filter(category=category)
+        else:
+            category = ""
+        entries = paginate(request, book_entries.order_by("number"), query_params={"tab": "prices"})
         for entry in entries:
             entry.rate_with_vat = (entry.rate * Decimal("1.20")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     catalog_notes = {
@@ -254,6 +170,7 @@ def catalog_list(request):
     return render(request, "damages/catalog.html", {
         "items": items, "book": book, "entries": entries, "entry_categories": entry_categories,
         "catalog_notes": catalog_notes,
+        "category": category,
     })
 
 

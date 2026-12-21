@@ -1,4 +1,4 @@
-import hashlib
+﻿import hashlib
 import logging
 import math
 
@@ -6,7 +6,6 @@ from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q, Sum
 from django.contrib.gis.geos import Point
@@ -21,6 +20,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext as _
 
 from PATCH.errors import error_page
+from PATCH.pagination import paginate
 from accounts.mixins import role_required
 from accounts.models import SPAM_STRIKE_LIMIT, User, UserRole
 from damages.statistics import etag_matches
@@ -280,15 +280,15 @@ def geocode(request):
 
 @login_required
 def my_reports(request):
-    return render(
-        request,
-        "reports/list.html",
-        {"title": _("My reports"), "registry_reports": registry_reports().filter(user=request.user)},
-    )
+    reports = registry_reports().filter(user=request.user)
+    return render(request, "reports/list.html", {
+        "title": _("My reports"),
+        "registry_reports": paginate(request, reports),
+    })
 
 
 def registry_reports():
-    return RegistryReport.objects.select_related("catalog", "zone", "street", "parent_report").order_by("-created_at")
+    return RegistryReport.objects.select_related("catalog", "zone", "street", "parent_report").order_by("-created_at", "pk")
 
 
 def private_report(request, report_id):
@@ -338,21 +338,25 @@ def registry_detail(request, report_id, *, verify_only=False):
         distances = workflow.nearby(report.pk)
         matches = registry_reports().in_bulk([pk for pk, _ in distances])
         candidates = [(matches[pk], distance) for pk, distance in distances if pk in matches]
-    findings = list(RegistryDetection.objects.filter(
+    findings_qs = RegistryDetection.objects.filter(
         Q(report=report) | Q(report__source_report=report)
-    ).select_related("catalog", "report").prefetch_related("boqitem_set").order_by("created_at", "pk"))
-    confirmed_total = sum(item.estimated_repair_cost for item in findings if item.is_selected)
+    ).select_related("catalog", "report").prefetch_related("boqitem_set").order_by("created_at", "pk")
+    confirmed_total = findings_qs.filter(is_selected=True).aggregate(
+        total=Sum("estimated_repair_cost", default=0)
+    )["total"]
     can_estimate = can_review and not report.source_report_id and (report.awaiting_review or report.status == "verified")
     can_confirm_secondary = can_review and not report.source_report_id and report.status not in {"rejected", "merged_duplicate"}
-    has_selected_finding = any(item.is_selected and item.report_id == report.pk for item in findings)
-    for item in findings:
+    has_selected_finding = findings_qs.filter(is_selected=True, report_id=report.pk).exists()
+    findings_page = paginate(request, findings_qs, parameter="estimates_page")
+    for item in findings_page:
         is_secondary = item.catalog_id != report.catalog_id or has_selected_finding
         item.can_confirm = not (item.is_selected and item.is_confirmed_by_human) and (
             can_confirm_secondary if is_secondary else can_estimate
         )
     return render(request, "reports/registry_detail.html",
-                  {"report": report, "form": form, "history": history, "candidates": candidates,
-                   "findings": findings, "confirmed_total": confirmed_total, "manual_threshold": estimates.MANUAL_THRESHOLD,
+                  {"report": report, "form": form, "history": paginate(request, history), "candidates": candidates,
+                   "findings": findings_page,
+                   "confirmed_total": confirmed_total, "manual_threshold": estimates.MANUAL_THRESHOLD,
                    "show_demo_analysis": settings.DEBUG,
                    "can_estimate": can_estimate},
                   status=400 if request.method == "POST" else 200)
@@ -596,18 +600,12 @@ def private_photo_response(request, url, *, public=False, thumb=False):
     return response
 
 
-MODERATION_PAGE_SIZE = 50
-
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def moderation_queue(request):
     waiting = registry_reports().select_related("user").filter(status__in=REGISTRY_AWAITING_REVIEW)
-    registry_page = Paginator(waiting, MODERATION_PAGE_SIZE).get_page(request.GET.get("page"))
     return render(
         request,
         "reports/moderate.html",
-        {
-            "registry_reports": registry_page,
-            "page": registry_page,
-        },
+        {"registry_reports": paginate(request, waiting)},
     )

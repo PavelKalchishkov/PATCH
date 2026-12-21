@@ -1,9 +1,9 @@
 (() => {
   const cfgEl = document.getElementById('public-map-config');
   if (!cfgEl) return;
-  const {mapUrl, zonesUrl, text: T} = JSON.parse(cfgEl.textContent);
+  const {mapUrl: markerUrl, listUrl, zonesUrl, text: T} = JSON.parse(cfgEl.textContent);
 
-  const map = L.map('public-map').setView([43.84, 25.96], 12);
+  const map = L.map('public-map', { worldCopyJump: true }).setView([43.84, 25.96], 12);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap contributors',
@@ -16,28 +16,11 @@
   const zoneReset = document.getElementById('map-zone-reset');
   const zoneLegend = document.getElementById('map-zone-legend');
   const showBoundaries = document.getElementById('show-zone-boundaries');
-  const activeZones = new Set(params.getAll('zone').filter((id) => id === 'outside' || /^[1-9]\d*$/.test(id)));
+  const activeZones = new Set(params.getAll('zone').filter((id) => id === 'outside' || /^[1-9]\d{0,9}$/.test(id)));
   const zoneShapes = new Map();
   showBoundaries.checked = params.get('boundaries') !== 'hidden';
   let zoneLayer = null;
   let zonesSeq = 0;
-  let zonesLoaded = false;
-  let loadSeq = 0;
-  let reportsLoaded = false;
-  let wantedHandled = !wantedReport;
-
-  function maybeOpenWanted() {
-    if (!reportsLoaded || (activeZones.size && !zonesLoaded) || wantedHandled) return false;
-    wantedHandled = true;
-    const wanted = featuresById[wantedReport]?.properties;
-    const openWanted = wanted && inSelectedZones(wanted) && FILTERS[activeFilter](wanted);
-    applyFilter(activeFilter, { fit: !openWanted });
-    if (openWanted) {
-      map.setView(markers[wantedReport].getLatLng(), 16, { animate: false });
-      selectProblem(wantedReport, { pan: false });
-    }
-    return true;
-  }
 
   function inSelectedZones(props) {
     return !activeZones.size || activeZones.has(props.zone_id == null ? 'outside' : String(props.zone_id));
@@ -75,15 +58,17 @@
     activeZones.forEach((id) => url.searchParams.append('zone', id));
     if (showBoundaries.checked) url.searchParams.delete('boundaries');
     else url.searchParams.set('boundaries', 'hidden');
+    if (Number(listPage) > 1) url.searchParams.set('page', listPage);
+    else url.searchParams.delete('page');
     history.replaceState(null, '', url);
   }
 
-  function toggleZone(id, { fit = false } = {}) {
+  function toggleZone(id) {
     const key = String(id);
     if (activeZones.has(key)) activeZones.delete(key);
     else activeZones.add(key);
     syncZoneControls();
-    applyFilter(activeFilter, { fit });
+    applyFilter(activeFilter);
   }
 
   function bindZoneKeys(layer, id) {
@@ -101,12 +86,12 @@
     };
   }
 
-  zoneOutside.addEventListener('click', () => toggleZone('outside', { fit: true }));
+  zoneOutside.addEventListener('click', () => toggleZone('outside'));
   zoneReset.addEventListener('click', () => {
     if (!showBoundaries.disabled) showBoundaries.focus();
     activeZones.clear();
     syncZoneControls();
-    applyFilter(activeFilter, { fit: false });
+    applyFilter(activeFilter);
   });
   showBoundaries.addEventListener('change', () => {
     syncBoundaryLayer();
@@ -131,19 +116,18 @@
         layer.on('add', () => bindZoneKeys(layer, id));
         bindZoneKeys(layer, id);
       }
+      const previousSize = activeZones.size;
       for (const id of [...activeZones]) {
         if (id !== 'outside' && !zoneShapes.has(id)) activeZones.delete(id);
       }
       showBoundaries.disabled = !zoneShapes.size;
-      zonesLoaded = true;
       syncZoneControls();
       syncBoundaryLayer();
-      if (!maybeOpenWanted()) applyFilter(activeFilter, { fit: activeZones.size > 0 && !selectedId && wantedHandled });
+      if (previousSize !== activeZones.size) applyFilter(activeFilter);
+      if (!wantedReport && !viewMoved) fitZones();
     }).catch(() => {
       if (seq !== zonesSeq) return;
-      zonesLoaded = true;
       zoneError.hidden = false;
-      maybeOpenWanted();
     });
   }
 
@@ -152,12 +136,18 @@
   const hintEl = document.getElementById('problem-hint');
   const problemHint = hintEl.textContent;
   const emptyEl = document.getElementById('filter-empty');
-  const errorEl = document.getElementById('map-error');
+  const mapError = document.getElementById('map-error');
+  const listError = document.getElementById('problem-error');
+  const paginationEl = document.getElementById('problem-pagination');
   const markerLayer = L.layerGroup().addTo(map);
-  const markers = {};
-  const featuresById = {};
-  const listItems = {};
-  let selectedId = null;
+  const markers = new Map();
+  let selected = null;
+  let listPage = params.get('page') || 1;
+  let listRequest = null;
+  let markerRequest = null;
+  let markerTimer;
+  let viewMoved = false;
+  let requestedPage = listPage;
 
   const FILTERS = {
     all: () => true,
@@ -240,150 +230,217 @@
       ${props.description ? `<p>${esc(props.description)}</p>` : ''}
       ${action}
     `;
-    // A photo that cannot be loaded should not leave a broken picture behind.
     const img = detailEl.querySelector('img');
     img?.addEventListener('error', () => img.parentElement.remove());
   }
 
-  function setSelection(id) {
-    const prevId = selectedId;
-    selectedId = id;
-    if (prevId && prevId !== id) {
-      if (markers[prevId] && featuresById[prevId]) {
-        markers[prevId].setStyle(markerStyle(featuresById[prevId].properties, false));
-      }
-      if (listItems[prevId]) {
-        listItems[prevId].classList.remove('is-selected');
-        listItems[prevId].setAttribute('aria-pressed', 'false');
-      }
-    }
-    showDetail(id && featuresById[id]?.properties);
-    if (id && markers[id] && featuresById[id]) {
-      markers[id].setStyle(markerStyle(featuresById[id].properties, true));
-    }
-    if (id && listItems[id]) {
-      listItems[id].classList.add('is-selected');
-      listItems[id].setAttribute('aria-pressed', 'true');
+  function markListSelection() {
+    for (const item of listEl.children) {
+      const active = item.dataset.id === selected?.properties.id;
+      item.classList.toggle('is-selected', active);
+      item.setAttribute('aria-pressed', String(active));
     }
   }
 
-  function selectProblem(id, { pan = true } = {}) {
-    const marker = markers[id];
-    if (!marker) return;
-    setSelection(id);
-    if (pan) map.setView(marker.getLatLng(), Math.max(map.getZoom(), 15), { animate: true });
-    marker.bringToFront();
+  function setSelection(feature) {
+    const old = selected?.properties;
+    if (old) markers.get(old.id)?.setStyle(markerStyle(old, false));
+    selected = feature;
+    const props = selected?.properties;
+    if (props) {
+      const marker = markers.get(props.id);
+      marker?.setStyle(markerStyle(props, true));
+      marker?.bringToFront();
+    }
+    showDetail(props);
+    markListSelection();
+  }
+
+  function selectProblem(feature, { pan = true } = {}) {
+    setSelection(feature);
+    if (pan) {
+      const [lng, lat] = feature.geometry.coordinates;
+      map.setView([lat, lng], Math.max(map.getZoom(), 15), { animate: true });
+    }
     detailEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  function applyFilter(name, { fit = true } = {}) {
-    activeFilter = name;
-    const keep = (p) => FILTERS[name](p) && inSelectedZones(p);
-    document.querySelectorAll('.map-filter[data-filter]').forEach((btn) => {
-      const on = btn.dataset.filter === name;
-      btn.classList.toggle('is-active', on);
-      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-    });
+  function filters() {
+    const query = new URLSearchParams({ show: activeFilter });
+    activeZones.forEach((id) => query.append('zone', id));
+    return query;
+  }
 
-    const visible = [];
-    Object.entries(featuresById).forEach(([id, f]) => {
-      const show = keep(f.properties);
-      listItems[id].hidden = !show;
-      if (show) {
-        markerLayer.addLayer(markers[id]);
-        visible.push(markers[id].getLatLng());
-      } else {
-        markerLayer.removeLayer(markers[id]);
-      }
-    });
-    if (selectedId && !keep(featuresById[selectedId].properties)) setSelection(null);
+  async function fetchData(url, query, signal) {
+    const response = await fetch(`${url}?${query}`, { signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  }
 
-    updateCounts();
-    emptyEl.hidden = visible.length > 0 || !Object.keys(featuresById).length || (name === 'all' && !activeZones.size);
-    emptyEl.textContent = activeZones.size ? T.emptyZone : T.emptyFilter[name] || '';
-    if (fit) {
-      const bounds = L.latLngBounds([]);
-      if (showBoundaries.checked && !activeZones.has('outside')) {
-        for (const id of activeZones) {
-          const zone = zoneShapes.get(id);
-          if (zone) bounds.extend(zone.getBounds());
-        }
+  function clearMarkers() {
+    markerLayer.clearLayers();
+    markers.clear();
+  }
+
+  async function loadMarkers() {
+    const request = new AbortController();
+    markerRequest = request;
+    const query = filters();
+    query.set('bbox', map.getBounds().toBBoxString());
+    mapError.hidden = true;
+    try {
+      const data = await fetchData(markerUrl, query, request.signal);
+      if (request.signal.aborted) return;
+      clearMarkers();
+      for (const feature of data.features) {
+        const props = feature.properties;
+        const [lng, lat] = feature.geometry.coordinates;
+        const active = selected?.properties.id === props.id;
+        const marker = L.circleMarker([lat, lng], markerStyle(props, active)).addTo(markerLayer);
+        marker.on('click', () => selectProblem(feature, { pan: false }));
+        marker.bindTooltip(esc(titleFor(props)), { direction: 'top', offset: [0, -8] });
+        markers.set(props.id, marker);
       }
-      if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24] });
-      else if (visible.length) map.fitBounds(L.latLngBounds(visible), { padding: [32, 32], maxZoom: 16 });
+      if (selected) markers.get(selected.properties.id)?.bringToFront();
+    } catch (error) {
+      if (!request.signal.aborted) mapError.hidden = false;
     }
+  }
+
+  function queueMarkers() {
+    clearTimeout(markerTimer);
+    markerRequest?.abort();
+    markerTimer = setTimeout(loadMarkers, 140);
+  }
+
+  function reportButton(feature) {
+    const props = feature.properties;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'problem-item' + (props.repaired ? ' is-repaired' : '') + (props.review ? ' is-review' : '');
+    button.dataset.id = props.id;
+    button.innerHTML = `
+      <span class="problem-item-title">${esc(titleFor(props))}</span>
+      <span class="muted">${esc(placeFor(props))}</span>
+      ${badgeFor(props)}
+    `;
+    button.addEventListener('click', () => selectProblem(feature));
+    return button;
+  }
+
+  function fitZones() {
+    if (!showBoundaries.checked || activeZones.has('outside')) return;
+    const bounds = L.latLngBounds([]);
+    for (const id of activeZones) {
+      const shape = zoneShapes.get(id);
+      if (shape) bounds.extend(shape.getBounds());
+    }
+    if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24] });
+  }
+
+  async function loadList(page, { focus = false } = {}) {
+    listRequest?.abort();
+    const request = new AbortController();
+    listRequest = request;
+    requestedPage = page;
+    const query = filters();
+    query.set('page', page);
+    listError.hidden = true;
+    listEl.setAttribute('aria-busy', 'true');
+    paginationEl.setAttribute('aria-busy', 'true');
+    try {
+      const data = await fetchData(listUrl, query, request.signal);
+      if (request.signal.aborted) return;
+      listPage = data.page;
+      const fragment = document.createDocumentFragment();
+      for (const feature of data.features) fragment.appendChild(reportButton(feature));
+      listEl.replaceChildren(fragment);
+      markListSelection();
+
+      for (const [name, count] of Object.entries(data.counts)) {
+        const el = document.querySelector(`[data-count="${name}"]`);
+        if (el) el.textContent = count;
+      }
+      const hasReports = Boolean(data.counts.all || activeZones.size);
+      hintEl.textContent = hasReports ? problemHint : T.empty;
+      emptyEl.hidden = data.features.length > 0 || !hasReports;
+      emptyEl.textContent = activeZones.size ? T.emptyZone : T.emptyFilter[activeFilter] || T.empty;
+      paginationEl.innerHTML = data.pagination;
+      paginationEl.hidden = !data.pagination;
+      if (focus) {
+        listEl.firstElementChild?.focus({ preventScroll: true });
+        listEl.firstElementChild?.scrollIntoView({ block: 'nearest' });
+      }
+      saveMapURL();
+    } catch (error) {
+      if (!request.signal.aborted) listError.hidden = false;
+    } finally {
+      if (!request.signal.aborted) {
+        listEl.setAttribute('aria-busy', 'false');
+        paginationEl.setAttribute('aria-busy', 'false');
+      }
+    }
+  }
+
+  function syncStatusControls() {
+    document.querySelectorAll('.map-filter[data-filter]').forEach((button) => {
+      const active = button.dataset.filter === activeFilter;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  function applyFilter(name) {
+    activeFilter = name;
+    listPage = 1;
+    syncStatusControls();
+    if (selected && !(FILTERS[name](selected.properties) && inSelectedZones(selected.properties))) {
+      setSelection(null);
+    }
+    listEl.replaceChildren();
+    paginationEl.hidden = true;
+    emptyEl.hidden = true;
+    clearMarkers();
+    queueMarkers();
+    loadList(1);
     saveMapURL();
   }
 
-  document.querySelectorAll('.map-filter[data-filter]').forEach((btn) => {
-    btn.addEventListener('click', () => applyFilter(btn.dataset.filter));
+  async function openLinkedReport() {
+    if (!wantedReport) return;
+    const query = filters();
+    const originalFilters = query.toString();
+    query.set('report', wantedReport);
+    try {
+      const data = await fetchData(markerUrl, query);
+      const feature = data.features[0];
+      if (feature && !selected && originalFilters === filters().toString()) {
+        const [lng, lat] = feature.geometry.coordinates;
+        map.setView([lat, lng], 16, { animate: false });
+        selectProblem(feature, { pan: false });
+      }
+    } catch (error) {
+      // The visible map and the list can still load when the linked report is unavailable.
+    }
+  }
+
+  document.querySelectorAll('.map-filter[data-filter]').forEach((button) => {
+    button.addEventListener('click', () => applyFilter(button.dataset.filter));
   });
-
-  function updateCounts() {
-    const props = Object.values(featuresById).map((f) => f.properties).filter(inSelectedZones);
-    Object.entries(FILTERS).forEach(([name, test]) => {
-      const el = document.querySelector(`[data-count="${name}"]`);
-      if (el) el.textContent = props.filter(test).length;
-    });
-  }
-
-  function load() {
-    const seq = ++loadSeq;
-    errorEl.hidden = true;
-    fetch(mapUrl)
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.json();
-      })
-      .then((geo) => {
-        if (seq !== loadSeq) return;
-        markerLayer.clearLayers();
-        for (const id of Object.keys(markers)) delete markers[id];
-        for (const id of Object.keys(featuresById)) delete featuresById[id];
-        for (const id of Object.keys(listItems)) delete listItems[id];
-        selectedId = null;
-        showDetail(null);
-
-        const features = geo.features || [];
-        hintEl.textContent = features.length ? problemHint : T.empty;
-        const fragment = document.createDocumentFragment();
-        features.forEach((f) => {
-          const props = f.properties;
-          const [lng, lat] = f.geometry.coordinates;
-          const marker = L.circleMarker([lat, lng], markerStyle(props, false));
-          marker.on('click', () => selectProblem(props.id, { pan: false }));
-          marker.bindTooltip(esc(titleFor(props)), { direction: 'top', offset: [0, -8] });
-          markers[props.id] = marker;
-          featuresById[props.id] = f;
-
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'problem-item' + (props.repaired ? ' is-repaired' : '') + (props.review ? ' is-review' : '');
-          btn.dataset.id = props.id;
-          btn.setAttribute('aria-pressed', 'false');
-          btn.innerHTML = `
-            <span class="problem-item-title">${esc(titleFor(props))}</span>
-            <span class="muted">${esc(placeFor(props))}</span>
-            ${badgeFor(props)}
-          `;
-          btn.addEventListener('click', () => selectProblem(props.id));
-          fragment.appendChild(btn);
-          listItems[props.id] = btn;
-        });
-        listEl.replaceChildren(fragment);
-        reportsLoaded = true;
-        if (!maybeOpenWanted()) applyFilter(activeFilter, { fit: wantedHandled });
-      })
-      .catch(() => {
-        if (seq !== loadSeq) return;
-        hintEl.textContent = '';
-        errorEl.hidden = false;
-      });
-  }
-
-  document.getElementById('map-retry').addEventListener('click', () => { load(); loadZones(); });
+  document.getElementById('map-retry').addEventListener('click', () => { queueMarkers(); loadZones(); });
+  document.getElementById('problem-retry').addEventListener('click', () => loadList(requestedPage));
+  paginationEl.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-page]');
+    if (button && paginationEl.getAttribute('aria-busy') !== 'true') {
+      loadList(Number(button.dataset.page), { focus: true });
+    }
+  });
+  map.on('movestart', () => { viewMoved = true; });
+  map.on('moveend', queueMarkers);
   syncZoneControls();
-  applyFilter(activeFilter, { fit: false });
-  load();
+  syncStatusControls();
   loadZones();
+  loadList(listPage);
+  queueMarkers();
+  openLinkedReport();
 })();

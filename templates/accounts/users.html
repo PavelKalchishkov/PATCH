@@ -4,7 +4,7 @@
 {% block content %}
 {% if pending %}
 <section class="card pending-card">
-  <h2>{% trans "Inspector requests" %} <span class="tab-count">{{ pending|length }}</span></h2>
+  <h2>{% trans "Inspector requests" %} <span class="tab-count">{{ pending.paginator.count }}</span></h2>
   <p class="muted">{% trans "These people asked for inspector access when they signed up. Inspectors can verify and reject reports, so only approve people you know. Until you decide, they use PATCH as citizens." %}</p>
   <ul class="request-list">
     {% for account in pending %}
@@ -25,6 +25,7 @@
     </li>
     {% endfor %}
   </ul>
+  {% include "pagination.html" with page=pending %}
 </section>
 {% endif %}
 
@@ -91,13 +92,7 @@
       {% endfor %}
     </tbody>
   </table>
-  {% if page.has_other_pages %}
-    <p class="inbox-pages">
-      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">← {{ page.previous_page_number }}</a>{% endif %}
-      <span>{{ page.number }} / {{ page.paginator.num_pages }}</span>
-      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">{{ page.next_page_number }} →</a>{% endif %}
-    </p>
-  {% endif %}
+  {% include "pagination.html" with page=users %}
 </section>
 {% endblock %}
 {% block extra_js %}

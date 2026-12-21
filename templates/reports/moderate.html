@@ -26,13 +26,7 @@
       </a>
     </li>
   {% endfor %}</ul>
+  {% include "pagination.html" with page=registry_reports %}
   {% if not registry_reports %}<p class="muted">{% trans "No reports to review." %}</p>{% endif %}
-  {% if page.has_other_pages %}
-    <p class="inbox-pages">
-      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">← {{ page.previous_page_number }}</a>{% endif %}
-      <span>{{ page.number }} / {{ page.paginator.num_pages }}</span>
-      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">{{ page.next_page_number }} →</a>{% endif %}
-    </p>
-  {% endif %}
 </section>
 {% endblock %}

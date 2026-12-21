@@ -36,11 +36,6 @@
       <li class="inbox-empty">{% if unread_only %}{% trans "You've read everything." %}{% else %}{% trans "No notifications." %}{% endif %}</li>
     {% endfor %}
   </ul>
-  {% if page.has_other_pages %}
-    <p class="inbox-pages">
-      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}{% if unread_only %}&amp;show=unread{% endif %}">← {{ page.previous_page_number }}</a>{% endif %}
-      {% if page.has_next %}<a href="?page={{ page.next_page_number }}{% if unread_only %}&amp;show=unread{% endif %}">{{ page.next_page_number }} →</a>{% endif %}
-    </p>
-  {% endif %}
+  {% include "pagination.html" %}
 </section>
 {% endblock %}

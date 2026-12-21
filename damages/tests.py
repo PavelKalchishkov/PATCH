@@ -197,8 +197,8 @@ class PerformanceStageThreeTests(TestCase):
             res = home(rf.get("/"))
         self.assertEqual(res.status_code, 200)
 
-        # Zone statistics executes exactly 2 SQL queries (1 Zone lookup + 1 combined CTE scan).
-        with self.assertNumQueries(2):
+        # Zone statistics uses a constant number of SQL queries regardless of row count (with pagination).
+        with self.assertNumQueries(6):
             res = statistics.zone(rf.get(f"/damages/statistics/{self.west.pk}/"), self.west.pk)
         self.assertEqual(res.status_code, 200)
 
@@ -280,7 +280,7 @@ class PerformanceStageThreeTests(TestCase):
         self.assertEqual(rows[child.pk], ("verified", 2))
 
     def test_pagination_and_map_geojson_bbox_limit(self):
-        from damages import views as damages_views
+        from damages import map_data
 
         r_west = workflow.submit(
             self.citizen.pk, self.pothole.pk, Point(25.95, 43.84, srid=4326), "https://private.example/bb-w"
@@ -299,30 +299,33 @@ class PerformanceStageThreeTests(TestCase):
         self.assertNotIn(str(r_west.pk), east_ids)
 
         # Limit caps returned features.
-        with patch.object(damages_views, "MAP_GEOJSON_LIMIT", 1):
+        with patch.object(map_data, "MAP_GEOJSON_LIMIT", 1):
             capped = self.client.get(reverse("damages:map_geojson")).json()["features"]
         self.assertEqual(len(capped), 1)
 
-        # Pagination works across register, moderation, and users.
-        with patch.object(damages_views, "REGISTER_PAGE_SIZE", 1):
+        # Shared pagination works across map_reports, register, moderation, and users.
+        with patch("PATCH.pagination.PAGE_SIZE", 1):
+            list_res = self.client.get(reverse("damages:map_reports"))
+            self.assertEqual(list_res.status_code, 200)
+            list_json = list_res.json()
+            self.assertEqual(len(list_json["features"]), 1)
+            self.assertEqual(list_json["pages"], 2)
+            self.assertEqual(list_json["counts"]["all"], 2)
+
             reg = self.client.get(reverse("damages:register"))
             self.assertEqual(reg.status_code, 200)
             self.assertEqual(len(reg.context["reports"]), 1)
-            self.assertTrue(reg.context["page"].has_other_pages())
+            self.assertTrue(reg.context["reports"].has_other_pages())
             self.assertContains(reg, "?page=2")
 
-        self.client.force_login(self.admin)
-        with patch("accounts.views.USERS_PAGE_SIZE", 1):
+            self.client.force_login(self.admin)
             users_page = self.client.get(reverse("accounts:users"))
             self.assertEqual(users_page.status_code, 200)
             self.assertEqual(len(users_page.context["users"]), 1)
             self.assertContains(users_page, "?page=2")
 
-        p1 = workflow.submit(self.citizen.pk, self.pothole.pk, Point(25.951, 43.84, srid=4326), "https://private.example/m1")
-        p2 = workflow.submit(self.citizen.pk, self.pothole.pk, Point(25.952, 43.84, srid=4326), "https://private.example/m2")
-        self.assertIsNotNone(p1.pk)
-        self.assertIsNotNone(p2.pk)
-        with patch("reports.views.MODERATION_PAGE_SIZE", 1):
+            workflow.submit(self.citizen.pk, self.pothole.pk, Point(25.951, 43.84, srid=4326), "https://private.example/m1")
+            workflow.submit(self.citizen.pk, self.pothole.pk, Point(25.952, 43.84, srid=4326), "https://private.example/m2")
             mod_page = self.client.get(reverse("reports:moderation"))
             self.assertEqual(mod_page.status_code, 200)
             self.assertEqual(len(mod_page.context["registry_reports"]), 1)
@@ -669,7 +672,7 @@ class FrontendAndCatalogStageTwoTests(TestCase):
         self.assertIn(".replaceAll('\"', '&quot;')", map_js)
         self.assertIn("document.createDocumentFragment()", map_js)
         self.assertIn("markerLayer.clearLayers();", map_js)
-        self.assertIn("() => { load(); loadZones(); }", map_js)
+        self.assertIn("() => { queueMarkers(); loadZones(); }", map_js)
 
         # zone_editor.html exposes JSON editor config with maxPoints and client validation messages.
         self.client.force_login(self.admin)
@@ -776,12 +779,12 @@ class AccessibilityAndMobileStageThreeTests(TestCase):
         self.assertContains(catalog_page, 'data-default-tab="catalog"')
         self.assertContains(catalog_page, f"<td>{self.pothole.name}</td>", html=True)
 
-        # Contracts: sr-only h1 + ARIA tabpanel + keyboard nav via tabs.js.
+        # Contracts: sr-only h1 + server-side paginated <nav class="tabs"> with aria-current.
         contracts_page = self.client.get(reverse("repairs:contracts"))
         self.assertContains(contracts_page, '<h1 class="sr-only">')
-        self.assertContains(contracts_page, 'role="tabpanel"', count=2)
-        self.assertContains(contracts_page, 'aria-controls="panel-contracts"')
-        self.assertContains(contracts_page, 'data-default-tab="contracts"')
+        self.assertContains(contracts_page, '<nav class="tabs card-tabs"')
+        self.assertContains(contracts_page, 'aria-current="page"')
+        self.assertNotContains(contracts_page, 'role="tablist"')
 
         # Universal estimate uses <nav class="tabs"> rather than invalid role="tablist" for links.
         est_page = self.client.get(reverse("reports:universal_estimate", args=[report.pk]))

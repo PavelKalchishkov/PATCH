@@ -1075,7 +1075,6 @@ button.mail-open, a.mail-open { cursor: pointer; }
 .mail-read { margin-right: 10px; padding: 5px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink-soft); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
 .mail-read:hover { border-color: var(--ink-soft); color: var(--ink); }
 .inbox-empty { padding: 28px 0; text-align: center; color: var(--ink-faint); }
-.inbox-pages { display: flex; gap: 16px; justify-content: center; }
 
 /* Repair tasks */
 .badge.postpone_requested, .badge.completed_pending_inspection, .badge.rework_required { background: var(--warn-soft); color: var(--warn); }

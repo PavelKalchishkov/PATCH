@@ -20,6 +20,7 @@
       </span>
     </li>
   {% endfor %}</ul>
+  {% include "pagination.html" with page=open_reports %}
   {% if not open_reports %}
     <p class="muted">{% trans "Nothing to pick up right now. New damage shows up here once an inspector verifies it." %}</p>
   {% endif %}

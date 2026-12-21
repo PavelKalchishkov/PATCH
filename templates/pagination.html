@@ -1,0 +1,22 @@
+{% load i18n %}
+{% if page.has_other_pages %}
+<nav class="pagination" aria-label="{% trans 'Pagination' %}">
+  {% trans "Previous" as previous_text %}
+  {% trans "Next" as next_text %}
+  {% trans "Previous page" as previous_label %}
+  {% trans "Next page" as next_label %}
+  {% include "pagination_control.html" with number=page.previous_number url=page.previous_url direction="prev" text=previous_text label=previous_label submit_name=submit_name async_controls=async_controls only %}
+  <div class="pagination-numbers">
+    {% for number, url in page.numbered_links %}
+      {% if number is None %}
+        <span class="pagination-gap" aria-hidden="true">…</span>
+      {% elif number == page.number %}
+        <span class="pagination-control" aria-current="page">{{ number }}</span>
+      {% else %}
+        {% include "pagination_control.html" with number=number url=url submit_name=submit_name async_controls=async_controls only %}
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% include "pagination_control.html" with number=page.next_number url=page.next_url direction="next" text=next_text label=next_label submit_name=submit_name async_controls=async_controls only %}
+</nav>
+{% endif %}

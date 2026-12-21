@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods, require_safe
 
+from PATCH.pagination import paginate
 from accounts.mixins import role_required
 from accounts.models import UserRole
 from registry.catalog import CATEGORY_NAMES
@@ -82,22 +83,24 @@ class ContractForm(forms.ModelForm):
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 @require_safe
 def index(request):
-    today = timezone.localdate()
-    contracts = list(
-        Contract.objects.select_related("contractor")
-        .prefetch_related("contractcategory_set")
-        .order_by("-is_active", "-valid_until", "contract_number")
-    )
-    for contract in contracts:
-        scopes = [cc.category for cc in contract.contractcategory_set.all()]
-        contract.category_labels = [CATEGORY_NAMES.get(code, code) for code in sorted(scopes)]
-        contract.is_expired = contract.valid_until < today
-        contract.is_future = contract.valid_from > today
-    contractors = Contractor.objects.annotate(user_count=Count("user")).order_by("-is_active", "company_name")
-    return render(request, "repairs/contracts.html", {
-        "contracts": contracts,
-        "contractors": contractors,
-    })
+    contracts = Contract.objects.select_related("contractor").prefetch_related("contractcategory_set")
+    contractors = Contractor.objects.order_by("-is_active", "company_name", "pk")
+    if request.GET.get("tab") == "contractors":
+        page = paginate(request, contractors)
+        page.object_list = contractors.filter(pk__in=page.object_list.values("pk")).annotate(user_count=Count("user"))
+        context = {"tab": "contractors", "contractors": page, "contract_count": contracts.count(),
+                   "contractor_count": page.paginator.count}
+    else:
+        page = paginate(request, contracts.order_by("-is_active", "-valid_until", "contract_number"))
+        today = timezone.localdate()
+        for contract in page:
+            scopes = [cc.category for cc in contract.contractcategory_set.all()]
+            contract.category_labels = [CATEGORY_NAMES.get(code, code) for code in sorted(scopes)]
+            contract.is_expired = contract.valid_until < today
+            contract.is_future = contract.valid_from > today
+        context = {"tab": "contracts", "contracts": page, "contract_count": page.paginator.count,
+                   "contractor_count": contractors.count()}
+    return render(request, "repairs/contracts.html", context)
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
