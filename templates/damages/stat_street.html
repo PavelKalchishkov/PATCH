@@ -61,7 +61,15 @@
   <span aria-current="page">{% if street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</span>
 </nav>
 <section class="card street-report-page">
-  <h1>{% if street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</h1>
+  <div class="section-head">
+    <h1>{% if street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</h1>
+    {% if street %}
+      {% url 'damages:stat_street_export' zone.pk street.pk as export_url %}
+    {% else %}
+      {% url 'damages:stat_without_street_export' zone.pk as export_url %}
+    {% endif %}
+    {% include "_export_menu.html" with export_url=export_url %}
+  </div>
   {% if snapshot.line or snapshot.pins %}
     <div id="street-map" class="map street-map"></div>
     {% if snapshot.pins %}

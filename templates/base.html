@@ -157,7 +157,11 @@
       toggle.addEventListener('click', () => setOpen(!bar.classList.contains('menu-open')));
       document.addEventListener('keydown', (event) => {
         if (event.key !== 'Escape') return;
-        if (accountMenu?.open) {
+        const openExport = document.querySelector('.export-menu[open]');
+        if (openExport) {
+          openExport.open = false;
+          openExport.querySelector('summary')?.focus();
+        } else if (accountMenu?.open) {
           accountMenu.open = false;
           accountMenu.querySelector('summary').focus();
         } else if (bar.classList.contains('menu-open')) {
@@ -166,6 +170,11 @@
         }
       });
       document.addEventListener('click', (event) => {
+        document.querySelectorAll('.export-menu[open]').forEach((menu) => {
+          if (!menu.contains(event.target) || event.target.closest('.export-menu-links a')) {
+            menu.open = false;
+          }
+        });
         if (accountMenu?.open && !accountMenu.contains(event.target)) accountMenu.open = false;
         if (bar.classList.contains('menu-open') && !bar.contains(event.target)) setOpen(false);
       });

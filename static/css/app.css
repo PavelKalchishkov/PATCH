@@ -1244,9 +1244,32 @@ p.task-actions { align-items: center; margin-top: 14px; }
 
 /* Contracts & contractors */
 .section-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
-.section-head h2 { margin: 0; }
+.section-head h1, .section-head h2, .section-head h3 { margin: 0; }
 .section-head p.muted { margin: 4px 0 0; }
 .section-head .estimate-actions { margin: 0; }
+.head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.head-actions .btn { margin-top: 0; }
+
+/* Export dropdown menu */
+.export-menu { position: relative; flex-shrink: 0; }
+.export-menu > summary { list-style: none; cursor: pointer; margin-top: 0; }
+.export-menu > summary::-webkit-details-marker { display: none; }
+.export-menu[open] > summary { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-dark); }
+.export-trigger { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.export-chevron { font-size: 13px; line-height: 1; transition: transform 0.15s; }
+.export-menu[open] .export-chevron { transform: rotate(180deg); }
+.export-menu-links {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 30;
+  display: grid; gap: 2px; min-width: 152px; padding: 6px;
+  border: 1px solid var(--line); border-radius: 12px;
+  background: var(--white); box-shadow: var(--shadow);
+}
+.export-menu-links a {
+  display: block; padding: 7px 10px; border-radius: 8px;
+  color: var(--ink-soft); font-size: 13px; font-weight: 500;
+  text-decoration: none; white-space: nowrap;
+}
+.export-menu-links a:hover { background: var(--paper-2); color: var(--ink); }
 .contract-scopes { display: flex; flex-wrap: wrap; gap: 4px; }
 .scope-chip { display: inline-block; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink-soft); font-size: 12px; font-weight: 500; }
 .contract-form input[type="checkbox"] { width: auto; margin-right: 6px; }

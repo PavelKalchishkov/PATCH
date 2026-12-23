@@ -1,5 +1,6 @@
 import gzip
 import json
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
@@ -8,14 +9,24 @@ from django.db import connection
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext as _, pgettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
+from PATCH.exports import (
+    ExportColumn,
+    ExportDocument,
+    ExportSection,
+    export_filename,
+    export_response,
+    generated_metadata,
+)
 from PATCH.pagination import paginate, paginate_sql
+from accounts.mixins import role_required
+from accounts.models import UserRole
 from registry.catalog import CATEGORY_NAMES
 from registry.geography import OSM_ROAD_GROUPS
-from registry.models import Zone, PRIORITY_LABELS, Street, damage_name, public_status
+from registry.models import PRIORITY_LABELS, REPORT_STATUS_LABELS, Street, Zone, damage_name, public_status
 
 
 @require_safe
@@ -238,3 +249,230 @@ def street(request, zone_id, street_id=None):
     page.object_list = reports
     return render(request, "damages/stat_street.html", {"zone": area, "street": road, "reports": page,
                   "snapshot": {"line": line, "pins": pins}})
+
+
+def _street_label(road):
+    return f"{road.street_type} {road.name_bg}" if road is not None else str(_("Without assigned street"))
+
+
+def _sum_optional_cost(values):
+    present = [Decimal(str(val)) for val in values if val is not None]
+    return sum(present, Decimal("0.00")) if present else None
+
+
+@never_cache
+@require_safe
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+def zones_export(request):
+    all_zones = list(Zone.objects.order_by("name_bg", "pk").values_list("pk", "name_bg"))
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT zone_id, sum(report_count) FROM patch_zone_stats GROUP BY zone_id")
+        totals_map = dict(cursor.fetchall())
+        cursor.execute("""
+            SELECT zone_id, sum(report_count), sum(report_count - estimated_reports), sum(estimated_eur)
+            FROM patch_street_budget GROUP BY zone_id
+        """)
+        budget_map = {pk: (pending, missing, cost) for pk, pending, missing, cost in cursor.fetchall()}
+        cursor.execute("SELECT tasks, responded, mean_hours FROM patch_first_response_stats")
+        tasks, responded, mean_hours = cursor.fetchone()
+
+    rows = []
+    sum_reports = 0
+    sum_pending = 0
+    sum_missing = 0
+    cost_values = []
+    for pk, name in all_zones:
+        report_count = int(totals_map.get(pk, 0) or 0)
+        pending, missing, cost = budget_map.get(pk, (0, 0, None))
+        pending_int = int(pending or 0)
+        missing_int = int(missing or 0)
+        sum_reports += report_count
+        sum_pending += pending_int
+        sum_missing += missing_int
+        cost_values.append(cost)
+        rows.append([name, report_count, pending_int, missing_int, cost])
+
+    avg_label = f"{mean_hours:.2f} {_('hours')}" if mean_hours is not None else "—"
+    doc = ExportDocument(
+        filename=export_filename("patch-zone-statistics"),
+        title=str(_("Zone statistics")),
+        metadata=[
+            *generated_metadata(request),
+            (str(_("First response (average)")), avg_label),
+            (str(_("Recorded responses")), f"{responded} / {tasks}"),
+        ],
+        sections=[
+            ExportSection(
+                title=str(_("Zones")),
+                columns=[
+                    ExportColumn(str(_("Zone")), width=3.0),
+                    ExportColumn(str(_("Public reports")), kind="int", width=1.2),
+                    ExportColumn(str(pgettext("count", "Not repaired")), kind="int", width=1.2),
+                    ExportColumn(str(_("Without estimate")), kind="int", width=1.2),
+                    ExportColumn(str(_("Estimated cost (EUR, excl. VAT)")), kind="money", width=1.6),
+                ],
+                rows=rows,
+                totals=[str(_("Total")), sum_reports, sum_pending, sum_missing, _sum_optional_cost(cost_values)] if rows else None,
+                empty_message=str(_("No zones.")),
+            )
+        ],
+        landscape=False,
+        csv_flat=False,
+    )
+    return export_response(request, doc)
+
+
+@never_cache
+@require_safe
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+def zone_export(request, zone_id):
+    area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id)
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            SELECT c.category, count(*) FROM patch_public_map m
+            JOIN damage_catalog c ON c.damage_code = m.damage_code
+            WHERE m.zone_id = %s GROUP BY c.category
+        """, [area.pk])
+        counts = dict(cursor.fetchall())
+        cursor.execute("""
+            WITH totals AS (
+                SELECT street_id, count(*) AS reports FROM patch_public_map
+                WHERE zone_id = %s GROUP BY street_id
+            ), locations AS (
+                SELECT id, street_type || ' ' || name_bg AS name FROM streets WHERE zone_id = %s
+                UNION ALL SELECT NULL, NULL WHERE EXISTS (SELECT FROM totals WHERE street_id IS NULL)
+            )
+            SELECT l.id, l.name, COALESCE(t.reports, 0),
+                   COALESCE(b.report_count, 0),
+                   COALESCE(b.report_count - b.estimated_reports, 0),
+                   b.estimated_eur
+            FROM locations l
+            LEFT JOIN totals t ON t.street_id IS NOT DISTINCT FROM l.id
+            LEFT JOIN patch_street_budget b ON b.zone_id = %s AND b.street_id IS NOT DISTINCT FROM l.id
+            ORDER BY COALESCE(t.reports, 0) DESC, l.name NULLS LAST, l.id
+        """, [area.pk, area.pk, area.pk])
+        street_rows = cursor.fetchall()
+
+    rows = []
+    sum_reports = 0
+    sum_pending = 0
+    sum_missing = 0
+    cost_values = []
+    for street_id, name, total, pending, missing, cost in street_rows:
+        total_int = int(total or 0)
+        pending_int = int(pending or 0)
+        missing_int = int(missing or 0)
+        sum_reports += total_int
+        sum_pending += pending_int
+        sum_missing += missing_int
+        cost_values.append(cost)
+        rows.append([
+            name if street_id is not None else str(_("Without assigned street")),
+            total_int, pending_int, missing_int, cost,
+        ])
+
+    cat_rows = [[str(label), int(counts.get(code, 0) or 0)] for code, label in CATEGORY_NAMES.items()]
+    cat_total = sum(count for _, count in cat_rows)
+
+    doc = ExportDocument(
+        filename=export_filename("patch-zone", area.pk),
+        title=f"{_('Zone statistics')} · {area.name_bg}",
+        subtitle=str(_("The amount sums available estimates for unfinished repairs. Reports awaiting an estimate are counted separately.")),
+        metadata=[*generated_metadata(request), (str(_("Zone")), area.name_bg)],
+        sections=[
+            ExportSection(
+                title=str(_("Remaining repair estimates")),
+                columns=[
+                    ExportColumn(str(_("Street")), width=3.2),
+                    ExportColumn(str(_("Public reports")), kind="int", width=1.1),
+                    ExportColumn(str(pgettext("count", "Not repaired")), kind="int", width=1.1),
+                    ExportColumn(str(_("Without estimate")), kind="int", width=1.1),
+                    ExportColumn(str(_("Estimated cost (EUR, excl. VAT)")), kind="money", width=1.6),
+                ],
+                rows=rows,
+                totals=[str(_("Total")), sum_reports, sum_pending, sum_missing, _sum_optional_cost(cost_values)] if rows else None,
+                empty_message=str(_("No streets.")),
+            ),
+            ExportSection(
+                title=str(_("Damage by category")),
+                columns=[
+                    ExportColumn(str(_("Category")), width=3.2),
+                    ExportColumn(str(_("Public reports")), kind="int", width=1.4),
+                ],
+                rows=cat_rows,
+                totals=[str(_("Total")), cat_total],
+                empty_message=str(_("No data.")),
+            ),
+        ],
+        landscape=False,
+        csv_flat=False,
+    )
+    return export_response(request, doc)
+
+
+@never_cache
+@require_safe
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+def street_export(request, zone_id, street_id=None):
+    area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id)
+    road = get_object_or_404(Street.objects.only("name_bg", "street_type"), pk=street_id,
+                             zone=area) if street_id is not None else None
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            SELECT m.damage_code, m.name_bg, m.status, m.official_priority,
+                   d.estimated_repair_cost, m.created_at, ST_Y(m.geom), ST_X(m.geom)
+            FROM patch_public_map m
+            LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
+            WHERE m.zone_id = %s AND m.street_id IS NOT DISTINCT FROM %s
+            ORDER BY m.created_at DESC, m.id
+        """, [area.pk, street_id])
+        fetched = cursor.fetchall()
+
+    rows = []
+    cost_values = []
+    for number, (code, name, status, priority, cost, created, lat, lng) in enumerate(fetched, start=1):
+        cost_values.append(cost)
+        rows.append([
+            number,
+            damage_name(code, name),
+            str(REPORT_STATUS_LABELS.get(status, status)),
+            str(PRIORITY_LABELS.get(priority, priority)),
+            cost,
+            created,
+            lat,
+            lng,
+        ])
+
+    label = _street_label(road)
+    filename = export_filename("patch-street", road.pk) if road is not None else export_filename("patch-zone", area.pk, "without-street")
+    doc = ExportDocument(
+        filename=filename,
+        title=f"{area.name_bg} · {label}",
+        metadata=[
+            *generated_metadata(request),
+            (str(_("Zone")), area.name_bg),
+            (str(_("Street")), label),
+            (str(_("Reports")), len(rows)),
+        ],
+        sections=[
+            ExportSection(
+                title=str(_("Public reports")),
+                columns=[
+                    ExportColumn("№", kind="int", width=0.5),
+                    ExportColumn(str(_("Damages")), width=2.4),
+                    ExportColumn(str(_("Status")), width=1.6),
+                    ExportColumn(str(_("Priority")), width=1.0),
+                    ExportColumn(str(_("Estimated cost (EUR, excl. VAT)")), kind="money", width=1.4),
+                    ExportColumn(str(_("Submitted")), kind="datetime", width=1.5),
+                    ExportColumn(str(_("Latitude")), kind="coord", width=1.1),
+                    ExportColumn(str(_("Longitude")), kind="coord", width=1.1),
+                ],
+                rows=rows,
+                totals=[len(rows), str(_("Total")), "", "", _sum_optional_cost(cost_values), "", "", ""] if rows else None,
+                empty_message=str(_("The register is empty.")),
+            )
+        ],
+        landscape=True,
+        csv_flat=True,
+    )
+    return export_response(request, doc)

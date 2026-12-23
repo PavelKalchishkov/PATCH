@@ -3,7 +3,11 @@
 {% block title %}{% trans "Damage register" %}{% endblock %}
 {% block content %}
 <section class="card">
-  <h2>{% trans "Public damage register" %}</h2>
+  <div class="section-head">
+    <h2>{% trans "Public damage register" %}</h2>
+    {% url 'damages:register_export' as export_url %}
+    {% include "_export_menu.html" with export_url=export_url %}
+  </div>
   <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
   <p class="muted">{% trans "Every verified report. Repaired ones are shown in green. Click a row to see the photo and details." %}</p>
   <table class="table">

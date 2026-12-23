@@ -30,7 +30,11 @@
     <p><a href="{% url 'reports:registry_detail' report.source_report_id %}">{% trans "Original submission" %}</a></p>
   {% endif %}
   {% if findings %}
-  <h3>{% trans "Repair estimates (EUR excluding VAT)" %}</h3>
+  <div class="section-head">
+    <h3>{% trans "Repair estimates (EUR excluding VAT)" %}</h3>
+    {% url 'reports:registry_estimate_export' report.pk as export_url %}
+    {% include "_export_menu.html" with export_url=export_url %}
+  </div>
   {% for item in findings %}
     <h4>{{ item.catalog.name }} · {{ item.estimated_repair_cost|floatformat:2 }} €</h4>
     {% if item.analysis_source == "ruse_demo_v1" %}<p>{% trans "Prepared demo result" %}</p>{% endif %}

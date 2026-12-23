@@ -5,7 +5,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Min, Q, Sum
 from django.db.models.expressions import RawSQL
-from registry.catalog import price_list_details
+from registry.catalog import CATEGORY_NAMES, price_list_details
 from registry.management.commands.import_prices import DEFAULT_FILE as PRICE_LIST
 from registry import workflow
 from registry.estimates import REVIEWERS
@@ -19,6 +19,14 @@ from django.utils.translation import gettext as _
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
+from PATCH.exports import (
+    ExportColumn,
+    ExportDocument,
+    ExportSection,
+    export_filename,
+    export_response,
+    generated_metadata,
+)
 from PATCH.pagination import paginate
 from accounts.mixins import role_required
 from accounts.models import UserRole
@@ -81,6 +89,76 @@ def public_register(request):
     for report in page:
         report.priority_label = PRIORITY_LABELS[report.official_priority]
     return render(request, "damages/register.html", {"reports": page})
+
+
+def report_export_columns():
+    return [
+        ExportColumn(str(_("Zone")), width=1.6),
+        ExportColumn(str(_("Street")), width=1.9),
+        ExportColumn(str(_("Damages")), width=1.9),
+        ExportColumn(str(_("Category")), width=1.5),
+        ExportColumn(str(_("Priority")), width=0.9),
+        ExportColumn(str(_("Estimated cost (EUR, excl. VAT)")), kind="money", width=1.3),
+        ExportColumn(str(_("Status")), width=1.4),
+        ExportColumn(str(_("Submitted")), kind="datetime", width=1.4),
+        ExportColumn(str(_("Latitude")), kind="coord", width=1.0),
+        ExportColumn(str(_("Longitude")), kind="coord", width=1.0),
+    ]
+
+
+def report_export_rows(reports):
+    rows = []
+    cost_values = []
+    for report in reports:
+        street = f"{report.street.street_type} {report.street.name_bg}" if report.street and report.street.zone_id == report.zone_id else ""
+        cost_values.append(report.cost)
+        rows.append([
+            str(report.zone_label),
+            street,
+            report.catalog.name,
+            str(CATEGORY_NAMES.get(report.catalog.category, report.catalog.category)),
+            str(PRIORITY_LABELS[report.official_priority]),
+            report.cost,
+            str(report.status_label),
+            report.created_at,
+            report.geom.y if report.geom else None,
+            report.geom.x if report.geom else None,
+        ])
+    present = [Decimal(str(val)) for val in cost_values if val is not None]
+    total_cost = sum(present, Decimal("0.00")) if present else None
+    totals = [str(_("Total")), "", len(rows), "", "", total_cost, "", "", "", ""] if rows else None
+    return rows, totals
+
+
+@never_cache
+@require_safe
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+def public_register_export(request):
+    on_map = RawSQL("SELECT id FROM patch_public_map", [])
+    reports = (
+        RegistryReport.objects.filter(pk__in=on_map)
+        .select_related("catalog", "zone", "street")
+        .annotate(cost=Sum("damagedetection__estimated_repair_cost", filter=Q(damagedetection__is_selected=True)))
+        .order_by("-created_at", "pk")
+    )
+    rows, totals = report_export_rows(reports)
+    doc = ExportDocument(
+        filename=export_filename("patch-damage-register"),
+        title=str(_("Public damage register")),
+        metadata=[*generated_metadata(request), (str(_("Reports")), len(rows))],
+        sections=[
+            ExportSection(
+                title=str(_("Public damage register")),
+                columns=report_export_columns(),
+                rows=rows,
+                totals=totals,
+                empty_message=str(_("The register is empty.")),
+            )
+        ],
+        landscape=True,
+        csv_flat=True,
+    )
+    return export_response(request, doc)
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
