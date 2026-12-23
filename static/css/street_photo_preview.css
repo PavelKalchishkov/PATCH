@@ -17,6 +17,15 @@
 .street-photo-content { display: grid; justify-items: center; gap: 8px; padding: var(--preview-padding); }
 .street-photo-content form { display: flex; justify-self: end; }
 .street-photo-content form .btn { margin-top: 0; }
+.street-photo-status {
+  margin: 0;
+  padding: 18px 24px;
+  min-width: 220px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+.street-photo-status.is-error { color: var(--bad); font-weight: 600; }
 .street-photo-content img {
   --preview-photo-scale: 1;
   /* Leave room for the close button and the gap above the photo. */

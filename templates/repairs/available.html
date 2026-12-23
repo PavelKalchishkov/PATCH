@@ -7,7 +7,7 @@
   <p class="muted">{% trans "Verified damage nobody is repairing yet, most urgent first." %}</p>
   <ul class="review-list">{% for report in open_reports %}
     <li class="review-card">
-      <a href="{% url 'damages:public_report' report.pk %}"><img class="review-thumb" src="{% url 'damages:public_photo' report.pk %}" alt="{% trans 'Photo of the damage' %}" loading="lazy"></a>
+      <a href="{% url 'damages:public_report' report.pk %}"><img class="review-thumb" src="{% url 'damages:public_photo' report.pk %}?size=thumb" alt="{% trans 'Photo of the damage' %}" loading="lazy"></a>
       <span class="review-body">
         <strong><a href="{% url 'damages:public_report' report.pk %}">{{ report.catalog.name }}</a></strong>
         <span class="muted">{% if report.street %}{{ report.street.street_type }} {{ report.street.name_bg }}, {% endif %}{{ report.zone_label }}</span>

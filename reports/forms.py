@@ -1,3 +1,4 @@
+import math
 import time
 
 from django import forms
@@ -13,6 +14,7 @@ from reports.photo_quality import validate_photo
 # allowance covers phones whose time is slightly off.
 MAX_PHOTO_AGE_SECONDS = 15 * 60
 CLOCK_SKEW_SECONDS = 5 * 60
+MAX_LOCATION_ACCURACY_M = 10_000
 
 
 class DuplicateConfirmationForm(forms.Form):
@@ -23,6 +25,7 @@ class DuplicateConfirmationForm(forms.Form):
 class RegistryReviewForm(forms.Form):
     status = forms.ChoiceField(label=_("New status"), required=False)
     priority = forms.ChoiceField(label=_("Priority"), required=False)
+    is_spam = forms.BooleanField(label=_("Mark as spam (counts toward reporting ban)"), required=False)
     reason = forms.CharField(label=_("Reason"), max_length=2000, widget=forms.Textarea(attrs={"rows": 2}))
 
     def __init__(self, *args, report, user, **kwargs):
@@ -40,9 +43,13 @@ class RegistryReviewForm(forms.Form):
         for field in ("status", "priority"):
             if len(self.fields[field].choices) == 1:
                 self.fields[field].widget = forms.HiddenInput()
+        if len(self.fields["status"].choices) == 1:
+            self.fields["is_spam"].widget = forms.HiddenInput()
 
     def clean(self):
         data = super().clean()
+        if data.get("is_spam") and data.get("status") != "rejected":
+            self.add_error("is_spam", _("Select Rejected status to mark a report as spam."))
         if not self.errors and not (data.get("status") or data.get("priority")):
             raise forms.ValidationError(_("Select a status or priority."))
         return data
@@ -61,9 +68,19 @@ class CameraCaptureMixin:
         for name in self.LOCATION_FIELDS:
             self.fields[name].error_messages["required"] = location_missing
             self.fields[name].error_messages["invalid"] = location_missing
+        self.fields["location_accuracy"].error_messages["min_value"] = location_missing
+        self.fields["location_accuracy"].error_messages["max_value"] = location_missing
         photo_time = _("Take the photo with the camera on this page, then send the report.")
         self.fields["captured_at"].error_messages["required"] = photo_time
         self.fields["captured_at"].error_messages["invalid"] = photo_time
+
+    def clean_location_accuracy(self):
+        accuracy = self.cleaned_data["location_accuracy"]
+        if not math.isfinite(accuracy):
+            raise forms.ValidationError(
+                _("Your location wasn't captured. Allow location access and take the photo again.")
+            )
+        return accuracy
 
     def clean_captured_at(self):
         captured_ms = self.cleaned_data["captured_at"]
@@ -80,7 +97,9 @@ def _location_fields():
         "latitude": forms.DecimalField(max_digits=10, decimal_places=7, min_value=-90, max_value=90, widget=forms.HiddenInput(), localize=False),
         "longitude": forms.DecimalField(max_digits=10, decimal_places=7, min_value=-180, max_value=180, widget=forms.HiddenInput(), localize=False),
         # Filled in by the camera page at the moment the photo is taken.
-        "location_accuracy": forms.FloatField(widget=forms.HiddenInput(), min_value=0, localize=False),
+        "location_accuracy": forms.FloatField(
+            widget=forms.HiddenInput(), min_value=0, max_value=MAX_LOCATION_ACCURACY_M, localize=False
+        ),
         "captured_at": forms.IntegerField(widget=forms.HiddenInput(), localize=False),
     }
 
@@ -128,18 +147,3 @@ class ReportSubmitForm(CameraCaptureMixin, forms.Form):
                         data["street"] = candidates[0]
             data["point"] = point
         return data
-
-
-class ConfirmationForm(CameraCaptureMixin, forms.Form):
-    """A citizen's photo added to an existing report instead of a duplicate one."""
-
-    photo = forms.ImageField()
-    latitude = _location_fields()["latitude"]
-    longitude = _location_fields()["longitude"]
-    location_accuracy = _location_fields()["location_accuracy"]
-    captured_at = _location_fields()["captured_at"]
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._setup_capture_messages("photo")
-        self.fields["photo"].validators.append(validate_photo)

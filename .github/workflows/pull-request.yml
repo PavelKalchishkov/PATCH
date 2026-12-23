@@ -3,11 +3,40 @@ name: PATCH CI
 on:
   pull_request:
     branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: patch-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
 
 jobs:
+  lint-and-audit:
+    name: Ruff & pip-audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install lint and security audit tools
+        run: pip install --no-cache-dir ruff pip-audit
+
+      - name: Run ruff
+        run: ruff check .
+
+      - name: Audit Python dependencies
+        run: pip-audit -r requirements.txt
+
   django:
     name: Django / PostGIS
     runs-on: ubuntu-latest
@@ -21,15 +50,21 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: Detect migration changes in the PR
+      - name: Detect migration changes
         id: migrations
         run: |
-          # The first parent of GitHub's PR merge commit is the target branch.
-          if git diff --quiet --no-renames HEAD^1 HEAD -- ':(glob)**/migrations/**'; then
-            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          elif git rev-parse --verify HEAD^1 >/dev/null 2>&1; then
+            # On PRs HEAD^1 is the target branch; on push it is the previous commit.
+            if git diff --quiet --no-renames HEAD^1 HEAD -- ':(glob)**/migrations/**'; then
+              echo 'changed=false' >> "$GITHUB_OUTPUT"
+            else
+              status=$?
+              if [ "$status" -ne 1 ]; then exit "$status"; fi
+              echo 'changed=true' >> "$GITHUB_OUTPUT"
+            fi
           else
-            status=$?
-            if [ "$status" -ne 1 ]; then exit "$status"; fi
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
 
@@ -38,14 +73,64 @@ jobs:
           docker compose build migrate
           docker compose up -d --wait db
 
+      - name: Run production deploy checks
+        run: |
+          docker compose run --rm -T --no-deps \
+            -e DJANGO_DEBUG=0 \
+            -e DJANGO_SECRET_KEY=ci-deploy-check-secret-key-0123456789abcdef0123456789 \
+            -e DJANGO_ALLOWED_HOSTS=patch.example.com \
+            -e RESEND_API_KEY=re_ci_dummy \
+            migrate python manage.py check --deploy --fail-level WARNING
+
       - name: Check for missing migrations
         run: docker compose run --rm -T --no-deps migrate python manage.py makemigrations --check --dry-run
 
-      - name: Run Django tests
+      - name: Run full Django test suite as owner (postgres)
         run: docker compose run --rm -T --no-deps migrate python manage.py test --noinput
+
+      - name: Run runtime Django test suite as restricted role (patch_app)
+        run: |
+          docker compose exec -T db psql -U postgres -c "DROP DATABASE IF EXISTS test_patch;"
+          docker compose exec -T db psql -U postgres -c "CREATE DATABASE test_patch TEMPLATE template0;"
+          docker compose run --rm -T --no-deps -e DB_NAME=test_patch migrate python manage.py migrate --noinput
+          status=0
+          docker compose run --rm -T --no-deps web python manage.py test --keepdb --noinput --exclude-tag=owner_db || status=$?
+          docker compose exec -T db psql -U postgres -c "DROP DATABASE IF EXISTS test_patch;"
+          exit "$status"
 
       - name: Verify upgrade and rollback with existing data
         if: steps.migrations.outputs.changed == 'true'
         run: |
           docker compose run --rm -T --no-deps migrate python manage.py check_upgrade
           docker compose run --rm -T --no-deps migrate python manage.py check_roundtrip
+
+  s3-integration:
+    name: VersityGW S3 integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PATCH_OWNER_PASSWORD: ci-only-owner
+      PATCH_APP_PASSWORD: ci-only-app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build Django image and start PostGIS + VersityGW
+        run: |
+          docker compose build migrate
+          docker compose up -d --wait db storage
+          docker compose run --rm -T --no-deps storage-bucket python manage.py init_photo_bucket
+
+      - name: Prepare database as owner (postgres)
+        run: |
+          docker compose run --rm -T --no-deps migrate python manage.py migrate --noinput
+          docker compose run --rm -T --no-deps migrate python manage.py seed_patch
+          docker compose run --rm -T --no-deps migrate python manage.py seed_geography
+
+      - name: Run live S3 integration check as restricted role (patch_app)
+        run: docker compose run --rm -T --no-deps web python scripts/check_s3_integration.py
+
+      - name: Tear down Compose stack
+        if: always()
+        run: docker compose down -v

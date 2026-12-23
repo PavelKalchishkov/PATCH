@@ -21,8 +21,8 @@ DEMO_FINDINGS = (
         ("machinery", "Уплътняване с техника", "0.5", "ч", "24.00"),
     )),
     ("BROKEN_CURB", "0.65", [0.62, 0.18, 0.92, 0.40], {"estimated_length_m": "3"}, (
-        ("material", "Бетонов пътен бордюр 15/25", "3", "л.м.", "9.41"),
-        ("labor", "Монтаж на бордюр", "3", "л.м.", "13.62"),
+        ("material", "Бетонов пътен бордюр 15/25", "3", "м", "9.41"),
+        ("labor", "Монтаж на бордюр", "3", "м", "13.62"),
     )),
 )
 
@@ -44,7 +44,7 @@ def prepare_demo(actor_id, report_id):
             if custom is not None:
                 area = measurements.get("estimated_area_sqm")
                 items = (("material", CUSTOM_LINE, area or measurements["estimated_length_m"],
-                          "м²" if area else "л.м.", custom),)
+                          "м²" if area else "м", custom),)
             for kind, name, qty, unit, rate in items:
                 BOQItem.objects.create(detection=finding, item_type=kind, material_or_service=name,
                                        quantity=qty, unit=unit, unit_rate=rate)
@@ -65,12 +65,16 @@ def confirm_finding(actor_id, source_id, finding_id):
             raise ValueError(_("This finding does not belong to this submission."))
         if finding.is_selected and finding.is_confirmed_by_human:
             return
-        if not source.awaiting_review and source.status != "verified":
+        is_secondary = finding.catalog_id != source.catalog_id or source.damagedetection_set.filter(is_selected=True).exists()
+        if is_secondary:
+            if source.status in {"rejected", "merged_duplicate"}:
+                raise ValueError(_("This report has already been reviewed."))
+        elif not source.awaiting_review and source.status != "verified":
             raise ValueError(_("This report has already been reviewed."))
         if not finding.boqitem_set.exists():
             raise ValueError(_("An estimate is required for confirmation."))
         report = source
-        if finding.catalog_id != source.catalog_id or source.damagedetection_set.filter(is_selected=True).exists():
+        if is_secondary:
             report = RoadReport.objects.create(
                 source_report=source, user_id=source.user_id, catalog_id=finding.catalog_id,
                 original_image_url=source.original_image_url, geom=source.geom, zone_id=source.zone_id,

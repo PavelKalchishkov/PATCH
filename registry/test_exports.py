@@ -12,7 +12,7 @@ from openpyxl import load_workbook
 
 from accounts.models import User, UserRole
 from . import workflow as flow
-from .models import BOQItem, DamageCatalog, DamageDetection, RepairTask, RoadReport, Street, Zone
+from .models import BOQItem, DamageCatalog, DamageDetection, RepairTask, RoadReport, Zone
 
 
 class ExportEndpointTests(TestCase):
@@ -84,6 +84,7 @@ class ExportEndpointTests(TestCase):
             reverse("damages:stat_zone_export", args=[self.west.pk]),
             reverse("damages:stat_street_export", args=[self.west.pk, self.west_street.pk]),
             reverse("damages:stat_without_street_export", args=[self.east.pk]),
+            reverse("damages:stat_outside_export"),
             reverse("damages:register_export"),
             reverse("damages:map_export"),
             reverse("reports:registry_estimate_export", args=[self.extra_report.pk]),
@@ -96,6 +97,7 @@ class ExportEndpointTests(TestCase):
             reverse("damages:statistics"),
             reverse("damages:stat_zone", args=[self.west.pk]),
             reverse("damages:stat_street", args=[self.west.pk, self.west_street.pk]),
+            reverse("damages:stat_outside"),
             reverse("damages:register"),
             reverse("damages:map"),
             reverse("reports:registry_detail", args=[self.extra_report.pk]),

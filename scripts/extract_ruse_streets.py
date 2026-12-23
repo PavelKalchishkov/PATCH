@@ -1,4 +1,9 @@
-"""Prepare city-boundary and road candidates from one Geofabrik Bulgaria PBF (pyosmium 4)."""
+"""Prepare city-boundary and road candidates from one Geofabrik Bulgaria PBF (pyosmium 4).
+
+Offline-only helper: requires ``osmium`` (pyosmium >= 4), which is intentionally
+not included in ``requirements.txt``. Install separately when regenerating geodata:
+    pip install "osmium>=4"
+"""
 import argparse
 import gzip
 import hashlib

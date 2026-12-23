@@ -1,5 +1,11 @@
 from django import forms
-from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm, UserCreationForm
+from django.contrib.auth.forms import (
+    AuthenticationForm,
+    PasswordChangeForm,
+    PasswordResetForm,
+    SetPasswordForm,
+    UserCreationForm,
+)
 from django.db import transaction
 from django.utils.translation import gettext_lazy as _
 
@@ -100,13 +106,13 @@ class ContractorProfileForm(StyledMixin, forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._style()
+        self.fields["company_name"].disabled = True
+        self.fields["company_name"].required = False
+        self.fields["company_name"].help_text = _("Company name is managed by municipal administrators.")
 
     @transaction.atomic
     def save(self, commit=True):
-        profile = super().save(commit=commit)
-        if commit and "company_name" in self.changed_data:
-            Contractor.objects.filter(pk=profile.user.contractor_id).update(company_name=self.cleaned_data["company_name"])
-        return profile
+        return super().save(commit=commit)
 
 
 class AccountDetailsForm(StyledMixin, forms.ModelForm):
@@ -127,6 +133,18 @@ class AccountDetailsForm(StyledMixin, forms.ModelForm):
 
 
 class StyledPasswordChangeForm(StyledMixin, PasswordChangeForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._style()
+
+
+class StyledPasswordResetForm(StyledMixin, PasswordResetForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._style()
+
+
+class StyledSetPasswordForm(StyledMixin, SetPasswordForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._style()

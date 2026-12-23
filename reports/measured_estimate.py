@@ -16,14 +16,23 @@ from registry.estimates import REVIEWERS
 from registry.models import PriceBook, RoadReport
 
 
+class CommaDecimalField(forms.DecimalField):
+    widget = forms.TextInput(attrs={"inputmode": "decimal"})
+
+    def to_python(self, value):
+        if isinstance(value, str):
+            value = value.strip().replace(",", ".")
+        return super().to_python(value)
+
+
 class PatchForm(forms.Form):
-    area = forms.DecimalField(label=_("Repair area (m²)"), min_value=Decimal("0.001"), max_digits=7, decimal_places=3)
-    thickness = forms.DecimalField(label=_("Layer thickness (cm)"), min_value=Decimal("0.01"), max_digits=5, decimal_places=2)
-    density = forms.DecimalField(label=_("Asphalt density (t/m³)"), initial="2.4", min_value=Decimal("0.001"),
-                                 max_digits=4, decimal_places=3)
-    hours = forms.DecimalField(label=_("Placement labor (hours, excluding rolling)"), min_value=Decimal("0.001"),
-                               max_digits=8, decimal_places=3)
-    labor_rate = forms.DecimalField(label=_("Placement labor rate (EUR/hour excl. VAT)"), min_value=Decimal("0.01"),
+    area = CommaDecimalField(label=_("Repair area (m²)"), min_value=Decimal("0.001"), max_digits=7, decimal_places=3)
+    thickness = CommaDecimalField(label=_("Layer thickness (cm)"), min_value=Decimal("0.01"), max_digits=5, decimal_places=2)
+    density = CommaDecimalField(label=_("Asphalt density (t/m³)"), initial="2.4", min_value=Decimal("0.001"),
+                                max_digits=4, decimal_places=3)
+    hours = CommaDecimalField(label=_("Placement labor (hours, excluding rolling)"), min_value=Decimal("0.001"),
+                              max_digits=8, decimal_places=3)
+    labor_rate = CommaDecimalField(label=_("Placement labor rate (EUR/hour excl. VAT)"), min_value=Decimal("0.01"),
                                    max_digits=8, decimal_places=2)
 
     def __init__(self, *args, custom=None, **kwargs):
@@ -38,7 +47,7 @@ class PatchForm(forms.Form):
 @never_cache
 @require_http_methods(["GET", "POST"])
 def measured_estimate(request, report_id):
-    if request.user.role not in REVIEWERS:
+    if not request.user.can_moderate:
         raise PermissionDenied
     report = get_object_or_404(RoadReport.objects.select_related("catalog"), pk=report_id)
     if (report.catalog.damage_code != "POTHOLE" or report.source_report_id or report.damagedetection_set.exists()

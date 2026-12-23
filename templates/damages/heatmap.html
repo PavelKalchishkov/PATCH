@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static i18n %}
 {% block title %}{% trans "Heat map" %}{% endblock %}
-{% block extra_head %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">{% endblock %}
 {% block content %}
 <section class="card map-card" id="damage-heatmap"
          data-streets-url="{% url 'damages:heatmap_streets' %}"
@@ -30,11 +30,11 @@
   </div>
   <p class="muted" id="heat-status" role="status" hidden></p>
   <button type="button" class="btn ghost btn-sm" id="heat-retry" hidden>{% trans "Try again" %}</button>
-  <div class="map" id="heat-map"></div>
+  <div class="map" id="heat-map" role="region" aria-label="{% trans 'Heat map' %}"></div>
   <div class="map-legend" id="heat-legend" aria-live="polite"></div>
 </section>
 {% endblock %}
 {% block extra_js %}
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="{% static 'js/heatmap.js' %}?v=street-hover"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="{% static 'js/heatmap.js' %}"></script>
 {% endblock %}

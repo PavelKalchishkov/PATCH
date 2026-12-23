@@ -4,27 +4,29 @@
 {% block content %}
 <section class="card">
   <div class="section-head">
-    <h2>{% trans "Public damage register" %}</h2>
+    <h1>{% trans "Public damage register" %}</h1>
     {% url 'damages:register_export' as export_url %}
     {% include "_export_menu.html" with export_url=export_url %}
   </div>
   <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
   <p class="muted">{% trans "Every verified report. Repaired ones are shown in green. Click a row to see the photo and details." %}</p>
+  {% trans "Location" as location_label %}{% trans "Damages" as damages_label %}{% trans "Priority" as priority_label %}
+  {% trans "Cost" as cost_label %}{% trans "Status" as status_label %}{% trans "Submitted" as submitted_label %}
   <table class="table">
-    <thead><tr><th>{% trans "Location" %}</th><th>{% trans "Damages" %}</th><th>{% trans "Priority" %}</th><th>{% trans "Cost" %}</th><th>{% trans "Status" %}</th><th>{% trans "Submitted" %}</th></tr></thead>
+    <thead><tr><th>{{ location_label }}</th><th>{{ damages_label }}</th><th>{{ priority_label }}</th><th>{{ cost_label }}</th><th>{{ status_label }}</th><th>{{ submitted_label }}</th></tr></thead>
     <tbody>
       {% for report in reports %}
       <tr class="click-row{% if report.status == 'repaired' %} is-repaired{% endif %}">
-        <td>
+        <td data-label="{{ location_label }}">
           <a class="row-cover" href="{% url 'damages:public_report' report.pk %}">
             {% if report.street %}{{ report.street.street_type }} {{ report.street.name_bg }}, {% endif %}{{ report.zone_label }}
           </a>
         </td>
-        <td>{{ report.catalog.name }}</td>
-        <td>{{ report.priority_label }}</td>
-        <td>{% if report.cost is not None %}€ {{ report.cost }}{% else %}—{% endif %}</td>
-        <td><span class="badge {{ report.public_status.0 }}">{{ report.public_status.1 }}</span></td>
-        <td>{{ report.created_at|date:"d.m.Y" }}</td>
+        <td data-label="{{ damages_label }}">{{ report.catalog.name }}</td>
+        <td data-label="{{ priority_label }}">{{ report.priority_label }}</td>
+        <td data-label="{{ cost_label }}">{% if report.cost is not None %}{{ report.cost|floatformat:2 }} €{% else %}—{% endif %}</td>
+        <td data-label="{{ status_label }}"><span class="badge {{ report.public_status.0 }}">{{ report.public_status.1 }}</span></td>
+        <td data-label="{{ submitted_label }}">{{ report.created_at|date:"d.m.Y" }}</td>
       </tr>
       {% empty %}
       <tr><td colspan="6" class="muted">{% trans "The register is empty." %}</td></tr>

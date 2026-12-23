@@ -1,4 +1,6 @@
--- Run in psql with the checked-in zone GeoJSON passed as the drafts variable.
+-- Historical offline PostGIS verification query for the one-off Ruse pilot import.
+-- Not used by the running web application; expects the temporary pilot staging tables
+-- (street_import, street_segment) and the checked-in zone GeoJSON passed as :drafts.
 -- Coordinates are longitude, latitude (EPSG:4326). Distances are in metres.
 \set snapshot '89fff3ed3f65952e9c70c459466bdbad305dabe79da34c10569336df3580c7ca'
 SELECT EXISTS (SELECT FROM street_import WHERE snapshot = :'snapshot') AS snapshot_loaded \gset

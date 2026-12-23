@@ -30,7 +30,7 @@
   <div class="result-actions">
     {% if retry_url %}<a class="btn" href="{{ retry_url }}">{{ retry_label|default:_("Try again") }}</a>{% endif %}
     <a class="btn {% if retry_url %}ghost{% endif %}" href="{% url 'home' %}">{% trans "Go to the home page" %}</a>
-    <a class="btn ghost" href="javascript:history.back()">{% trans "Go back" %}</a>
+    <button class="btn ghost" type="button" data-history-back>{% trans "Go back" %}</button>
   </div>
 </section>
 {% endblock %}

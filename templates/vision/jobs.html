@@ -12,8 +12,8 @@
       <tr class="click-row">
         <td>{{ job.id|truncatechars:8 }}</td>
         <td>
-          <a class="row-cover" href="{% url 'reports:detail' job.report_id %}">
-            {{ job.report }}
+          <a class="row-cover" href="{% url 'reports:registry_detail' job.report_id %}">
+            {{ job.report.catalog.name }} · {{ job.report.zone_label }}
           </a>
         </td>
         <td><span class="badge {{ job.status }}">{{ job.get_status_display }}</span></td>

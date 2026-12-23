@@ -22,8 +22,10 @@ from PATCH.pagination import paginate
 from accounts.mixins import role_required
 from accounts.models import UserRole
 from registry import workflow
-from registry.estimates import REVIEWERS
 from registry.models import AWAITING_REVIEW, RoadReport, Zone, public_status
+
+
+MAP_GEOJSON_LIMIT = 2000
 
 
 # The public statuses match patch_public_map. Pending reports only expose their location publicly.
@@ -94,7 +96,7 @@ def taken_note(user, status):
 
 def _feature(user, report):
     review = report.awaiting_review
-    reviewer = user.is_authenticated and user.role in REVIEWERS
+    reviewer = user.is_authenticated and user.can_moderate
     can_open = not review or (user.is_authenticated and (user.can_moderate or report.user_id == user.pk))
     status, label = (report.status, _("Awaiting review")) if review else public_status(report.status)
     url_name = "reports:registry_detail" if review and not reviewer else "damages:public_report"
@@ -109,7 +111,7 @@ def _feature(user, report):
             "review": review, "damage": report.catalog.name, "zone": report.zone_label, "zone_id": report.zone_id,
             "street_name": street.name_bg if street and street.zone_id == report.zone_id else "",
             "url": reverse(url_name, args=args) if can_open else "",
-            "photo": reverse(photo_name, args=args) if can_open else "",
+            "photo": f"{reverse(photo_name, args=args)}?size=thumb" if can_open else "",
             "description": (report.citizen_description or "") if review and can_open else "",
             "decide": reverse("reports:decide", args=args) if review and reviewer else "",
             "reserve": reverse("repairs:reserve_report", args=args) if report.can_reserve else "",
@@ -129,7 +131,7 @@ def map_geojson(request):
             reports = reports.filter(pk=UUID(request.GET["report"]))
     except ValueError:
         return JsonResponse({"type": "FeatureCollection", "features": []}, status=400)
-    rows = _with_details(request.user, reports)
+    rows = _with_details(request.user, reports)[:MAP_GEOJSON_LIMIT]
     return JsonResponse({"type": "FeatureCollection", "features": [_feature(request.user, row) for row in rows]})
 
 

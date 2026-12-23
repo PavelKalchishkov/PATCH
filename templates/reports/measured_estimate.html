@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n app_text %}
 {% block title %}{% trans "Measured asphalt repair" %}{% endblock %}
 {% block content %}
 <section class="card">
@@ -18,7 +18,7 @@
       {% if lines %}
         <table class="table">
           <thead><tr><th>{% trans "Item" %}</th><th>{% trans "Quantity" %}</th><th>{% trans "Unit rate" %}</th><th>{% trans "Amount" %}</th></tr></thead>
-          <tbody>{% for line in lines %}<tr><td>{{ line.name }}</td><td>{{ line.quantity }} {{ line.unit }}</td><td>{{ line.rate }} €</td><td>{{ line.amount }} €</td></tr>{% endfor %}</tbody>
+          <tbody>{% for line in lines %}<tr><td>{{ line.name|app_text }}</td><td>{{ line.quantity }} {{ line.unit|unit_text }}</td><td>{{ line.rate|floatformat:2 }} €</td><td>{{ line.amount|floatformat:2 }} €</td></tr>{% endfor %}</tbody>
         </table>
         <p><strong>{{ total|floatformat:2 }} € {% trans "excluding VAT" %}</strong></p>
         <input type="hidden" name="preview" value="{{ preview }}">

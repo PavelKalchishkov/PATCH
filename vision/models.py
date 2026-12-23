@@ -3,7 +3,7 @@ import uuid
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
-from reports.models import RoadReport
+from registry.models import RoadReport
 
 
 class VisionJobStatus(models.TextChoices):
@@ -25,14 +25,19 @@ class VisionJob(models.Model):
     blur_faces = models.BooleanField(default=True)
     blur_plates = models.BooleanField(default=True)
     detections_written = models.PositiveIntegerField(default=0)
+    attempts = models.PositiveSmallIntegerField(default=0)
     log = models.TextField(blank=True)
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         db_table = "vision_jobs"
         ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["status", "created_at"], name="vision_jobs_status_created"),
+        ]
 
     def __str__(self):
         return f"Vision {str(self.id)[:8]} ({self.status})"

@@ -779,4 +779,5 @@ def export_response(request, document: ExportDocument) -> HttpResponse:
     response["Content-Disposition"] = f'attachment; filename="{document.filename}.{fmt}"'
     response["Cache-Control"] = "no-store"
     response["X-Content-Type-Options"] = "nosniff"
+    response["Content-Security-Policy"] = "default-src 'none'; sandbox"
     return response

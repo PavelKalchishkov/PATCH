@@ -32,7 +32,6 @@ from registry.models import (
     DamageDetection,
     PRIORITY_LABELS,
     RepairTask,
-    RepairTaskItem,
     RoadReport,
     TaskInspection,
 )
@@ -81,7 +80,9 @@ class AssignmentForm(forms.Form):
 
     def clean(self):
         data = super().clean()
-        contract, reports = data.get("contract"), data.get("reports")
+        contract, reports, deadline = data.get("contract"), data.get("reports"), data.get("deadline")
+        if contract and deadline and timezone.localdate(deadline) > contract.valid_until:
+            self.add_error("deadline", _("Deadline cannot be after the contract expires."))
         if contract and reports:
             scope = set(contract.contractcategory_set.values_list("category", flat=True))
             if any(report.catalog.category not in scope for report in reports):
@@ -107,7 +108,7 @@ def create(request):
             workflow.assign(request.user.pk, f"PATCH-{uuid4().hex.upper()}", data["contract"].pk,
                             [report.pk for report in data["reports"]], data["deadline"], data["instructions"])
         except DatabaseError as error:
-            if getattr(error.__cause__, "sqlstate", None) not in {"P0001", "23505"}:
+            if workflow.pg_sqlstate(error) not in {"P0001", "23505"}:
                 raise
             form.add_error(None, _("Assignment changed. Check the contract and available reports."))
         else:
@@ -138,8 +139,10 @@ def visible_tasks(user):
         "repairtaskitem_set__report__zone",
     ).order_by("-created_at", "pk")
     if user.is_contractor:
+        if not user.contractor_id or not user.contractor.is_active:
+            raise PermissionDenied
         tasks = tasks.filter(contract__contractor_id=user.contractor_id)
-    elif not (user.is_inspector or user.role == "admin"):
+    elif not (user.is_inspector or user.is_admin_role):
         raise PermissionDenied
     return tasks
 
@@ -154,8 +157,8 @@ def _filtered_tasks(request):
     # A cancelled reservation is only listed under its own tab.
     by_stage["all"] = sum(row["total"] for row in counts if row["listing_stage"] != "closed")
     labels = {"all": _("All"), **RepairTask.STAGE_LABELS}
-    if request.user.role == "admin":
-        by_stage["dates"] = sum(row["dates"] for row in counts if row["listing_stage"] != "closed")
+    if request.user.is_admin_role:
+        by_stage["dates"] = sum(row["dates"] for row in counts if row["listing_stage"] not in {"closed", "done"})
         labels["dates"] = _("Date requests")
     tab = request.GET.get("tab")
     if tab not in labels:
@@ -163,7 +166,7 @@ def _filtered_tasks(request):
     if tab == "all":
         rows = open_tasks
     elif tab == "dates":
-        rows = open_tasks.filter(requested_to__isnull=False)
+        rows = open_tasks.exclude(status__in=RepairTask.DONE_STATUSES).filter(requested_to__isnull=False)
     else:
         rows = tasks.filter(listing_stage=tab)
     tabs = [(key, label, by_stage.get(key, 0)) for key, label in labels.items()]
@@ -278,6 +281,10 @@ class DatesForm(forms.Form):
 
     new_work = True  # a first estimate cannot start in the past
 
+    def __init__(self, *args, max_date=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.max_date = max_date
+
     def clean(self):
         data = super().clean()
         first, last = data.get("finish_from"), data.get("finish_to")
@@ -287,6 +294,8 @@ class DatesForm(forms.Form):
                 self.add_error("finish_to", _("The second date can't be before the first."))
             elif (first if self.new_work else last) < today:
                 self.add_error("finish_from" if self.new_work else "finish_to", _("Choose a date that hasn't passed."))
+            elif self.max_date and last > self.max_date:
+                self.add_error("finish_to", _("Finish date cannot be later than the assigned deadline."))
             elif last > today + timedelta(days=365):
                 self.add_error("finish_to", _("Choose a date within a year."))
         return data
@@ -306,7 +315,7 @@ def suggested_dates():
 @login_required
 @require_http_methods(["GET", "POST"])
 def reserve(request, report_id):
-    if not request.user.is_contractor:
+    if not request.user.is_contractor or not request.user.contractor_id or not request.user.contractor.is_active:
         raise PermissionDenied
     report = workflow.reservable(request.user).select_related("catalog", "zone", "street").filter(pk=report_id).first()
     if not report:
@@ -338,7 +347,7 @@ def start(request, task_id):
     dates = {}
     if not task.finish_to:
         # A task an inspector assigned has no dates yet, so they are asked for with Start.
-        form = DatesForm(request.POST)
+        form = DatesForm(request.POST, max_date=timezone.localdate(task.deadline))
         if not form.is_valid():
             messages.error(request, " ".join(error for errors in form.errors.values() for error in errors))
             return redirect("repairs:assignments")
@@ -371,10 +380,21 @@ def change_dates(request, task_id):
     task = own_task(request, task_id)
     if task.stage not in {"reserved", "progress"}:
         raise PermissionDenied
-    initial = {"finish_from": task.finish_from, "finish_to": task.finish_to} if task.finish_to else suggested_dates()
+    if not task.finish_to or task.requested_to:
+        messages.error(request, _("The assignment changed. Reopen it before submitting."))
+        return redirect("repairs:assignment", task.pk)
+    initial = {"finish_from": task.finish_from, "finish_to": task.finish_to}
     form = DateChangeForm(request.POST or None, initial=initial)
     if form.is_valid():
-        workflow.request_dates(request.user.pk, task.pk, **form.cleaned_data)
+        try:
+            workflow.request_dates(request.user.pk, task.pk, **form.cleaned_data)
+        except PermissionError:
+            raise PermissionDenied
+        except (ValueError, DatabaseError) as error:
+            if isinstance(error, DatabaseError) and workflow.pg_sqlstate(error) not in workflow.CONFLICT_SQLSTATES:
+                raise
+            messages.error(request, _("The assignment changed. Reopen it before submitting."))
+            return redirect("repairs:assignment", task.pk)
         messages.success(request, _("Sent to the admin. The old dates stay until it is approved."))
         return redirect("repairs:assignments")
     return render(request, "repairs/dates_form.html", {"task": task, "form": form},
@@ -384,12 +404,12 @@ def change_dates(request, task_id):
 @login_required
 @require_POST
 def decide_dates(request, task_id):
-    if request.user.role != "admin" or request.POST.get("decision") not in {"approve", "reject"}:
+    if not request.user.is_admin_role or request.POST.get("decision") not in {"approve", "reject"}:
         raise PermissionDenied
     task = get_object_or_404(RepairTask, pk=task_id)
     try:
         workflow.decide_dates(request.user.pk, task.pk, request.POST["decision"] == "approve")
-    except ValueError:
+    except (ValueError, DatabaseError):
         messages.error(request, _("The assignment changed. Reopen it before submitting."))
     return redirect("repairs:assignment", task.pk)
 
@@ -439,19 +459,31 @@ def detail(request, task_id):
     if action or posting:
         if action not in actions:
             raise PermissionDenied
-        form = ActionForm(action, task, request.POST if posting else None)
+        post_data = request.POST.copy() if posting else None
+        form = ActionForm(action, task, post_data)
         if posting and form.is_valid():
             values = form.cleaned_data
             if values["version"] != task.updated_at.isoformat():
+                post_data["version"] = task.updated_at.isoformat()
                 form.add_error(None, _("The assignment changed. Reopen it before submitting."))
                 status = 409
             else:
-                if action == "revise":
-                    workflow.revise(request.user.pk, task.pk, values["deadline"], values["instructions"], values["reason"])
+                try:
+                    if action == "revise":
+                        workflow.revise(request.user.pk, task.pk, values["deadline"], values["instructions"], values["reason"])
+                    else:
+                        workflow.cancel(request.user.pk, task.pk, values["reason"])
+                except (ValueError, DatabaseError) as error:
+                    if isinstance(error, DatabaseError) and workflow.pg_sqlstate(error) not in workflow.CONFLICT_SQLSTATES:
+                        raise
+                    task.refresh_from_db()
+                    post_data["version"] = task.updated_at.isoformat()
+                    form.add_error(None, _("The assignment changed. Reopen it before submitting."))
+                    status = 409
                 else:
-                    workflow.cancel(request.user.pk, task.pk, values["reason"])
-                return redirect("repairs:assignment", task.pk)
+                    return redirect("repairs:assignment", task.pk)
         elif posting:
+            post_data["version"] = task.updated_at.isoformat()
             status = 400
     items = task.repairtaskitem_set.select_related("report__catalog", "report__street", "report__zone").order_by("added_at", "pk")
     number = request.GET.get("page")

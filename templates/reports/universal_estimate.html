@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n app_text %}
+{% load static i18n app_text %}
 {% block title %}{% trans "Create cost estimate" %} · {{ report.catalog.name }}{% endblock %}
 {% block content %}
 <section class="card">
@@ -9,13 +9,13 @@
     <p class="muted">{{ report.catalog.repair_method }}</p>
   {% endif %}
 
-  <div class="tabs" role="tablist">
-    <a class="tab {% if mode == 'quick' %}is-active{% endif %}" href="?mode=quick">{% trans "Quick catalog estimate" %}</a>
-    <a class="tab {% if mode == 'boq' %}is-active{% endif %}" href="?mode=boq">{% trans "BOQ builder (price list)" %}</a>
+  <nav class="tabs" aria-label="{% trans 'Estimate mode' %}">
+    <a class="tab {% if mode == 'quick' %}is-active{% endif %}" href="?mode=quick"{% if mode == 'quick' %} aria-current="page"{% endif %}>{% trans "Quick catalog estimate" %}</a>
+    <a class="tab {% if mode == 'boq' %}is-active{% endif %}" href="?mode=boq"{% if mode == 'boq' %} aria-current="page"{% endif %}>{% trans "BOQ builder (price list)" %}</a>
     {% if report.catalog.damage_code == "POTHOLE" %}
       <a class="tab" href="{% url 'reports:measured_estimate' report.pk %}">{% trans "Measured asphalt repair" %}</a>
     {% endif %}
-  </div>
+  </nav>
 
   {% if errors %}
     <ul class="errorlist">
@@ -29,7 +29,7 @@
     {% elif rate_source == "base" %}
       <p class="notice">
         {% blocktrans with unit=report.catalog.unit %}Base catalog price: {{ effective_rate }} € per {{ unit }} (EUR excluding VAT).{% endblocktrans %}
-        {% if price_info %} {{ price_info.label }} · € {{ price_info.low }}–{{ price_info.high }}{% endif %}
+        {% if price_info %} {{ price_info.label }} · {{ price_info.low|floatformat:2 }}–{{ price_info.high|floatformat:2 }} €{% endif %}
       </p>
     {% else %}
       <p class="notice">
@@ -58,7 +58,7 @@
         <h3>{% trans "Estimate preview" %}</h3>
         <table class="table">
           <thead><tr><th>{% trans "Item" %}</th><th>{% trans "Quantity" %}</th><th>{% trans "Unit rate" %}</th><th>{% trans "Amount" %}</th></tr></thead>
-          <tbody>{% for line in lines %}<tr><td>{{ line.name|app_text }}</td><td>{{ line.quantity }} {{ line.unit|unit_text }}</td><td>{{ line.rate }} €</td><td>{{ line.amount }} €</td></tr>{% endfor %}</tbody>
+          <tbody>{% for line in lines %}<tr><td>{{ line.name|app_text }}</td><td>{{ line.quantity }} {{ line.unit|unit_text }}</td><td>{{ line.rate|floatformat:2 }} €</td><td>{{ line.amount|floatformat:2 }} €</td></tr>{% endfor %}</tbody>
         </table>
         <p><strong>{{ total|floatformat:2 }} € {% trans "excluding VAT" %}</strong> · <span class="muted">{{ total_with_vat|floatformat:2 }} € {% trans "Incl. 20% VAT" %}</span></p>
         <input type="hidden" name="preview" value="{{ preview }}">
@@ -94,7 +94,7 @@
                   <optgroup label="{{ cat }}">
                     {% for entry in entries %}
                       <option value="{{ entry.pk }}" {% if row.entry_id == entry.pk|stringformat:"s" %}selected{% endif %}>
-                        №{{ entry.number }} · {{ entry.name }} ({{ entry.unit }}) — € {{ entry.low }} / € {{ entry.rate }} / € {{ entry.high }}
+                        №{{ entry.number }} · {{ entry.name }} ({{ entry.unit }}) — {{ entry.low|floatformat:2 }} € / {{ entry.rate|floatformat:2 }} € / {{ entry.high|floatformat:2 }} €
                       </option>
                     {% endfor %}
                   </optgroup>
@@ -133,7 +133,7 @@
         <h3>{% trans "Estimate preview" %}</h3>
         <table class="table">
           <thead><tr><th>{% trans "Item" %}</th><th>{% trans "Quantity" %}</th><th>{% trans "Unit rate" %}</th><th>{% trans "Amount" %}</th></tr></thead>
-          <tbody>{% for line in lines %}<tr><td>{{ line.name|app_text }}</td><td>{{ line.quantity }} {{ line.unit|unit_text }}</td><td>{{ line.rate }} €</td><td>{{ line.amount }} €</td></tr>{% endfor %}</tbody>
+          <tbody>{% for line in lines %}<tr><td>{{ line.name|app_text }}</td><td>{{ line.quantity }} {{ line.unit|unit_text }}</td><td>{{ line.rate|floatformat:2 }} €</td><td>{{ line.amount|floatformat:2 }} €</td></tr>{% endfor %}</tbody>
         </table>
         <p><strong>{{ total|floatformat:2 }} € {% trans "excluding VAT" %}</strong> · <span class="muted">{{ total_with_vat|floatformat:2 }} € {% trans "Incl. 20% VAT" %}</span></p>
         <input type="hidden" name="preview" value="{{ preview }}">
@@ -149,7 +149,7 @@
             <optgroup label="{{ cat }}">
               {% for entry in entries %}
                 <option value="{{ entry.pk }}">
-                  №{{ entry.number }} · {{ entry.name }} ({{ entry.unit }}) — € {{ entry.low }} / € {{ entry.rate }} / € {{ entry.high }}
+                  №{{ entry.number }} · {{ entry.name }} ({{ entry.unit }}) — {{ entry.low|floatformat:2 }} € / {{ entry.rate|floatformat:2 }} € / {{ entry.high|floatformat:2 }} €
                 </option>
               {% endfor %}
             </optgroup>
@@ -177,26 +177,5 @@
 </section>
 {% endblock %}
 {% block extra_js %}
-<script>
-  document.getElementById('add-entry-row')?.addEventListener('click', () => {
-    const tpl = document.getElementById('entry-row-tpl');
-    if (tpl) document.getElementById('entry-rows').appendChild(tpl.content.cloneNode(true));
-  });
-  document.getElementById('add-custom-row')?.addEventListener('click', () => {
-    const tpl = document.getElementById('custom-row-tpl');
-    if (tpl) document.getElementById('custom-rows').appendChild(tpl.content.cloneNode(true));
-  });
-  document.getElementById('boq-form')?.addEventListener('click', (event) => {
-    const btn = event.target.closest('.boq-remove');
-    if (!btn) return;
-    const row = btn.closest('.boq-row, .boq-custom-row');
-    const list = row.parentElement;
-    if (list.children.length > 1) {
-      row.remove();
-    } else {
-      row.querySelectorAll('input').forEach((el) => { el.value = ''; });
-      row.querySelectorAll('select').forEach((el) => { el.selectedIndex = 0; });
-    }
-  });
-</script>
+<script src="{% static 'js/universal_estimate.js' %}"></script>
 {% endblock %}

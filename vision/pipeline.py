@@ -1,111 +1,106 @@
+"""Durable computer vision queue and worker pipeline backed by registry.RoadReport and S3."""
 from __future__ import annotations
 
 import io
-from decimal import Decimal
+import logging
+from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-from django.core.files.base import ContentFile
+from django.conf import settings
+from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
+from django.utils.module_loading import import_string
 from PIL import Image, ImageDraw, ImageFilter
 
-from damages.models import DamageCatalog, DamageDetection, SeverityLevel
-from reports.models import ReportStatus
-from reports.services import transition_report
+from registry import photos
+from registry.models import DamageCatalog, DamageDetection, RoadReport
 from vision.models import VisionJob, VisionJobStatus
 
+logger = logging.getLogger(__name__)
 
-def enqueue_vision_job(report) -> VisionJob:
-    job = VisionJob.objects.create(report=report)
-    transition_report(report, ReportStatus.PROCESSING, reason="Computer vision pipeline started")
-    start_job_async(job.id)
-    return job
-
-
-def start_job_async(job_id) -> None:
-    import threading
-
-    thread = threading.Thread(target=run_vision_job, args=(str(job_id),), daemon=True)
-    thread.start()
+MAX_ATTEMPTS = 3
+DEFAULT_STALE_SECONDS = 600
+VALID_SEVERITIES = frozenset({"low", "medium", "high", "critical"})
 
 
-def run_vision_job(job_id: str) -> None:
-    job = VisionJob.objects.select_related("report").get(pk=job_id)
-    job.status = VisionJobStatus.RUNNING
-    job.started_at = timezone.now()
-    job.save(update_fields=["status", "started_at"])
-    log_lines: list[str] = []
-    try:
-        report = job.report
-        image = _load_report_image(report)
-        log_lines.append(f"Loaded image {image.size[0]}x{image.size[1]}")
+def enqueue_vision_job(report: RoadReport) -> VisionJob:
+    """Queue a durable vision job without mutating report.status or spawning threads."""
+    return VisionJob.objects.create(report=report, status=VisionJobStatus.QUEUED)
 
-        blurred = image.convert("RGB")
-        if job.blur_faces or job.blur_plates:
-            blurred, blur_notes = _blur_sensitive_regions(blurred)
-            log_lines.extend(blur_notes)
 
-        detections = _detect_damages(blurred)
-        log_lines.append(f"Model {job.model_name} returned {len(detections)} candidate(s)")
-
-        annotated = blurred.copy()
-        draw = ImageDraw.Draw(annotated)
-        catalog_map = {c.damage_code: c for c in DamageCatalog.objects.all()}
-        written = 0
-        for det in detections:
-            catalog = catalog_map.get(det["code"])
-            if not catalog:
-                continue
-            bbox = det["bbox"]
-            x1, y1, x2, y2 = bbox["x1"], bbox["y1"], bbox["x2"], bbox["y2"]
-            draw.rectangle([x1, y1, x2, y2], outline="#E85D04", width=4)
-            draw.text((x1 + 6, max(y1 - 16, 0)), det["code"], fill="#E85D04")
-            DamageDetection.objects.create(
-                report=report,
-                catalog=catalog,
-                confidence=Decimal(str(det["confidence"])),
-                severity=det["severity"],
-                raw_bbox=bbox,
-                estimated_area_sqm=Decimal(str(det["area_sqm"])),
-                estimated_depth_cm=Decimal(str(det["depth_cm"])),
-            )
-            written += 1
-
-        buffer = io.BytesIO()
-        annotated.save(buffer, format="JPEG", quality=88)
-        filename = f"{report.id}-annotated.jpg"
-        report.annotated_image.save(filename, ContentFile(buffer.getvalue()), save=False)
-        report.annotated_image_url = report.annotated_image.url
-        report.save(update_fields=["annotated_image", "annotated_image_url", "updated_at"])
-
-        job.detections_written = written
-        job.status = VisionJobStatus.COMPLETED
-        job.finished_at = timezone.now()
-        job.log = "\n".join(log_lines)
-        job.save()
-        transition_report(
-            report,
-            ReportStatus.PROCESSING,
-            reason=f"CV completed with {written} detection(s); awaiting inspector review",
+def requeue_stale_jobs(stale_after_seconds: int = DEFAULT_STALE_SECONDS) -> int:
+    """Requeue or fail jobs left stuck in RUNNING past stale_after_seconds."""
+    cutoff = timezone.now() - timedelta(seconds=stale_after_seconds)
+    handled = 0
+    with transaction.atomic():
+        stale_jobs = list(
+            VisionJob.objects.select_for_update(skip_locked=True)
+            .filter(status=VisionJobStatus.RUNNING, updated_at__lt=cutoff)
+            .order_by("updated_at", "pk")
         )
-    except Exception as exc:  # noqa: BLE001 — job must never crash the worker silently
-        job.status = VisionJobStatus.FAILED
-        job.finished_at = timezone.now()
-        job.log = "\n".join(log_lines + [f"ERROR: {exc}"])
-        job.save(update_fields=["status", "finished_at", "log"])
+        now = timezone.now()
+        for job in stale_jobs:
+            prefix = f"{job.log}\n" if job.log else ""
+            if job.attempts >= MAX_ATTEMPTS:
+                job.status = VisionJobStatus.FAILED
+                job.finished_at = now
+                job.log = f"{prefix}TIMEOUT: exceeded maximum attempts ({MAX_ATTEMPTS})."
+                job.save(update_fields=["status", "finished_at", "log", "updated_at"])
+            else:
+                job.status = VisionJobStatus.QUEUED
+                job.log = f"{prefix}REQUEUED: stale running job recovered (attempt {job.attempts}/{MAX_ATTEMPTS})."
+                job.save(update_fields=["status", "log", "updated_at"])
+            handled += 1
+    return handled
 
 
-def _load_report_image(report) -> Image.Image:
-    if report.original_image:
-        # Close the file once it's read; an open handle keeps it locked on Windows,
-        # so the report's photo couldn't be deleted afterwards.
-        with report.original_image.open("rb") as image_file:
-            return Image.open(image_file).copy()
-    raise FileNotFoundError("Report has no original image to analyse")
+def claim_next_job() -> VisionJob | None:
+    """Atomically claim the oldest queued job using SELECT FOR UPDATE SKIP LOCKED."""
+    with transaction.atomic():
+        job = (
+            VisionJob.objects.select_for_update(skip_locked=True)
+            .filter(status=VisionJobStatus.QUEUED)
+            .order_by("created_at", "pk")
+            .first()
+        )
+        if job is None:
+            return None
+        now = timezone.now()
+        VisionJob.objects.filter(pk=job.pk).update(
+            status=VisionJobStatus.RUNNING,
+            attempts=F("attempts") + 1,
+            started_at=now,
+            updated_at=now,
+        )
+        job.refresh_from_db()
+        return job
 
 
-def _blur_sensitive_regions(image: Image.Image) -> tuple[Image.Image, list[str]]:
+def _load_report_image(report: RoadReport) -> Image.Image:
+    obj = photos.open_original(report.original_image_url)
+    body = obj["Body"]
+    try:
+        raw = body.read()
+    finally:
+        close = getattr(body, "close", None)
+        if callable(close):
+            close()
+    with Image.open(io.BytesIO(raw)) as image:
+        image.load()
+        return image.convert("RGB")
+
+
+def _blur_sensitive_regions(
+    image: Image.Image,
+    *,
+    blur_faces: bool = True,
+    blur_plates: bool = True,
+) -> tuple[Image.Image, list[str]]:
+    if not blur_faces and not blur_plates:
+        return image, ["Privacy pass skipped by job flags"]
     notes = ["Privacy pass: scanning for faces and license plates"]
-    opencv_image = None
     try:
         import cv2
         import numpy as np
@@ -113,92 +108,192 @@ def _blur_sensitive_regions(image: Image.Image) -> tuple[Image.Image, list[str]]
         opencv_image = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
         gray = cv2.cvtColor(opencv_image, cv2.COLOR_BGR2GRAY)
         cascade_dir = Path(cv2.data.haarcascades)
-        face_cascade = cv2.CascadeClassifier(str(cascade_dir / "haarcascade_frontalface_default.xml"))
-        faces = face_cascade.detectMultiScale(gray, 1.1, 5)
-        notes.append(f"Faces detected: {len(faces)}")
-        for x, y, w, h in faces:
-            image = _box_blur(image, x, y, x + w, y + h)
-
-        plate_cascade_path = cascade_dir / "haarcascade_russian_plate_number.xml"
-        if plate_cascade_path.exists():
-            plates = cv2.CascadeClassifier(str(plate_cascade_path)).detectMultiScale(gray, 1.1, 5)
-            notes.append(f"Plates detected: {len(plates)}")
-            for x, y, w, h in plates:
+        if blur_faces:
+            face_cascade = cv2.CascadeClassifier(str(cascade_dir / "haarcascade_frontalface_default.xml"))
+            faces = face_cascade.detectMultiScale(gray, 1.1, 5)
+            notes.append(f"Faces detected: {len(faces)}")
+            for x, y, w, h in faces:
                 image = _box_blur(image, x, y, x + w, y + h)
-        else:
-            notes.append("Plate cascade not bundled; applied conservative lower-band blur")
-            w, h = image.size
-            image = _box_blur(image, 0, int(h * 0.72), w, h, radius=8)
-    except Exception as exc:  # OpenCV optional
-        notes.append(f"OpenCV unavailable ({exc}); applied conservative privacy blur")
-        w, h = image.size
-        image = _box_blur(image, 0, int(h * 0.08), w, int(h * 0.28), radius=12)
-        image = _box_blur(image, 0, int(h * 0.72), w, h, radius=8)
+        if blur_plates:
+            plate_cascade_path = cascade_dir / "haarcascade_russian_plate_number.xml"
+            if plate_cascade_path.exists():
+                plates = cv2.CascadeClassifier(str(plate_cascade_path)).detectMultiScale(gray, 1.1, 5)
+                notes.append(f"Plates detected: {len(plates)}")
+                for x, y, w, h in plates:
+                    image = _box_blur(image, x, y, x + w, y + h)
+            else:
+                notes.append("Plate cascade not bundled; skipping plate blur")
+    except Exception as exc:  # OpenCV is optional
+        notes.append(f"OpenCV unavailable ({exc}); skipping automatic face/plate blur")
     return image, notes
 
 
 def _box_blur(image: Image.Image, x1: int, y1: int, x2: int, y2: int, radius: int = 18) -> Image.Image:
-    x1, y1, x2, y2 = map(int, (max(x1, 0), max(y1, 0), x2, y2))
+    w, h = image.size
+    x1, y1 = max(0, int(x1)), max(0, int(y1))
+    x2, y2 = min(w, int(x2)), min(h, int(y2))
+    if x2 <= x1 or y2 <= y1:
+        return image
     region = image.crop((x1, y1, x2, y2)).filter(ImageFilter.GaussianBlur(radius))
     image.paste(region, (x1, y1))
     return image
 
 
-def _detect_damages(image: Image.Image) -> list[dict]:
-    """Lightweight stand-in for the production CV model.
+def _run_detector(image: Image.Image, report: RoadReport) -> tuple[list[dict], list[str]]:
+    detector_path = getattr(settings, "PATCH_VISION_DETECTOR", "") or ""
+    if not detector_path:
+        return [], ["No external CV detector configured; privacy anonymization only"]
+    detector = import_string(detector_path)
+    detections = list(detector(image, report) or [])
+    return detections, [f"Detector {detector_path} returned {len(detections)} candidate(s)"]
 
-    Dark, compact regions are treated as pothole candidates so the rest of
-    the registry, BOQ and repair workflow can run without a GPU model.
-    """
-    # A black, white, blank or blurry photo has nothing to find; it must not look like a pothole.
-    from reports.photo_quality import problem_with
 
-    if problem_with(image):
-        return []
-    gray = image.convert("L")
-    w, h = gray.size
-    pixels = list(gray.getdata())
-    threshold = 70
-    dark = sum(1 for p in pixels if p < threshold)
-    ratio = dark / max(len(pixels), 1)
+def _to_nonnegative_decimal(value) -> Decimal | None:
+    if value is None or value == "" or isinstance(value, bool):
+        return None
+    try:
+        dec = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError):
+        return None
+    if not dec.is_finite() or dec < 0:
+        return None
+    return dec
 
-    detections = []
-    if ratio > 0.02:
-        pad_x, pad_y = int(w * 0.28), int(h * 0.30)
-        detections.append(
-            {
-                "code": "POTHOLE_DEEP" if ratio > 0.08 else "POTHOLE_SHALLOW",
-                "confidence": round(min(0.97, 0.55 + ratio), 3),
-                "severity": SeverityLevel.HIGH if ratio > 0.08 else SeverityLevel.MEDIUM,
-                "bbox": {
-                    "x1": pad_x,
-                    "y1": pad_y,
-                    "x2": w - pad_x,
-                    "y2": h - pad_y,
-                    "normalized": True,
-                    "image_width": w,
-                    "image_height": h,
-                },
-                "area_sqm": round(0.4 + ratio * 6, 3),
-                "depth_cm": round(3 + ratio * 20, 2),
-            }
+
+def _parse_confidence(value) -> Decimal | None:
+    dec = _to_nonnegative_decimal(value)
+    if dec is None or dec > 1:
+        return None
+    return dec.quantize(Decimal("0.001"))
+
+
+def execute_claimed_job(job: VisionJob) -> VisionJob:
+    """Process an already-claimed VisionJob with S3/image work outside DB transactions."""
+    log_lines: list[str] = [job.log] if job.log else []
+    uploaded_url: str | None = None
+    previous_url: str | None = None
+    original_url: str | None = None
+    committed = False
+    try:
+        report = RoadReport.objects.select_related("catalog").get(pk=job.report_id)
+        original_url = report.original_image_url
+        image = _load_report_image(report)
+        log_lines.append(f"Loaded image {image.size[0]}x{image.size[1]}")
+
+        blurred, blur_notes = _blur_sensitive_regions(
+            image, blur_faces=job.blur_faces, blur_plates=job.blur_plates
         )
-    if ratio > 0.12:
-        detections.append(
-            {
-                "code": "CRACK_NETWORK",
-                "confidence": 0.62,
-                "severity": SeverityLevel.MEDIUM,
-                "bbox": {
-                    "x1": int(w * 0.12),
-                    "y1": int(h * 0.18),
-                    "x2": int(w * 0.88),
-                    "y2": int(h * 0.42),
-                    "image_width": w,
-                    "image_height": h,
-                },
-                "area_sqm": 1.25,
-                "depth_cm": 1.5,
-            }
+        log_lines.extend(blur_notes)
+
+        detections, detect_notes = _run_detector(blurred, report)
+        log_lines.extend(detect_notes)
+
+        annotated = blurred.copy()
+        draw = ImageDraw.Draw(annotated)
+        catalog_map = {c.damage_code: c for c in DamageCatalog.objects.all()}
+        prepared_rows: list[dict] = []
+        for det in detections:
+            code = det.get("code")
+            catalog = catalog_map.get(code)
+            if catalog is None:
+                continue
+            confidence = _parse_confidence(det.get("confidence"))
+            if confidence is None:
+                continue
+            severity = det.get("severity")
+            if severity not in VALID_SEVERITIES:
+                severity = "medium"
+            bbox = det.get("bbox")
+            if not isinstance(bbox, (dict, list)):
+                bbox = {}
+            if isinstance(bbox, dict) and all(k in bbox for k in ("x1", "y1", "x2", "y2")):
+                x1, y1, x2, y2 = bbox["x1"], bbox["y1"], bbox["x2"], bbox["y2"]
+                draw.rectangle([x1, y1, x2, y2], outline="#E85D04", width=4)
+                draw.text((x1 + 6, max(y1 - 16, 0)), str(code), fill="#E85D04")
+            prepared_rows.append(
+                {
+                    "catalog": catalog,
+                    "confidence": confidence,
+                    "severity": severity,
+                    "raw_bbox": bbox,
+                    "estimated_area_sqm": _to_nonnegative_decimal(det.get("area_sqm")),
+                    "estimated_depth_cm": _to_nonnegative_decimal(det.get("depth_cm")),
+                    "estimated_length_m": _to_nonnegative_decimal(det.get("length_m")),
+                }
+            )
+
+        out = io.BytesIO()
+        annotated.save(out, format="JPEG", quality=88, optimize=True)
+        out.seek(0)
+        uploaded_url = photos.save(out)
+
+        with transaction.atomic():
+            locked = RoadReport.objects.select_for_update().get(pk=report.pk)
+            previous_url = locked.annotated_image_url
+            RoadReport.objects.filter(pk=locked.pk).update(annotated_image_url=uploaded_url)
+            written = 0
+            for row in prepared_rows:
+                DamageDetection.objects.create(
+                    report=locked,
+                    catalog=row["catalog"],
+                    confidence=row["confidence"],
+                    severity=row["severity"],
+                    raw_bbox=row["raw_bbox"],
+                    estimated_area_sqm=row["estimated_area_sqm"],
+                    estimated_depth_cm=row["estimated_depth_cm"],
+                    estimated_length_m=row["estimated_length_m"],
+                    analysis_source=job.model_name,
+                    is_selected=False,
+                    is_confirmed_by_human=False,
+                )
+                written += 1
+            job.detections_written = written
+            job.status = VisionJobStatus.COMPLETED
+            job.finished_at = timezone.now()
+            job.log = "\n".join(log_lines)
+            job.save(update_fields=["detections_written", "status", "finished_at", "log", "updated_at"])
+            committed = True
+
+        if previous_url and previous_url not in (uploaded_url, original_url):
+            try:
+                photos.delete(previous_url)
+            except Exception:
+                logger.warning("Could not delete superseded annotated photo %s", previous_url, exc_info=True)
+        return job
+    except Exception as exc:  # noqa: BLE001 — worker must record failures without crashing
+        if uploaded_url and not committed:
+            try:
+                photos.delete(uploaded_url)
+            except Exception:
+                logger.warning("Could not clean up orphan annotated photo %s", uploaded_url, exc_info=True)
+        job.status = VisionJobStatus.FAILED
+        job.finished_at = timezone.now()
+        job.log = "\n".join(log_lines + [f"ERROR: {exc}"])
+        job.save(update_fields=["status", "finished_at", "log", "updated_at"])
+        return job
+
+
+def process_next_job(*, stale_after_seconds: int | None = None) -> VisionJob | None:
+    if stale_after_seconds is not None:
+        requeue_stale_jobs(stale_after_seconds)
+    job = claim_next_job()
+    if job is None:
+        return None
+    return execute_claimed_job(job)
+
+
+def run_vision_job(job_id) -> VisionJob:
+    """Synchronously claim and run a specific queued VisionJob."""
+    with transaction.atomic():
+        job = VisionJob.objects.select_for_update().get(pk=job_id)
+        if job.status != VisionJobStatus.QUEUED:
+            return job
+        now = timezone.now()
+        VisionJob.objects.filter(pk=job.pk).update(
+            status=VisionJobStatus.RUNNING,
+            attempts=F("attempts") + 1,
+            started_at=now,
+            updated_at=now,
         )
-    return detections
+        job.refresh_from_db()
+    return execute_claimed_job(job)

@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "django.contrib.humanize",
     "django.contrib.gis",
+    "django.contrib.postgres",
     "registry",
     "accounts",
     "reports",
@@ -67,6 +68,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "PATCH.middleware.ContentSecurityPolicyMiddleware",
     # Serves the collected CSS/JS files efficiently when DEBUG is off.
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -175,6 +177,8 @@ LOGIN_REDIRECT_URL = "home"
 LOGOUT_REDIRECT_URL = "home"
 
 SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+# Number of reverse proxies in front of Django that append to X-Forwarded-For (1 on Railway).
+TRUSTED_PROXY_COUNT = max(0, int(os.environ.get("DJANGO_TRUSTED_PROXY_COUNT", "1" if ON_RAILWAY else "0")))
 
 if not DEBUG:
     # Railway ends HTTPS at its proxy and forwards plain HTTP; this header says the original was HTTPS.
@@ -182,6 +186,12 @@ if not DEBUG:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_SECURE_HSTS_SECONDS", "31536000"))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = _env_flag("DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS", default=True)
+    SECURE_HSTS_PRELOAD = _env_flag("DJANGO_SECURE_HSTS_PRELOAD", default=True)
+    # HTTPS redirection is enforced by the reverse proxy; enabling Django's
+    # SECURE_SSL_REDIRECT would 301-redirect internal plain-HTTP healthcheck requests to `/`.
+    SILENCED_SYSTEM_CHECKS = ["security.W008"]
 
 # Errors and warnings go to the console, which Railway shows in its deploy logs.
 LOGGING = {
@@ -234,6 +244,22 @@ else:
         },
     }
 
+# Shared cache across Gunicorn workers: Redis when REDIS_URL is set, otherwise PostgreSQL DatabaseCache.
+if os.environ.get("REDIS_URL"):
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": os.environ["REDIS_URL"],
+        }
+    }
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+            "LOCATION": "patch_cache",
+        }
+    }
+
 # Private originals in the registry. Compose supplies the local TLS trust anchor.
 PATCH_S3_ENDPOINT = os.getenv("PATCH_S3_ENDPOINT", "")
 PATCH_S3_BUCKET = os.getenv("PATCH_S3_BUCKET", "patch-originals")
@@ -242,3 +268,8 @@ PATCH_S3_KEY = os.getenv("PATCH_S3_KEY")
 PATCH_S3_SECRET = os.getenv("PATCH_S3_SECRET")
 PATCH_S3_SECRET_FILE = os.getenv("PATCH_S3_SECRET_FILE")
 PATCH_S3_REGION = os.getenv("PATCH_S3_REGION", "us-east-1")
+
+# Computer vision background pipeline (disabled by default until the CV model is connected).
+PATCH_VISION_ENABLED = _env_flag("PATCH_VISION_ENABLED", default=False)
+# Optional dotted Python path to a callable(image, report) -> list[dict] CV detector.
+PATCH_VISION_DETECTOR = os.environ.get("PATCH_VISION_DETECTOR", "")

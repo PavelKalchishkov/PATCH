@@ -13,7 +13,7 @@ from PIL import Image
 from accounts.models import User
 from registry import workflow
 from registry.demo_geography import seed_geography
-from registry.models import Contract, ContractCategory, Contractor, DamageCatalog, RepairTask, RoadReport
+from registry.models import Contract, Contractor, DamageCatalog, RepairTask
 
 
 def _jpeg_upload(name="photo.jpg"):

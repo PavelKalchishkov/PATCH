@@ -1,44 +1,53 @@
-from django.db import DatabaseError
-from django.db.models import CharField
-from django.db.models.functions import Cast
+from django.db import DatabaseError, connection
 
-from accounts.models import User
 from registry.models import AWAITING_REVIEW as REGISTRY_AWAITING_REVIEW
-from registry.models import Notification, RoadReport as RegistryReport
-from reports.models import AWAITING_REVIEW, RoadReport
 
 
-def unread_notifications(request):
+def _nav_counts(request):
     user = getattr(request, "user", None)
     if not (user and user.is_authenticated):
         return {}
+    cached = getattr(request, "_patch_nav_counts", None)
+    if cached is not None:
+        return cached
+    selects = ["(SELECT count(*) FROM notifications WHERE recipient_user_id = %s AND is_read = false)"]
+    params = [user.pk]
+    keys = ["unread_notification_count"]
+    if user.can_moderate:
+        selects.append("(SELECT count(*) FROM road_reports WHERE status = ANY(%s::report_status[]))")
+        params.append(list(REGISTRY_AWAITING_REVIEW))
+        keys.append("reports_waiting")
+    if user.is_admin_role:
+        selects.append("(SELECT count(*) FROM users WHERE requested_role <> '' AND requested_role <> role::text)")
+        keys.append("pending_role_requests")
     try:
-        count = Notification.objects.filter(recipient_user=user, is_read=False).count()
+        with connection.cursor() as cursor:
+            cursor.execute(f"SELECT {', '.join(selects)}", params)
+            row = cursor.fetchone()
     except DatabaseError:
-        # The same header is rendered on error pages.
+        # Never let the nav badge break a page, least of all the error page itself.
         return {}
-    return {"unread_notification_count": count}
+    result = dict(zip(keys, row))
+    request._patch_nav_counts = result
+    return result
+
+
+def unread_notifications(request):
+    counts = _nav_counts(request)
+    if "unread_notification_count" not in counts:
+        return {}
+    return {"unread_notification_count": counts["unread_notification_count"]}
 
 
 def reports_waiting(request):
-    user = getattr(request, "user", None)
-    if not (user and user.is_authenticated and user.can_moderate):
+    counts = _nav_counts(request)
+    if "reports_waiting" not in counts:
         return {}
-    try:
-        registry_count = RegistryReport.objects.filter(status__in=REGISTRY_AWAITING_REVIEW).count()
-        prototype_count = RoadReport.objects.filter(status__in=AWAITING_REVIEW, is_spam=False).count()
-    except DatabaseError:
-        return {}
-    return {"reports_waiting": registry_count + prototype_count}
+    return {"reports_waiting": counts["reports_waiting"]}
 
 
 def pending_role_requests(request):
-    user = getattr(request, "user", None)
-    if not (user and user.is_authenticated and user.is_admin_role):
+    counts = _nav_counts(request)
+    if "pending_role_requests" not in counts:
         return {}
-    try:
-        count = User.objects.exclude(requested_role="").exclude(requested_role=Cast("role", CharField())).count()
-    except Exception:
-        # Never let the nav badge break a page, least of all the error page itself.
-        return {}
-    return {"pending_role_requests": count}
+    return {"pending_role_requests": counts["pending_role_requests"]}
