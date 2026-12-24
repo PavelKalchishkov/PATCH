@@ -3,17 +3,26 @@ from math import isfinite
 from uuid import UUID
 
 from django.contrib.gis.geos import Polygon
-from django.db.models import Case, Count, Exists, OuterRef, Q, Value, When
+from django.db.models import Case, Count, Exists, OuterRef, Q, Sum, Value, When
 from django.http import JsonResponse
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils.translation import gettext as _
+from django.utils.translation import gettext as _, pgettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
+from PATCH.exports import (
+    ExportDocument,
+    ExportSection,
+    export_filename,
+    export_response,
+    generated_metadata,
+)
 from PATCH.pagination import paginate
+from accounts.mixins import role_required
+from accounts.models import UserRole
 from registry import workflow
-from registry.models import AWAITING_REVIEW, RoadReport, public_status
+from registry.models import AWAITING_REVIEW, RoadReport, Zone, public_status
 
 
 MAP_GEOJSON_LIMIT = 2000
@@ -145,3 +154,59 @@ def report_list(request):
         "page": page.number, "pages": page.paginator.num_pages, "counts": counts,
         "pagination": pager,
     })
+
+
+@never_cache
+@require_safe
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+def map_export(request):
+    from damages.views import report_export_columns, report_export_rows
+
+    reports = (
+        _apply_status(request, _reports(request))
+        .select_related("catalog", "zone", "street")
+        .annotate(cost=Sum("damagedetection__estimated_repair_cost", filter=Q(damagedetection__is_selected=True)))
+        .order_by(Case(When(status__in=AWAITING_REVIEW, then=Value(0)), default=Value(1)), "-created_at", "pk")
+    )
+    rows, totals = report_export_rows(reports)
+
+    status_labels = {
+        "all": _("All"),
+        "open": pgettext("count", "Not repaired"),
+        "fixed": pgettext("count", "Repaired"),
+        "review": _("Awaiting review"),
+    }
+    raw_status = request.GET.get("show") or "all"
+    status_label = status_labels.get(raw_status, status_labels["all"])
+
+    zone_params = request.GET.getlist("zone")
+    zone_ids = {int(z) for z in zone_params if re.fullmatch(r"[1-9][0-9]{0,9}", z)}
+    selected_zone_names = []
+    if zone_ids:
+        selected_zone_names.extend(Zone.objects.filter(pk__in=zone_ids).order_by("name_bg").values_list("name_bg", flat=True))
+    if "outside" in zone_params:
+        selected_zone_names.append(str(_("Outside registered zones")))
+    zone_label = ", ".join(selected_zone_names) if selected_zone_names else str(_("All zones"))
+
+    doc = ExportDocument(
+        filename=export_filename("patch-map-reports"),
+        title=str(_("Public damage map")),
+        metadata=[
+            *generated_metadata(request),
+            (str(_("Status")), str(status_label)),
+            (str(_("Zones")), zone_label),
+            (str(_("Reports")), len(rows)),
+        ],
+        sections=[
+            ExportSection(
+                title=str(_("Registered problems")),
+                columns=report_export_columns(),
+                rows=rows,
+                totals=totals,
+                empty_message=str(_("No registered problems on the map yet.")),
+            )
+        ],
+        landscape=True,
+        csv_flat=True,
+    )
+    return export_response(request, doc)

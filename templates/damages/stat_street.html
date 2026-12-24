@@ -17,7 +17,17 @@
   {% endif %}
 </nav>
 <section class="card street-report-page">
-  <h1>{% if not zone %}{% trans "Outside registered zones" %}{% elif street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</h1>
+  <div class="section-head">
+    <h1>{% if not zone %}{% trans "Outside registered zones" %}{% elif street %}{{ street.street_type }} {{ street.name_bg }}{% else %}{% trans "Without assigned street" %}{% endif %}</h1>
+    {% if not zone %}
+      {% url 'damages:stat_outside_export' as export_url %}
+    {% elif street %}
+      {% url 'damages:stat_street_export' zone.pk street.pk as export_url %}
+    {% else %}
+      {% url 'damages:stat_without_street_export' zone.pk as export_url %}
+    {% endif %}
+    {% include "_export_menu.html" with export_url=export_url %}
+  </div>
   {% if snapshot.line or snapshot.pins %}
     <div id="street-map" class="map street-map" role="region" aria-label="{% trans 'Street damage map' %}"></div>
     {% if snapshot.pins %}
