@@ -31,7 +31,7 @@ from PATCH.exports import (
 from PATCH.pagination import paginate
 from accounts.mixins import role_required
 from accounts.models import UserRole
-from damages.map_data import taken_note
+from damages.map_data import RECENT_REPAIR_DAYS, taken_note
 from reports.views import private_photo_response
 
 logger = logging.getLogger(__name__)
@@ -53,6 +53,7 @@ def public_map(request):
             "markSpam": _("Mark as spam (counts toward reporting ban)"),
             "notReviewed": _("An inspector hasn't checked this report yet. The photo appears after approval."),
             "unnamed": _("Unnamed location"),
+            "repairedOn": _("Repaired on"),
             "empty": _("No registered problems on the map yet."),
             "emptyZone": _("No reports match the zone filter."),
             "emptyFilter": {
@@ -62,7 +63,7 @@ def public_map(request):
             },
         },
     }
-    return render(request, "damages/map.html", {"map_config": map_config})
+    return render(request, "damages/map.html", {"map_config": map_config, "recent_days": RECENT_REPAIR_DAYS})
 
 
 def _published_report(report_id):
