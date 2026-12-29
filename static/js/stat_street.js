@@ -2,7 +2,7 @@
   const box = document.getElementById('street-map');
   if (!box) return;
   const data = JSON.parse(document.getElementById('street-snapshot').textContent);
-  const map = L.map(box, {scrollWheelZoom: false});
+  const map = L.map(box);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap contributors',

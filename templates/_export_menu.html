@@ -1,0 +1,14 @@
+{% load i18n %}
+{% if user.is_authenticated and user.can_moderate %}
+<details class="export-menu"{% if menu_id %} id="{{ menu_id }}"{% endif %} data-base-url="{{ export_url }}">
+  <summary class="btn ghost btn-sm export-trigger">
+    <span>{% trans "Export" %}</span>
+    <span class="export-chevron" aria-hidden="true">▾</span>
+  </summary>
+  <div class="export-menu-links" role="menu">
+    <a role="menuitem" data-export-format="xlsx" href="{{ export_url }}?{% if export_query %}{{ export_query }}&amp;{% endif %}format=xlsx">Excel (.xlsx)</a>
+    <a role="menuitem" data-export-format="csv" href="{{ export_url }}?{% if export_query %}{{ export_query }}&amp;{% endif %}format=csv">CSV (.csv)</a>
+    <a role="menuitem" data-export-format="pdf" href="{{ export_url }}?{% if export_query %}{{ export_query }}&amp;{% endif %}format=pdf">PDF (.pdf)</a>
+  </div>
+</details>
+{% endif %}

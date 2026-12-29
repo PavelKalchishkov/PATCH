@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from django import forms
@@ -10,12 +11,31 @@ from django.db.models import Count, Prefetch, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from PATCH import pagination
+from PATCH.exports import (
+    ExportColumn,
+    ExportDocument,
+    ExportSection,
+    export_filename,
+    export_response,
+    generated_metadata,
+)
+from accounts.mixins import role_required
+from accounts.models import UserRole
 from registry import workflow
 from registry.catalog import CATEGORY_NAMES
-from registry.models import Contract, RepairTask, RoadReport, TaskInspection
+from registry.models import (
+    Contract,
+    DamageDetection,
+    PRIORITY_LABELS,
+    RepairTask,
+    RoadReport,
+    TaskInspection,
+)
+from registry.templatetags.app_text import app_text
 
 
 class ContractChoice(forms.ModelChoiceField):
@@ -127,9 +147,7 @@ def visible_tasks(user):
     return tasks
 
 
-@login_required
-@require_safe
-def listing(request):
+def _filtered_tasks(request):
     tasks = visible_tasks(request.user).annotate(listing_stage=RepairTask.stage_expression())
     counts = list(tasks.order_by().values("listing_stage").annotate(
         total=Count("pk"), dates=Count("pk", filter=Q(requested_to__isnull=False)),
@@ -152,9 +170,109 @@ def listing(request):
     else:
         rows = tasks.filter(listing_stage=tab)
     tabs = [(key, label, by_stage.get(key, 0)) for key, label in labels.items()]
+    return rows, tabs, tab, labels[tab]
+
+
+def _selected_costs_by_report(report_ids):
+    if not report_ids:
+        return {}
+    return dict(
+        DamageDetection.objects.filter(report_id__in=report_ids, is_selected=True)
+        .values_list("report_id", "estimated_repair_cost")
+    )
+
+
+def _sum_optional_cost(values):
+    present = [Decimal(str(val)) for val in values if val is not None]
+    return sum(present, Decimal("0.00")) if present else None
+
+
+@login_required
+@require_safe
+def listing(request):
+    rows, tabs, tab, _tab_label = _filtered_tasks(request)
     return render(request, "repairs/assignments.html", {
         "tasks": pagination.paginate(request, rows), "tabs": tabs, "tab": tab,
     })
+
+
+@never_cache
+@require_safe
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+def listing_export(request):
+    rows_qs, _tabs, tab, tab_label = _filtered_tasks(request)
+    tasks = list(rows_qs)
+    all_report_ids = [
+        item.report_id
+        for task in tasks
+        for item in task.repairtaskitem_set.all()
+    ]
+    costs = _selected_costs_by_report(all_report_ids)
+
+    table_rows = []
+    total_reports = 0
+    task_costs = []
+    for task in tasks:
+        task_items = list(task.repairtaskitem_set.all())
+        report_count = len(task_items)
+        total_reports += report_count
+        task_cost = _sum_optional_cost([costs.get(item.report_id) for item in task_items])
+        task_costs.append(task_cost)
+        table_rows.append([
+            task.task_number,
+            task.name,
+            task.contract.contractor.company_name,
+            task.contract.contract_number,
+            str(task.stage_label),
+            report_count,
+            task_cost,
+            task.deadline,
+            task.created_at,
+        ])
+
+    totals = [
+        str(_("Total")),
+        len(tasks),
+        "",
+        "",
+        "",
+        total_reports,
+        _sum_optional_cost(task_costs),
+        "",
+        "",
+    ] if table_rows else None
+
+    doc = ExportDocument(
+        filename=export_filename("patch-repair-tasks", tab),
+        title=str(_("Repair tasks")),
+        metadata=[
+            *generated_metadata(request),
+            (str(_("Filter")), str(tab_label)),
+            (str(_("Tasks")), len(tasks)),
+        ],
+        sections=[
+            ExportSection(
+                title=str(_("Repair tasks")),
+                columns=[
+                    ExportColumn(str(_("Task number")), width=1.4),
+                    ExportColumn(str(_("Task")), width=2.4),
+                    ExportColumn(str(_("Contractor")), width=1.7),
+                    ExportColumn(str(_("Contract number")), width=1.2),
+                    ExportColumn(str(_("Status")), width=1.2),
+                    ExportColumn(str(_("Reports")), kind="int", width=0.8),
+                    ExportColumn(str(_("Estimated cost (EUR, excl. VAT)")), kind="money", width=1.3),
+                    ExportColumn(str(_("Deadline")), kind="datetime", width=1.3),
+                    ExportColumn(str(_("Created")), kind="datetime", width=1.3),
+                ],
+                rows=table_rows,
+                totals=totals,
+                empty_message=str(_("Nothing here.")),
+            )
+        ],
+        landscape=True,
+        csv_flat=True,
+    )
+    return export_response(request, doc)
 
 
 class DatesForm(forms.Form):
@@ -388,3 +506,123 @@ def detail(request, task_id):
         "actions": [(key, ACTION_LABELS[key]) for key in actions], "form": form,
         "action": action, "action_label": ACTION_LABELS.get(action),
     }, status=status)
+
+
+def _latest_inspection_label(attempts):
+    if not attempts:
+        return "—"
+    attempt = attempts[-1]
+    if attempt.is_positive_evaluation is True:
+        return str(_("Inspection passed"))
+    if attempt.is_positive_evaluation is False:
+        return str(_("Rework required"))
+    if attempt.inspection_accepted is False:
+        return str(_("Visit declined"))
+    if attempt.inspection_accepted is True:
+        return str(_("Visit accepted"))
+    return str(_("Awaiting inspection"))
+
+
+@never_cache
+@require_safe
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+def detail_export(request, task_id):
+    task = get_object_or_404(
+        RepairTask.objects.select_related("contract__contractor", "assigned_by_user"),
+        pk=task_id,
+    )
+    items = list(
+        task.repairtaskitem_set.select_related("report__catalog", "report__street", "report__zone")
+        .prefetch_related(
+            Prefetch("taskinspection_set", queryset=TaskInspection.objects.order_by("submitted_at", "pk"))
+        )
+        .order_by("added_at", "pk")
+    )
+    costs = _selected_costs_by_report([item.report_id for item in items])
+    task_name = task.name_with_items(items[0] if items else None, len(items))
+
+    metadata = [
+        *generated_metadata(request),
+        (str(_("Task number")), task.task_number),
+        (str(_("Contractor")), task.contract.contractor.company_name),
+        (str(_("Contract number")), task.contract.contract_number),
+        (str(_("Status")), str(task.stage_label)),
+        (str(_("Assigned by")), task.assigned_by_user.full_name or task.assigned_by_user.email),
+        (str(_("Deadline")), task.deadline),
+    ]
+    if task.finish_from and task.finish_to:
+        metadata.append((str(_("Expected completion")), f"{task.finish_from:%d.%m.%Y} – {task.finish_to:%d.%m.%Y}"))
+    elif task.finish_to:
+        metadata.append((str(_("Expected completion")), task.finish_to))
+    if task.assigned_team_info:
+        metadata.append((str(_("Team")), task.assigned_team_info))
+    if task.instructions:
+        metadata.append((str(_("Instructions")), task.instructions))
+    if task.contractor_explanation:
+        metadata.append((str(_("Contractor response")), app_text(task.contractor_explanation)))
+    if task.revision_reason:
+        metadata.append((str(_("Latest revision")), app_text(task.revision_reason)))
+    if task.cancellation_reason:
+        metadata.append((str(_("Cancellation reason")), app_text(task.cancellation_reason)))
+
+    rows = []
+    cost_values = []
+    for number, item in enumerate(items, start=1):
+        report = item.report
+        street = f"{report.street.street_type} {report.street.name_bg}" if report.street else ""
+        cost = costs.get(report.pk)
+        cost_values.append(cost)
+        coords = f"{report.geom.y:.6f}, {report.geom.x:.6f}" if report.geom else ""
+        attempts = list(item.taskinspection_set.all())
+        rows.append([
+            number,
+            report.catalog.name,
+            str(report.zone_label),
+            street,
+            str(PRIORITY_LABELS[report.official_priority]),
+            str(report.status_label),
+            _latest_inspection_label(attempts),
+            cost,
+            coords,
+        ])
+
+    totals = [
+        len(rows),
+        str(_("Total")),
+        "",
+        "",
+        "",
+        "",
+        "",
+        _sum_optional_cost(cost_values),
+        "",
+    ] if rows else None
+
+    doc = ExportDocument(
+        filename=export_filename("patch-task", task.serial or str(task.pk)[:8]),
+        title=task_name,
+        subtitle=f"{task.contract.contractor.company_name} · {task.contract.contract_number}",
+        metadata=metadata,
+        sections=[
+            ExportSection(
+                title=str(_("Reports")),
+                columns=[
+                    ExportColumn("№", kind="int", width=0.5),
+                    ExportColumn(str(_("Damages")), width=1.8),
+                    ExportColumn(str(_("Zone")), width=1.3),
+                    ExportColumn(str(_("Street")), width=1.6),
+                    ExportColumn(str(_("Priority")), width=0.9),
+                    ExportColumn(str(_("Status")), width=1.3),
+                    ExportColumn(str(_("Inspection")), width=1.3),
+                    ExportColumn(str(_("Estimated cost (EUR, excl. VAT)")), kind="money", width=1.3),
+                    ExportColumn(str(_("Coordinates")), width=1.4),
+                ],
+                rows=rows,
+                totals=totals,
+                empty_message=str(_("Nothing here.")),
+            )
+        ],
+        landscape=True,
+        csv_flat=False,
+    )
+    return export_response(request, doc)

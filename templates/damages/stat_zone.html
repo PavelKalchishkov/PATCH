@@ -11,7 +11,11 @@
   <span aria-current="page">{{ zone.name_bg }}</span>
 </nav>
 <section class="card">
-  <h1>{{ zone.name_bg }}</h1>
+  <div class="section-head">
+    <h1>{{ zone.name_bg }}</h1>
+    {% url 'damages:stat_zone_export' zone.pk as export_url %}
+    {% include "_export_menu.html" with export_url=export_url %}
+  </div>
   <h2>{% trans "Damage by category" %}</h2>
   <dl class="stat-list">{% for label, count in categories %}<div><dt>{{ label }}</dt><dd>{{ count }}</dd></div>{% endfor %}</dl>
   <h2>{% trans "Remaining repair estimates" %}</h2>

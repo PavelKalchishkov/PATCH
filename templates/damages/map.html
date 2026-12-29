@@ -7,7 +7,11 @@
 {% block content %}
 <section class="map-layout">
   <div class="card map-card">
-    <h1>{% trans "Public damage map" %}</h1>
+    <div class="section-head">
+      <h1>{% trans "Public damage map" %}</h1>
+      {% url 'damages:map_export' as export_url %}
+      {% include "_export_menu.html" with export_url=export_url menu_id="map-export-menu" %}
+    </div>
     <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
     · <a href="{% url 'damages:heatmap' %}">{% trans "Heat map" %}</a>
     <p class="muted">{% trans "Reports from the registry. Blue ones are still waiting for an inspector. Select a marker to see the damage and its location." %}</p>
@@ -17,7 +21,7 @@
         <span class="map-control-label" id="map-status-label">{% trans "Status" %}</span>
         <div class="map-filters">
           <button type="button" class="map-filter is-active" data-filter="all" aria-pressed="true">{% trans "All" %} <span class="tab-count" data-count="all">0</span></button>
-          <button type="button" class="map-filter" data-filter="fixed" aria-pressed="false"><i class="dot dot-repaired"></i>{% trans "Repaired" context "count" %} <span class="tab-count" data-count="fixed">0</span></button>
+          <button type="button" class="map-filter" data-filter="fixed" aria-pressed="false"><i class="dot dot-repaired"></i>{% trans "Repair history" %} <span class="tab-count" data-count="fixed">0</span></button>
           <button type="button" class="map-filter" data-filter="open" aria-pressed="false"
                   title="{% trans 'Checked by an inspector, not repaired yet' %}"><i class="dot dot-open"></i>{% trans "Not repaired" context "count" %} <span class="tab-count" data-count="open">0</span></button>
           <button type="button" class="map-filter map-filter-review" data-filter="review" aria-pressed="false"
@@ -50,7 +54,7 @@
       <button type="button" class="btn btn-sm" id="map-retry">{% trans "Try again" %}</button>
     </div>
     <div class="map-legend">
-      <span><i class="dot dot-repaired"></i>{% trans "Repaired" context "count" %}</span>
+      <span><i class="dot dot-repaired"></i>{% blocktrans with days=recent_days %}Repaired in the last {{ days }} days{% endblocktrans %}</span>
       <span><i class="dot dot-open"></i>{% trans "Not repaired" context "count" %}</span>
       <span><i class="dot dot-review"></i>{% trans "Awaiting review" %}</span>
       <span class="legend-note" id="map-zone-legend" hidden><i class="zone-key"></i>{% trans "Coloured areas are the registered zones." %} {% trans "Grey zones with a lock are closed." %} {% trans "Select one or more zones on the map. Click a selected zone again to remove it from the filter." %}</span>

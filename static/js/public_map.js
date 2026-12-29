@@ -50,6 +50,17 @@
     else zoneLayer.remove();
   }
 
+  function syncExportLinks() {
+    const menu = document.getElementById('map-export-menu');
+    if (!menu) return;
+    const base = menu.dataset.baseUrl;
+    menu.querySelectorAll('a[data-export-format]').forEach((link) => {
+      const query = filters();
+      query.set('format', link.dataset.exportFormat);
+      link.href = `${base}?${query}`;
+    });
+  }
+
   function saveMapURL() {
     const url = new URL(window.location);
     if (activeFilter === 'all') url.searchParams.delete('show');
@@ -61,6 +72,7 @@
     if (Number(listPage) > 1) url.searchParams.set('page', listPage);
     else url.searchParams.delete('page');
     history.replaceState(null, '', url);
+    syncExportLinks();
   }
 
   function toggleZone(id) {
@@ -150,7 +162,7 @@
   let requestedPage = listPage;
 
   const FILTERS = {
-    all: () => true,
+    all: (p) => !p.repaired || p.recent,
     open: (p) => !p.repaired && !p.review,
     review: (p) => !!p.review,
     fixed: (p) => p.repaired,
@@ -186,6 +198,10 @@
 
   function placeFor(props) {
     return [props.street_name, props.zone].filter(Boolean).join(' · ') || T.unnamed;
+  }
+
+  function repairedFor(props) {
+    return props.repaired_on ? `${T.repairedOn} ${props.repaired_on}` : '';
   }
 
   function badgeFor(props) {
@@ -227,6 +243,7 @@
         ${badgeFor(props)}
       </div>
       <p class="muted">${esc(placeFor(props))}</p>
+      ${props.repaired_on ? `<p class="muted">${esc(repairedFor(props))}</p>` : ''}
       ${props.description ? `<p>${esc(props.description)}</p>` : ''}
       ${action}
     `;
@@ -322,6 +339,7 @@
     button.innerHTML = `
       <span class="problem-item-title">${esc(titleFor(props))}</span>
       <span class="muted">${esc(placeFor(props))}</span>
+      ${props.repaired_on ? `<span class="muted">${esc(repairedFor(props))}</span>` : ''}
       ${badgeFor(props)}
     `;
     button.addEventListener('click', () => selectProblem(feature));
@@ -361,7 +379,7 @@
         const el = document.querySelector(`[data-count="${name}"]`);
         if (el) el.textContent = count;
       }
-      const hasReports = Boolean(data.counts.all || activeZones.size);
+      const hasReports = Boolean(data.counts.all || data.counts.fixed || activeZones.size);
       hintEl.textContent = hasReports ? problemHint : T.empty;
       emptyEl.hidden = data.features.length > 0 || !hasReports;
       emptyEl.textContent = activeZones.size ? T.emptyZone : T.emptyFilter[activeFilter] || T.empty;
@@ -417,6 +435,8 @@
       if (feature && !selected && originalFilters === filters().toString()) {
         const [lng, lat] = feature.geometry.coordinates;
         map.setView([lat, lng], 16, { animate: false });
+        // An older repair is only on the map in the repair history.
+        if (!FILTERS[activeFilter](feature.properties)) applyFilter('fixed');
         selectProblem(feature, { pan: false });
       }
     } catch (error) {
@@ -439,6 +459,7 @@
   map.on('moveend', queueMarkers);
   syncZoneControls();
   syncStatusControls();
+  syncExportLinks();
   loadZones();
   loadList(listPage);
   queueMarkers();

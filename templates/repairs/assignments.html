@@ -5,8 +5,12 @@
 <section class="card">
   <div class="inbox-head">
     <h1>{% if user.is_contractor %}{% trans "My work" %}{% else %}{% trans "Repair tasks" %}{% endif %}</h1>
-    {% if user.is_inspector %}<a class="btn" href="{% url 'repairs:assign' %}">{% trans "Assign repair" %}</a>{% endif %}
-    {% if user.is_contractor %}<a class="btn" href="{% url 'repairs:available' %}">{% trans "Find work" %}</a>{% endif %}
+    <div class="head-actions">
+      {% url 'repairs:assignments_export' as export_url %}
+      {% include "_export_menu.html" with export_url=export_url export_query="tab="|add:tab %}
+      {% if user.is_inspector %}<a class="btn" href="{% url 'repairs:assign' %}">{% trans "Assign repair" %}</a>{% endif %}
+      {% if user.is_contractor %}<a class="btn" href="{% url 'repairs:available' %}">{% trans "Find work" %}</a>{% endif %}
+    </div>
   </div>
   <nav class="inbox-tabs">
     {% for key, label, count in tabs %}

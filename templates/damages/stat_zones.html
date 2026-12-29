@@ -7,7 +7,11 @@
   <span aria-current="page">{% trans "Zone statistics" %}</span>
 </nav>
 <section class="card">
-  <h1>{% trans "Zone statistics" %}</h1>
+  <div class="section-head">
+    <h1>{% trans "Zone statistics" %}</h1>
+    {% url 'damages:statistics_export' as export_url %}
+    {% include "_export_menu.html" with export_url=export_url %}
+  </div>
   <a href="{% url 'damages:heatmap' %}">{% trans "Heat map" %}</a>
   {% trans "Public reports" as reports_label %}
   <table class="table">

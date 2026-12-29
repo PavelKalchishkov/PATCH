@@ -12,7 +12,7 @@ from django.contrib.gis.geos import Point
 from django.http import FileResponse, Http404, HttpResponseNotModified, JsonResponse
 from django.views.decorators.cache import never_cache
 from django.utils import timezone
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_POST, require_safe
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib.auth.decorators import login_required
@@ -20,6 +20,15 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext as _
 
 from PATCH.errors import error_page
+from PATCH.exports import (
+    ExportColumn,
+    ExportDocument,
+    ExportSection,
+    export_filename,
+    export_response,
+    generated_metadata,
+    vat_breakdown,
+)
 from PATCH.pagination import paginate
 from accounts.mixins import role_required
 from accounts.models import SPAM_STRIKE_LIMIT, User, UserRole
@@ -30,8 +39,8 @@ from registry import estimates, photos, workflow
 from registry.geography import nearby_streets
 from registry.models import AWAITING_REVIEW as REGISTRY_AWAITING_REVIEW
 from registry.models import DamageDetection as RegistryDetection
-from registry.models import TaskInspection
-from registry.models import Zone, RoadReport as RegistryReport
+from registry.models import PRIORITY_LABELS, TaskInspection, Zone, RoadReport as RegistryReport
+from registry.templatetags.app_text import app_text, unit_text
 from vision.pipeline import enqueue_vision_job
 
 logger = logging.getLogger(__name__)
@@ -609,3 +618,152 @@ def moderation_queue(request):
         "reports/moderate.html",
         {"registry_reports": paginate(request, waiting)},
     )
+
+
+def _estimate_source_label(item):
+    labels = {
+        "measured_patch_v1": _("Measured asphalt repair"),
+        "custom_price_v1": _("Custom catalog price"),
+        "catalog_rate_v1": _("Base catalog price"),
+        "manual_rate_v1": _("Manual unit rate"),
+        "boq_builder_v1": _("Price list BOQ"),
+        "ruse_demo_v1": _("Prepared demo result"),
+    }
+    return str(labels.get(item.analysis_source, _("Analysis")))
+
+
+def _estimate_measurements(item):
+    parts = []
+    if item.estimated_area_sqm:
+        parts.append(f"{item.estimated_area_sqm} m²")
+    if item.estimated_depth_cm:
+        parts.append(f"{item.estimated_depth_cm} cm")
+    if item.estimated_length_m:
+        parts.append(f"{item.estimated_length_m} m")
+    if item.catalog.unit_of_measure == "бр." and item.detected_items_count:
+        parts.append(f"{item.detected_items_count} {item.catalog.unit}")
+    return " · ".join(parts)
+
+
+@never_cache
+@require_safe
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+def registry_estimate_export(request, report_id):
+    from decimal import Decimal
+
+    report = get_object_or_404(registry_reports(), pk=report_id)
+    findings = list(
+        RegistryDetection.objects.filter(Q(report=report) | Q(report__source_report=report))
+        .select_related("catalog", "report")
+        .prefetch_related("boqitem_set")
+        .order_by("created_at", "pk")
+    )
+    line_types = {
+        "material": _("Material"),
+        "labor": _("Labor"),
+        "machinery": _("Machinery"),
+    }
+    street_label = f"{report.street.street_type} {report.street.name_bg}" if report.street else ""
+    metadata = [
+        *generated_metadata(request),
+        (str(_("Report ID")), str(report.pk)),
+        (str(_("Damages")), report.catalog.name),
+        (str(_("Zone")), str(report.zone_label)),
+    ]
+    if street_label:
+        metadata.append((str(_("Street")), street_label))
+    if report.geom:
+        metadata.append((str(_("Coordinates")), f"{report.geom.y:.6f}, {report.geom.x:.6f}"))
+    metadata.extend([
+        (str(_("Status")), str(report.status_label)),
+        (str(_("Priority")), str(PRIORITY_LABELS[report.official_priority])),
+        (str(_("Submitted")), report.created_at),
+        (str(_("Currency")), "EUR"),
+    ])
+
+    boq_columns = [
+        ExportColumn("№", kind="int", width=0.5),
+        ExportColumn(str(_("Item")), width=3.2),
+        ExportColumn(str(_("Line type")), width=1.1),
+        ExportColumn(str(_("Quantity")), kind="decimal", width=0.9),
+        ExportColumn(str(_("Unit")), width=0.7),
+        ExportColumn(str(_("Unit rate (EUR)")), kind="money", width=1.2),
+        ExportColumn(str(_("Amount (EUR)")), kind="money", width=1.2),
+    ]
+
+    sections = []
+    confirmed_subtotal = Decimal("0.00")
+    for idx, item in enumerate(findings, start=1):
+        lines = sorted(item.boqitem_set.all(), key=lambda line: (line.created_at, str(line.pk)))
+        rows = [
+            [
+                line_num,
+                app_text(line.material_or_service),
+                str(line_types.get(line.item_type, line.item_type)),
+                line.quantity,
+                unit_text(line.unit),
+                line.unit_rate,
+                line.total_line_cost,
+            ]
+            for line_num, line in enumerate(lines, start=1)
+        ]
+        sub, vat, total = vat_breakdown(item.estimated_repair_cost)
+        if item.is_selected:
+            confirmed_subtotal += sub
+        status_note = str(_("Confirmed")) if (item.is_selected and item.is_confirmed_by_human) else str(_("Pending manual review"))
+        title_parts = [f"{idx}. {item.catalog.name}", status_note, _estimate_source_label(item)]
+        measures = _estimate_measurements(item)
+        if measures:
+            title_parts.append(measures)
+        sections.append(
+            ExportSection(
+                title=" · ".join(title_parts),
+                columns=boq_columns,
+                rows=rows,
+                summary_rows=[
+                    (str(_("Subtotal (excl. VAT)")), sub, "money"),
+                    (f"{_('VAT')} (20%)", vat, "money"),
+                    (str(_("Total (incl. VAT)")), total, "money"),
+                ],
+                empty_message=str(_("No BOQ lines recorded.")),
+            )
+        )
+
+    if len(findings) > 1:
+        sub, vat, total = vat_breakdown(confirmed_subtotal)
+        sections.append(
+            ExportSection(
+                title=str(_("Confirmed total")),
+                columns=[
+                    ExportColumn(str(_("Item")), width=3.5),
+                    ExportColumn(str(_("Amount (EUR)")), kind="money", width=1.6),
+                ],
+                rows=[
+                    [str(_("Subtotal (excl. VAT)")), sub],
+                    [f"{_('VAT')} (20%)", vat],
+                ],
+                totals=[str(_("Total (incl. VAT)")), total],
+            )
+        )
+
+    if not sections:
+        sections.append(
+            ExportSection(
+                title=str(_("Bill of Quantities (BOQ)")),
+                columns=boq_columns,
+                rows=[],
+                empty_message=str(_("No cost estimates recorded yet.")),
+            )
+        )
+
+    subtitle = " · ".join(part for part in [str(report.zone_label), street_label, report.catalog.name] if part)
+    doc = ExportDocument(
+        filename=export_filename("patch-kss", str(report.pk)[:8]),
+        title=str(_("Bill of Quantities (BOQ)")),
+        subtitle=subtitle,
+        metadata=metadata,
+        sections=sections,
+        landscape=False,
+        csv_flat=False,
+    )
+    return export_response(request, doc)
