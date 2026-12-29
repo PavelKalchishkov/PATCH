@@ -247,20 +247,34 @@ class RepairWorkflowTests(TestCase):
             flow.moderate(self.official.pk, report.pk, "verified", "Проверено")
         private = self.new_report(25.97)
         index = self.client.get(reverse("damages:statistics"))
-        self.assertEqual({pk: count for pk, _, count in index.context["zones"]}, {west.pk: 5, east.pk: 2})
+        self.assertEqual({pk: (total, pending, repaired) for pk, _, total, pending, repaired in index.context["zones"]},
+                         {west.pk: (5, 1, 4), east.pk: (2, 2, 0)})
         west_url = reverse("damages:stat_zone", args=[west.pk])
         west_page = self.client.get(west_url)
-        self.assertEqual(west_page.context["streets"][0][2:6], (5, 1, 0, Decimal("50.00")))
-        self.assertEqual(sum(count for _, count in west_page.context["categories"]), 5)
-        east_page = self.client.get(reverse("damages:stat_zone", args=[east.pk]))
-        self.assertEqual([(row[0], row[2:6]) for row in east_page.context["streets"]],
-                         [(east_street.pk, (1, 1, 1, None)), (None, (1, 1, 1, None))])
+        self.assertEqual(west_page.context["streets"][0][2:7], (5, 4, 1, 0, Decimal("50.00")))
+        self.assertEqual(sum(total for _, total, _, _, _ in west_page.context["categories"]), 5)
+        self.assertEqual(west_page.context["remaining_cost"], Decimal("50.00"))
+        west_street_url = reverse("damages:stat_street", args=[west.pk, west_street.pk])
+        for show in ("fixed", "open"):
+            filtered_zone = self.client.get(west_url, {"show": show})
+            row, = filtered_zone.context["streets"]
+            self.assertEqual(row[0], west_street.pk)
+            self.assertContains(filtered_zone, f"{west_street_url}?show={show}")
+        self.assertFalse(self.client.get(west_url, {"show": "completed"}).context["streets"])
+
+        empty_street = Street.objects.create(zone=east, name_bg="Без сигнали")
+        east_url = reverse("damages:stat_zone", args=[east.pk])
+        east_page = self.client.get(east_url)
+        self.assertEqual([(row[0], row[2:7]) for row in east_page.context["streets"]],
+                         [(east_street.pk, (1, 0, 1, 1, None)), (None, (1, 0, 1, 1, None))])
+        self.assertEqual([row[0] for row in self.client.get(east_url, {"show": "empty"}).context["streets"]],
+                         [empty_street.pk])
         street_url = reverse("damages:stat_street", args=[east.pk, east_street.pk])
         self.assertContains(east_page, street_url)
         street = self.client.get(street_url)
         self.assertEqual([row[0] for row in street.context["reports"]], [other.pk])
         photo = reverse("damages:public_photo", args=[other.pk])
-        self.assertContains(east_page, photo)
+        self.assertNotContains(east_page, photo)
         self.assertContains(street, photo)
         self.assertContains(street, 'class="street-pin unrepaired"')
         self.assertEqual([(pin["number"], pin["photo"]) for pin in street.context["snapshot"]["pins"]], [(1, f"{photo}?size=thumb")])
@@ -272,8 +286,9 @@ class RepairWorkflowTests(TestCase):
         item = self.open_item()
         attempt = flow.submit_proof(self.worker.pk, item.pk, "https://private.example/after")
         flow.inspect(self.official.pk, attempt.pk, positive=True, photo="https://private.example/control")
-        self.assertEqual(self.client.get(west_url).context["streets"][0][2:6], (5, 0, 0, 0))
-        repaired_street = self.client.get(reverse("damages:stat_street", args=[west.pk, west_street.pk]))
+        self.assertEqual(self.client.get(west_url, {"show": "completed"}).context["streets"][0][2:7], (5, 5, 0, 0, None))
+        self.assertFalse(self.client.get(west_url, {"show": "open"}).context["streets"])
+        repaired_street = self.client.get(reverse("damages:stat_street", args=[west.pk, west_street.pk]), {"show": "fixed"})
         repaired_url = reverse("damages:public_report", args=[item.report_id])
         pin = next(pin for pin in repaired_street.context["snapshot"]["pins"] if pin["url"] == repaired_url)
         self.assertTrue(pin["repaired"])
@@ -293,6 +308,14 @@ class RepairWorkflowTests(TestCase):
         self.assertEqual(pin["url"], reverse("damages:public_report", args=[second_report[0]]))
         self.assertEqual(pin["number"], 2)
         self.assertContains(second, f'<span class="street-pin {second_report[-1]}">2</span>', html=True)
+
+        history = self.client.get(url, {"show": "fixed", "page": 2})
+        self.assertEqual((history.context["total"], history.context["pending"], history.context["repaired"]), (5, 1, 4))
+        self.assertEqual(history.context["reports"].paginator.count, 4)
+        self.assertIn("show=fixed", history.context["reports"].next_url)
+        pin, = history.context["snapshot"]["pins"]
+        self.assertTrue(pin["repaired"])
+        self.assertEqual(pin["number"], 2)
 
     def test_group_inspection_and_notifications_through_site(self):
         reports = [self.new_report(25.95 + i * .001) for i in range(5)]

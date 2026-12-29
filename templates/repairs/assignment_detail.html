@@ -10,8 +10,6 @@
     <h1>{{ task_name }}</h1>
     <div class="head-actions">
       <span class="badge stage-{{ task.stage }}">{{ task.stage_label }}</span>
-      {% url 'repairs:assignment_export' task.pk as export_url %}
-      {% include "_export_menu.html" with export_url=export_url %}
     </div>
   </div>
   <p class="muted task-meta">{{ task.contract.contractor.company_name }} · {{ task.contract.contract_number }}</p>

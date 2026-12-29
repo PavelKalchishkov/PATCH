@@ -1,0 +1,15 @@
+{% load i18n number_display %}
+<dl class="stat-list statistics-summary">
+  <div><dt>{% trans "Public reports" %}</dt><dd>{{ total|group_thousands }}</dd></div>
+  <div class="statistics-pending">
+    <dt>{% trans "Not repaired" context "count" %}</dt><dd>{{ pending|group_thousands }}</dd>
+  </div>
+  <div class="statistics-repaired">
+    <dt>{% trans "Repaired" context "count" %}</dt><dd>{{ repaired|group_thousands }}</dd>
+  </div>
+  {% if show_cost %}
+    <div><dt>{% trans "Remaining repair estimates" %}</dt>
+      <dd class="statistics-amount">{% if remaining_cost is not None %}{{ remaining_cost|group_thousands:2 }}&nbsp;€{% else %}—{% endif %}</dd>
+    </div>
+  {% endif %}
+</dl>

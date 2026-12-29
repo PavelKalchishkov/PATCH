@@ -3,14 +3,13 @@
 {% block title %}{% trans "Public map" %}{% endblock %}
 {% block extra_head %}
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="{% static 'css/public_map_controls.css' %}">
 {% endblock %}
 {% block content %}
 <section class="map-layout">
   <div class="card map-card">
     <div class="section-head">
       <h1>{% trans "Public damage map" %}</h1>
-      {% url 'damages:map_export' as export_url %}
-      {% include "_export_menu.html" with export_url=export_url menu_id="map-export-menu" %}
     </div>
     <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
     · <a href="{% url 'damages:heatmap' %}">{% trans "Heat map" %}</a>
@@ -28,7 +27,7 @@
                   title="{% trans 'Reports no inspector has verified or rejected yet' %}"><i class="dot dot-review"></i>{% trans "Awaiting review" %} <span class="tab-count" data-count="review">0</span></button>
         </div>
       </div>
-      <div class="map-control-group" role="group" aria-labelledby="map-zones-label">
+      <div class="map-control-group map-zone-group" role="group" aria-labelledby="map-zones-label">
         <span class="map-control-label" id="map-zones-label">{% trans "Zones" %}</span>
         <div class="map-zone-controls">
           <label class="map-zone-toggle">

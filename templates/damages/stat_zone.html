@@ -1,8 +1,9 @@
 {% extends "base.html" %}
-{% load i18n static %}
+{% load i18n static number_display %}
 {% block title %}{{ zone.name_bg }}{% endblock %}
 {% block extra_head %}
-<link rel="stylesheet" href="{% static 'css/street_photo_preview.css' %}">
+<link rel="stylesheet" href="{% static 'css/damage_statistics.css' %}">
+<link rel="stylesheet" href="{% static 'css/zone_statistics.css' %}">
 {% endblock %}
 {% block content %}
 <nav class="crumbs" aria-label="{% trans 'You are here' %}">
@@ -10,60 +11,77 @@
   <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
   <span aria-current="page">{{ zone.name_bg }}</span>
 </nav>
-<section class="card">
+<section class="card zone-statistics">
   <div class="section-head">
     <h1>{{ zone.name_bg }}</h1>
-    {% url 'damages:stat_zone_export' zone.pk as export_url %}
-    {% include "_export_menu.html" with export_url=export_url %}
   </div>
-  <h2>{% trans "Damage by category" %}</h2>
-  <dl class="stat-list">{% for label, count in categories %}<div><dt>{{ label }}</dt><dd>{{ count }}</dd></div>{% endfor %}</dl>
-  <h2>{% trans "Remaining repair estimates" %}</h2>
-  <p>{% trans "The amount sums available estimates for unfinished repairs. Reports awaiting an estimate are counted separately." %}</p>
+  {% include "damages/_statistics_summary.html" with show_cost=True %}
+  <h2 id="zone-streets-heading">{% trans "Reports by street segment" %}</h2>
+  <p class="muted">{% trans "The amount sums available estimates for unfinished repairs. Reports awaiting an estimate are counted separately." %}</p>
+  {% include "damages/_statistics_filters.html" %}
   {% trans "Public reports" as reports_label %}{% trans "Not repaired" context "count" as pending_label %}
-  {% trans "Without estimate" as missing_label %}{% trans "Estimated cost" as cost_label %}
-  <table class="table zone-streets">
+  {% trans "Repaired" context "count" as repaired_label %}{% trans "Without estimate" as missing_label %}
+  {% trans "Remaining cost (EUR)" as cost_label %}{% trans "Without assigned street" as unassigned_label %}
+  <table class="table zone-streets" aria-labelledby="zone-streets-heading">
     <thead>
       <tr>
-        <th scope="col">{% trans "Street" %}</th>
+        <th scope="col">{% trans "Street segment" %}</th>
         <th scope="col" class="num">{{ reports_label }}</th>
         <th scope="col" class="num">{{ pending_label }}</th>
+        <th scope="col" class="num">{{ repaired_label }}</th>
         <th scope="col" class="num">{{ missing_label }}</th>
-        <th scope="col" class="num">{{ cost_label }} (EUR)</th>
+        <th scope="col" class="num">{{ cost_label }}</th>
       </tr>
     </thead>
     <tbody>
-    {% for id, name, count, pending, missing, cost, photos in streets %}
+    {% for id, name, total, repaired, pending, missing, cost in streets %}
+      {% if id %}
+        {% url 'damages:stat_street' zone.pk id as street_url %}
+      {% else %}
+        {% url 'damages:stat_without_street' zone.pk as street_url %}
+      {% endif %}
       <tr>
         <td>
-          {% if id %}
-            <a class="zone-street-name" href="{% url 'damages:stat_street' zone.pk id %}">{{ name }}</a>
-          {% else %}
-            <a class="zone-street-name" href="{% url 'damages:stat_without_street' zone.pk %}">{% trans "Without assigned street" %}</a>
-          {% endif %}
-          {% if photos %}
-            <div class="street-photos">
-            {% for report_id in photos %}
-              {% url 'damages:public_photo' report_id as photo_url %}
-              <a class="street-photo-link" href="{{ photo_url }}" aria-haspopup="dialog">
-                <img src="{{ photo_url }}?size=thumb" alt="{% trans 'Photo of the damage' %}"
-                     width="52" height="38" loading="lazy">
-              </a>
-            {% endfor %}
-            </div>
-          {% endif %}
+          <a class="zone-street-name" href="{{ street_url }}{% if report_show == 'fixed' or report_show == 'open' %}?show={{ report_show }}{% endif %}">{{ name|default:unassigned_label }}</a>
         </td>
-        <td class="num" data-label="{{ reports_label }}">{{ count }}</td>
-        <td class="num" data-label="{{ pending_label }}">{{ pending }}</td>
-        <td class="num" data-label="{{ missing_label }}">{{ missing }}</td>
-        <td class="num" data-label="{{ cost_label }} (EUR)">{% if cost != None %}{{ cost|floatformat:2 }} €{% else %}—{% endif %}</td>
+        <td class="num" data-label="{{ reports_label }}">{{ total|group_thousands }}</td>
+        <td class="num" data-label="{{ pending_label }}">
+          {% if pending %}<a class="badge unrepaired" href="{{ street_url }}?show=open"
+              aria-label="{{ pending_label }} ({{ pending|group_thousands }}) · {{ name|default:unassigned_label }}">{{ pending|group_thousands }}</a>
+          {% else %}<span class="muted">0</span>{% endif %}
+        </td>
+        <td class="num" data-label="{{ repaired_label }}">
+          {% if repaired %}<a class="badge repaired" href="{{ street_url }}?show=fixed"
+              aria-label="{{ repaired_label }} ({{ repaired|group_thousands }}) · {{ name|default:unassigned_label }}">{{ repaired|group_thousands }}</a>
+          {% else %}<span class="muted">0</span>{% endif %}
+        </td>
+        <td class="num" data-label="{{ missing_label }}">{{ missing|group_thousands }}</td>
+        <td class="num" data-label="{{ cost_label }}">{% if cost is not None %}{{ cost|group_thousands:2 }}&nbsp;€{% else %}<span class="muted">—</span>{% endif %}</td>
       </tr>
     {% empty %}
-      <tr><td colspan="5">{% trans "No streets." %}</td></tr>
+      <tr><td colspan="6">{% trans "No street segments match this filter." %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
   {% include "pagination.html" with page=streets %}
+  <h2 class="statistics-category-heading">{% trans "Damage by category" %}</h2>
+  <dl class="stat-list statistics-categories">
+    {% for label, total, pending, repaired, cost in categories %}
+      <div>
+        <dt>{{ label }}</dt>
+        <dd class="statistics-category-total">{{ total|group_thousands }}</dd>
+        <dd class="statistics-category-status">
+          <span class="statistics-category-count">
+            <span class="small">{{ pending_label }}</span>
+            <strong class="badge {% if pending %}unrepaired{% else %}low{% endif %}">{{ pending|group_thousands }}</strong>
+          </span>
+          <span class="statistics-category-count">
+            <span class="small">{{ repaired_label }}</span>
+            <strong class="badge {% if repaired %}repaired{% else %}low{% endif %}">{{ repaired|group_thousands }}</strong>
+          </span>
+        </dd>
+      </div>
+    {% endfor %}
+  </dl>
 </section>
-{% include 'damages/_street_photo_preview.html' %}
 {% endblock %}
