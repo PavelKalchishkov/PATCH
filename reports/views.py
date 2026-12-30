@@ -2,6 +2,9 @@
 import logging
 import math
 
+from io import BytesIO
+from vision.detector import detect
+from vision.models import AiAnalysis
 from botocore.exceptions import BotoCoreError, ClientError
 from django.conf import settings
 from django.contrib import messages
@@ -18,6 +21,9 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext as _
+
+
+
 
 from PATCH.errors import error_page
 from PATCH.pagination import paginate
@@ -358,8 +364,10 @@ def registry_detail(request, report_id, *, verify_only=False):
                    "findings": findings_page,
                    "confirmed_total": confirmed_total, "manual_threshold": estimates.MANUAL_THRESHOLD,
                    "show_demo_analysis": settings.DEBUG,
-                   "can_estimate": can_estimate},
-                  status=400 if request.method == "POST" else 200)
+                   "can_estimate": can_estimate,
+                   "ai": AiAnalysis.objects.filter(report=report).first() if can_review else None,
+                   "can_review": can_review},
+                   status=400 if request.method == "POST" else 200)
 
 
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
@@ -609,3 +617,17 @@ def moderation_queue(request):
         "reports/moderate.html",
         {"registry_reports": paginate(request, waiting)},
     )
+
+
+@role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
+@require_POST
+def analyze_photo(request, report_id):
+    report = get_object_or_404(RegistryReport, pk=report_id)
+    try:
+        body = photos.open_original(report.original_image_url)["Body"].read()
+        AiAnalysis.objects.create(report=report, model_name="rdd-yolo11n-motor",
+                                  detections=detect(BytesIO(body)))
+    except Exception:
+        logger.exception("AI analysis failed for %s", report.pk)
+        messages.error(request, _("The analysis failed. Please try again."))
+    return redirect("reports:registry_detail", report_id=report.pk)

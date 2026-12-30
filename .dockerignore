@@ -8,3 +8,5 @@ media
 sent_emails
 staticfiles
 *.dump
+.venv312
+test_photos

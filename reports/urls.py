@@ -24,4 +24,5 @@ urlpatterns = [
     path("geocode/", views.geocode, name="geocode"),
     path("nearby/", views.nearby_reports, name="nearby"),
     path("moderation/", views.moderation_queue, name="moderation"),
+    path("registry/<uuid:report_id>/analyze/", views.analyze_photo, name="analyze_photo"),
 ]

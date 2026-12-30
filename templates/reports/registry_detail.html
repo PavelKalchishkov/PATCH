@@ -15,6 +15,28 @@
   {% if report.citizen_description %}<p>{{ report.citizen_description }}</p>{% endif %}
   <a class="detail-photo" href="{% url 'reports:original' report.pk %}" target="_blank" rel="noopener">
     <img src="{% url 'reports:original' report.pk %}" alt="{% trans 'Photo of the damage' %}">
+    {% if can_review %}
+      <form method="post" action="{% url 'reports:analyze_photo' report.pk %}">{% csrf_token %}
+        <button class="btn ghost" type="submit">{% trans "AI analysis" %}</button>
+      </form>
+    {% endif %}
+    {% if ai %}
+      <p>{% trans "Possible damage found" %}: {{ ai.detections|length }}</p>
+    {% if ai.detections %}
+      <div style="position:relative; max-width:640px">
+        <img src="{% url 'reports:original' report.pk %}" alt="" style="display:block; width:100%; height:auto">
+        <svg viewBox="0 0 1 1" preserveAspectRatio="none"
+             style="position:absolute; inset:0; width:100%; height:100%">
+          {% for d in ai.detections %}
+            <path d="M{{ d.bbox.0|stringformat:'s' }} {{ d.bbox.1|stringformat:'s' }}H{{ d.bbox.2|stringformat:'s' }}V{{ d.bbox.3|stringformat:'s' }}H{{ d.bbox.0|stringformat:'s' }}Z"
+                  fill="none" stroke="#E85D04" stroke-width="3" vector-effect="non-scaling-stroke">
+              <title>{{ d.confidence }}</title>
+            </path>
+    {% endfor %}
+    </svg>
+  </div>
+  {% endif %}
+{% endif %}
   </a>
   {% if can_estimate and not findings %}
     <div class="estimate-actions">

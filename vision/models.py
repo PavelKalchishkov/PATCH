@@ -5,6 +5,17 @@ from django.utils.translation import gettext_lazy as _
 
 from registry.models import RoadReport
 
+class AiAnalysis(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    report = models.ForeignKey("registry.RoadReport", on_delete=models.CASCADE, related_name="ai_analyses")
+    model_name = models.CharField(max_length=80)
+    detections = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "ai_analyses"
+        ordering = ["-created_at"]
+
 
 class VisionJobStatus(models.TextChoices):
     QUEUED = "queued", _("Queued")
