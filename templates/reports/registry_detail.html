@@ -38,6 +38,8 @@
   {% if findings %}
   <div class="section-head">
     <h3>{% trans "Repair estimates (EUR excluding VAT)" %}</h3>
+    {% url 'reports:registry_estimate_export' report.pk as export_url %}
+    {% include "_export_menu.html" with export_url=export_url %}
   </div>
   {% for item in findings %}
     <h4>{{ item.catalog.name }} · {{ item.estimated_repair_cost|floatformat:2 }} €</h4>

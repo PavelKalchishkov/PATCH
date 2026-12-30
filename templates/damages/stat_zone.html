@@ -14,6 +14,8 @@
 <section class="card zone-statistics">
   <div class="section-head">
     <h1>{{ zone.name_bg }}</h1>
+    {% url 'damages:stat_zone_export' zone.pk as export_url %}
+    {% include "_export_menu.html" with export_url=export_url export_query="show="|add:show %}
   </div>
   {% include "damages/_statistics_summary.html" with show_cost=True %}
   <h2 id="zone-streets-heading">{% trans "Reports by street segment" %}</h2>

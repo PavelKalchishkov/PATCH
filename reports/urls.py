@@ -13,6 +13,7 @@ urlpatterns = [
     path("registry/<uuid:report_id>/original/", views.original_photo, name="original"),
     path("registry/<uuid:report_id>/asphalt/", measured_estimate, name="measured_estimate"),
     path("registry/<uuid:report_id>/estimate/", universal_estimate, name="universal_estimate"),
+    path("registry/<uuid:report_id>/estimate/export/", views.registry_estimate_export, name="registry_estimate_export"),
     path("registry/<uuid:report_id>/demo-analysis/", views.review_estimate, name="demo_analysis"),
     path("registry/<uuid:report_id>/estimates/<uuid:finding_id>/confirm/", views.review_estimate, name="confirm_estimate"),
     path("registry/<uuid:report_id>/duplicate/", views.confirm_duplicate, name="registry_duplicate"),

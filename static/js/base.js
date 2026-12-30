@@ -20,7 +20,11 @@
     toggle.addEventListener('click', () => setOpen(!bar.classList.contains('menu-open')));
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
-      if (accountMenu?.open) {
+      const openExport = document.querySelector('.export-menu[open]');
+      if (openExport) {
+        openExport.open = false;
+        openExport.querySelector('summary')?.focus();
+      } else if (accountMenu?.open) {
         accountMenu.open = false;
         accountMenu.querySelector('summary')?.focus();
       } else if (bar.classList.contains('menu-open')) {
@@ -35,6 +39,15 @@
     bar.querySelectorAll('.site-menu a').forEach((link) => link.addEventListener('click', () => setOpen(false)));
     // Back on a wide screen, the menu is always shown, so drop the "open" state.
     window.matchMedia('(min-width: 861px)').addEventListener('change', (event) => { if (event.matches) setOpen(false); });
+  } else {
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      const openExport = document.querySelector('.export-menu[open]');
+      if (openExport) {
+        openExport.open = false;
+        openExport.querySelector('summary')?.focus();
+      }
+    });
   }
 
   // Make every row in a .click-row table open its link, not just the link text.
@@ -45,6 +58,11 @@
     return row.querySelector('a.row-cover');
   }
   document.addEventListener('click', (event) => {
+    document.querySelectorAll('.export-menu[open]').forEach((menu) => {
+      if (!menu.contains(event.target) || event.target.closest('.export-menu-links a')) {
+        menu.open = false;
+      }
+    });
     const backBtn = event.target.closest('[data-history-back]');
     if (backBtn) {
       event.preventDefault();

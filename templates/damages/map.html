@@ -10,6 +10,8 @@
   <div class="card map-card">
     <div class="section-head">
       <h1>{% trans "Public damage map" %}</h1>
+      {% url 'damages:map_export' as export_url %}
+      {% include "_export_menu.html" with export_url=export_url menu_id="map-export-menu" %}
     </div>
     <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
     · <a href="{% url 'damages:heatmap' %}">{% trans "Heat map" %}</a>
