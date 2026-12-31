@@ -380,7 +380,7 @@
         ${badgeFor(props)}
       </span>
       <span class="problem-item-place">${pinIcon}<span>${esc(placeFor(props))}</span></span>
-      ${props.repaired_on ? `<span class="problem-item-place">${iconSvg('check', 'problem-item-pin')}<span>${esc(repairedFor(props))}</span></span>` : ''}
+      ${props.repaired_on ? `<span class="problem-item-place">${iconSvg('check', 'ui-icon problem-item-pin')}<span>${esc(repairedFor(props))}</span></span>` : ''}
     `;
     button.addEventListener('click', () => selectProblem(feature));
     return button;
