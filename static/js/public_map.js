@@ -154,7 +154,7 @@
   let requestedPage = listPage;
 
   const FILTERS = {
-    all: () => true,
+    all: (p) => !p.repaired || p.recent,
     open: (p) => !p.repaired && !p.review,
     review: (p) => !!p.review,
     fixed: (p) => p.repaired,
@@ -190,6 +190,10 @@
 
   function placeFor(props) {
     return [props.street_name, props.zone].filter(Boolean).join(' · ') || T.unnamed;
+  }
+
+  function repairedFor(props) {
+    return props.repaired_on ? `${T.repairedOn} ${props.repaired_on}` : '';
   }
 
   function badgeFor(props) {
@@ -248,6 +252,9 @@
     const dateItem = props.created_at
       ? `<span class="problem-detail-meta-item">${calendarIcon}<span>${esc(props.created_at)}</span></span>`
       : '';
+    const repairedItem = props.repaired_on
+      ? `<span class="problem-detail-meta-item">${iconSvg('check', 'ui-icon ui-icon-sm')}<span>${esc(repairedFor(props))}</span></span>`
+      : '';
     detailEl.innerHTML = `
       ${media}
       <div class="problem-detail-body">
@@ -256,6 +263,7 @@
         <div class="problem-detail-meta">
           <span class="problem-detail-meta-item">${pinIcon}<span>${esc(placeFor(props))}</span></span>
           ${dateItem}
+          ${repairedItem}
         </div>
         ${props.description ? `<p class="problem-detail-desc">${esc(props.description)}</p>` : ''}
         <div class="problem-detail-actions">${action}</div>
@@ -372,6 +380,7 @@
         ${badgeFor(props)}
       </span>
       <span class="problem-item-place">${pinIcon}<span>${esc(placeFor(props))}</span></span>
+      ${props.repaired_on ? `<span class="problem-item-place">${iconSvg('check', 'problem-item-pin')}<span>${esc(repairedFor(props))}</span></span>` : ''}
     `;
     button.addEventListener('click', () => selectProblem(feature));
     return button;
@@ -412,7 +421,7 @@
         const el = document.querySelector(`[data-count="${name}"]`);
         if (el) el.textContent = count;
       }
-      const hasReports = Boolean(data.counts.all || activeZones.size);
+      const hasReports = Boolean(data.counts.all || data.counts.fixed || activeZones.size);
       hintEl.textContent = hasReports ? problemHint : T.empty;
       emptyEl.hidden = data.features.length > 0 || !hasReports;
       emptyEl.textContent = activeZones.size ? T.emptyZone : T.emptyFilter[activeFilter] || T.empty;
@@ -468,6 +477,8 @@
       if (feature && !selected && originalFilters === filters().toString()) {
         const [lng, lat] = feature.geometry.coordinates;
         map.setView([lat, lng], 16, { animate: false });
+        // An older repair is only on the map in the repair history.
+        if (!FILTERS[activeFilter](feature.properties)) applyFilter('fixed');
         selectProblem(feature, { pan: false });
       }
     } catch (error) {

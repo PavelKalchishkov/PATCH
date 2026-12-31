@@ -509,6 +509,25 @@ class RepairWorkflowTests(TestCase):
         features = self.client.get(reverse("damages:map_geojson")).json()["features"]
         self.assertIn(str(report.pk), [f["properties"]["id"] for f in features])
 
+    def test_old_repairs_leave_the_map_but_stay_in_the_history(self):
+        fixed = {str(pk) for pk in RoadReport.objects.filter(status="repaired").values_list("pk", flat=True)}
+        map_url, list_url = reverse("damages:map_geojson"), reverse("damages:map_reports")
+
+        def ids(params):
+            return {row["properties"]["id"] for row in self.client.get(map_url, params).json()["features"]}
+
+        self.assertTrue(fixed and fixed <= ids({}))
+        recent = self.client.get(list_url).json()["counts"]
+        with patch("damages.map_data.RECENT_REPAIR_DAYS", 0):
+            self.assertFalse(fixed & ids({}))
+            older = self.client.get(list_url).json()["counts"]
+            self.assertEqual((older["fixed"], older["all"]), (len(fixed), recent["all"] - len(fixed)))
+            self.assertEqual(ids({"show": "fixed"}), fixed)
+            one = next(iter(fixed))
+            feature = self.client.get(map_url, {"show": "all", "report": one}).json()["features"][0]
+            self.assertEqual((feature["properties"]["recent"], bool(feature["properties"]["repaired_on"])),
+                             (False, True))
+
     def new_report(self, x=25.953):
         return flow.submit(self.citizen.pk,self.pothole.pk,Point(x,43.84,srid=4326),
                            "https://media.example.invalid/before.jpg")
