@@ -3,7 +3,7 @@
   if (!cfgEl) return;
   const {mapUrl: markerUrl, listUrl, zonesUrl, text: T} = JSON.parse(cfgEl.textContent);
 
-  const map = L.map('public-map', { worldCopyJump: true }).setView([43.84, 25.96], 12);
+  const map = L.map('public-map', { worldCopyJump: true }).setView([43.84, 25.96], 13);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap contributors',
@@ -36,7 +36,11 @@
       const selected = activeZones.has(id);
       const style = PatchZones.style(layer.feature.properties);
       if (activeZones.size) {
-        Object.assign(style, selected ? { weight: 5, fillOpacity: 0.28 } : { opacity: 0.35, fillOpacity: 0.05 });
+        Object.assign(style, selected
+          ? { weight: 3.5, opacity: 0.95, fillOpacity: 0.22 }
+          : { weight: 1.5, opacity: 0.3, fillOpacity: 0.03 });
+      } else {
+        Object.assign(style, { weight: 2, opacity: 0.72, fillOpacity: 0.08 });
       }
       layer.setStyle(style);
       layer.getElement()?.setAttribute('aria-pressed', String(selected));
@@ -50,17 +54,6 @@
     else zoneLayer.remove();
   }
 
-  function syncExportLinks() {
-    const menu = document.getElementById('map-export-menu');
-    if (!menu) return;
-    const base = menu.dataset.baseUrl;
-    menu.querySelectorAll('a[data-export-format]').forEach((link) => {
-      const query = filters();
-      query.set('format', link.dataset.exportFormat);
-      link.href = `${base}?${query}`;
-    });
-  }
-
   function saveMapURL() {
     const url = new URL(window.location);
     if (activeFilter === 'all') url.searchParams.delete('show');
@@ -72,7 +65,6 @@
     if (Number(listPage) > 1) url.searchParams.set('page', listPage);
     else url.searchParams.delete('page');
     history.replaceState(null, '', url);
-    syncExportLinks();
   }
 
   function toggleZone(id) {
@@ -183,15 +175,15 @@
   }
 
   function markerStyle(props, active) {
-    let palette = { stroke: '#8a4a2b', fill: '#d0895a', fillActive: '#c45c2a' };
-    if (props.repaired) palette = { stroke: '#1f5e41', fill: '#3f9b6e', fillActive: '#2f7a57' };
-    if (props.review) palette = { stroke: '#244a86', fill: '#5b86c9', fillActive: '#3a63a8' };
+    let palette = { fill: '#e05600', fillActive: '#be4700' };
+    if (props.repaired) palette = { fill: '#2f7a57', fillActive: '#1f5e41' };
+    if (props.review) palette = { fill: '#3a63a8', fillActive: '#244a86' };
     return {
-      radius: active ? 11 : 8,
-      color: palette.stroke,
+      radius: active ? 11 : 8.5,
+      color: '#ffffff',
       fillColor: active ? palette.fillActive : palette.fill,
-      fillOpacity: active ? 0.95 : 0.85,
-      weight: active ? 2.5 : 1,
+      fillOpacity: 1,
+      weight: active ? 3 : 2.5,
       className: 'map-pin',
     };
   }
@@ -204,14 +196,35 @@
     return `<span class="badge ${props.review ? 'processing' : esc(props.status)}">${esc(props.status_label)}</span>`;
   }
 
+  const ICONS = document.documentElement.dataset.iconsUrl || '/static/img/icons.svg';
+  const iconSvg = (name, cls = 'ui-icon') =>
+    `<svg class="${cls}" aria-hidden="true" focusable="false"><use href="${ICONS}#${name}"></use></svg>`;
+
   function showDetail(props) {
     detailEl.hidden = !props;
     if (!props) return;
-    detailEl.classList.toggle('is-repaired', props.repaired);
-    const photo = props.photo
-      ? `<a href="${esc(props.url)}"><img class="problem-thumb" src="${esc(props.photo)}" alt="${esc(T.photo)}"></a>` : '';
+    detailEl.classList.toggle('is-repaired', !!props.repaired);
+    detailEl.classList.toggle('is-review', !!props.review);
+    detailEl.classList.toggle('is-open', !props.repaired && !props.review);
+
+    const pinIcon = iconSvg('map-pin', 'ui-icon ui-icon-sm');
+    const calendarIcon = iconSvg('calendar', 'ui-icon ui-icon-sm');
+    const closeLabel = esc(T.close || 'Close');
+    const closeBtn = `<button type="button" class="problem-detail-close" aria-label="${closeLabel}" title="${closeLabel}">${iconSvg('x', 'ui-icon')}</button>`;
+
+    const media = props.photo
+      ? `<div class="problem-detail-media">
+          <a class="problem-detail-photo-link" href="${esc(props.url)}"><img class="problem-thumb" src="${esc(props.photo)}" alt="${esc(T.photo)}"></a>
+          <div class="problem-detail-overlay">${badgeFor(props)}${closeBtn}</div>
+        </div>`
+      : '';
+    const topBar = props.photo ? '' : `<div class="problem-detail-top">${badgeFor(props)}${closeBtn}</div>`;
+
+    const btnTone = props.repaired ? 'btn-good' : (props.review ? 'btn-info' : '');
+    const primaryIsOther = Boolean(props.decide || props.reserve);
+    const wholeClass = primaryIsOther ? 'btn ghost problem-detail-cta' : `btn ${btnTone} problem-detail-cta`.replace(/\s+/g, ' ');
     let action = props.url
-      ? `<a class="btn ${props.decide ? 'ghost' : ''}" href="${esc(props.url)}">${esc(T.wholeReport)}</a>`
+      ? `<a class="${wholeClass}" href="${esc(props.url)}"><span>${esc(T.wholeReport)}</span>${iconSvg('arrow-right', 'ui-icon')}</a>`
       : `<p class="notice">${esc(T.notReviewed)}</p>`;
     if (props.decide) {
       const token = document.querySelector('#decide-token [name=csrfmiddlewaretoken]').value;
@@ -222,28 +235,48 @@
           <textarea class="input" id="decide-reason" name="reason" rows="2" maxlength="2000"></textarea>
           <label class="decide-spam"><input type="checkbox" name="is_spam" value="1"> ${esc(T.markSpam)}</label>
           <div class="decide-buttons">
-            <button class="btn decide-approve" type="submit" name="action" value="approve">✓ ${esc(T.approve)}</button>
-            <button class="btn decide-reject" type="submit" name="action" value="reject">✕ ${esc(T.reject)}</button>
+            <button class="btn decide-approve" type="submit" name="action" value="approve">${iconSvg('check', 'ui-icon ui-icon-sm')}${esc(T.approve)}</button>
+            <button class="btn decide-reject" type="submit" name="action" value="reject">${iconSvg('x', 'ui-icon ui-icon-sm')}${esc(T.reject)}</button>
           </div>
         </form>` + action;
     }
     if (props.reserve) {
-      action = `<a class="btn" href="${esc(props.reserve)}">${esc(T.reserve)}</a>`
-        + action.replace('class="btn ', 'class="btn ghost ');
+      action = `<a class="btn" href="${esc(props.reserve)}">${esc(T.reserve)}</a>` + action;
     }
     if (props.note) action = `<p class="notice">${esc(props.note)}</p>` + action;
+
+    const dateItem = props.created_at
+      ? `<span class="problem-detail-meta-item">${calendarIcon}<span>${esc(props.created_at)}</span></span>`
+      : '';
     detailEl.innerHTML = `
-      ${photo}
-      <div class="problem-detail-head">
-        <strong>${esc(titleFor(props))}</strong>
-        ${badgeFor(props)}
+      ${media}
+      <div class="problem-detail-body">
+        ${topBar}
+        <div class="problem-detail-title">${esc(titleFor(props))}</div>
+        <div class="problem-detail-meta">
+          <span class="problem-detail-meta-item">${pinIcon}<span>${esc(placeFor(props))}</span></span>
+          ${dateItem}
+        </div>
+        ${props.description ? `<p class="problem-detail-desc">${esc(props.description)}</p>` : ''}
+        <div class="problem-detail-actions">${action}</div>
       </div>
-      <p class="muted">${esc(placeFor(props))}</p>
-      ${props.description ? `<p>${esc(props.description)}</p>` : ''}
-      ${action}
     `;
+    detailEl.querySelector('.problem-detail-close')?.addEventListener('click', () => setSelection(null));
     const img = detailEl.querySelector('img');
-    img?.addEventListener('error', () => img.parentElement.remove());
+    img?.addEventListener('error', () => {
+      const mediaEl = detailEl.querySelector('.problem-detail-media');
+      const bodyEl = detailEl.querySelector('.problem-detail-body');
+      if (mediaEl && bodyEl) {
+        const fallbackTop = document.createElement('div');
+        fallbackTop.className = 'problem-detail-top';
+        const overlay = mediaEl.querySelector('.problem-detail-overlay');
+        if (overlay) {
+          while (overlay.firstChild) fallbackTop.appendChild(overlay.firstChild);
+        }
+        bodyEl.prepend(fallbackTop);
+        mediaEl.remove();
+      }
+    });
   }
 
   function markListSelection() {
@@ -329,12 +362,16 @@
     const props = feature.properties;
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'problem-item' + (props.repaired ? ' is-repaired' : '') + (props.review ? ' is-review' : '');
+    const stateClass = props.repaired ? ' is-repaired' : (props.review ? ' is-review' : ' is-open');
+    button.className = 'problem-item' + stateClass;
     button.dataset.id = props.id;
+    const pinIcon = '<svg class="problem-item-pin" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>';
     button.innerHTML = `
-      <span class="problem-item-title">${esc(titleFor(props))}</span>
-      <span class="muted">${esc(placeFor(props))}</span>
-      ${badgeFor(props)}
+      <span class="problem-item-head">
+        <span class="problem-item-title">${esc(titleFor(props))}</span>
+        ${badgeFor(props)}
+      </span>
+      <span class="problem-item-place">${pinIcon}<span>${esc(placeFor(props))}</span></span>
     `;
     button.addEventListener('click', () => selectProblem(feature));
     return button;
@@ -343,11 +380,13 @@
   function fitZones() {
     if (!showBoundaries.checked || activeZones.has('outside')) return;
     const bounds = L.latLngBounds([]);
-    for (const id of activeZones) {
-      const shape = zoneShapes.get(id);
-      if (shape) bounds.extend(shape.getBounds());
+    const shapes = activeZones.size
+      ? [...activeZones].map((id) => zoneShapes.get(id)).filter(Boolean)
+      : [...zoneShapes.values()];
+    for (const shape of shapes) bounds.extend(shape.getBounds());
+    if (bounds.isValid()) {
+      map.fitBounds(bounds, { padding: [20, 20], maxZoom: activeZones.size ? 16 : 14 });
     }
-    if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24] });
   }
 
   async function loadList(page, { focus = false } = {}) {
@@ -451,7 +490,6 @@
   map.on('moveend', queueMarkers);
   syncZoneControls();
   syncStatusControls();
-  syncExportLinks();
   loadZones();
   loadList(listPage);
   queueMarkers();

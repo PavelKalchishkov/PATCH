@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n static %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
 <section class="card">
   {% if admin_view %}
-    <a class="back-link" href="{% url 'accounts:users' %}">‹ {% trans "All accounts" %}</a>
+    <a class="back-link" href="{% url 'accounts:users' %}"><svg class="ui-icon ui-icon-sm" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#chevron-left"></use></svg><span>{% trans "All accounts" %}</span></a>
     <h2>{{ title }}</h2>
-    <p class="muted">{{ account.email }} · {{ account.get_role_display }}{% if account.email_verified %} · ✓ {% trans "Email verified" %}{% endif %}</p>
+    <p class="muted">{{ account.email }} · {{ account.get_role_display }}{% if account.email_verified %} · <svg class="ui-icon ui-icon-xs" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#check"></use></svg> {% trans "Email verified" %}{% endif %}</p>
   {% else %}
     <h2>{{ title }}</h2>
   {% endif %}

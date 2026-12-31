@@ -17,7 +17,19 @@ window.PatchZones = (() => {
 
   function label(layer, name) {
     const text = document.createElement('span');
-    text.textContent = name;
+    if (name.startsWith('🔒 ')) {
+      const iconsUrl = document.documentElement.dataset.iconsUrl || '/static/img/icons.svg';
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'ui-icon zone-lock-icon');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('focusable', 'false');
+      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      use.setAttribute('href', `${iconsUrl}#lock`);
+      svg.append(use);
+      text.append(svg, document.createTextNode(name.slice(2).trimStart()));
+    } else {
+      text.textContent = name;
+    }
     layer.bindTooltip(text, {permanent: true, direction: 'center', className: 'zone-label'});
     // Keep each name inside its own zone, and hide it when the zone is too small to hold it.
     const fit = () => {

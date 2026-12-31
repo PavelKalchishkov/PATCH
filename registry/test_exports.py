@@ -86,7 +86,6 @@ class ExportEndpointTests(TestCase):
             reverse("damages:stat_without_street_export", args=[self.east.pk]),
             reverse("damages:stat_outside_export"),
             reverse("damages:register_export"),
-            reverse("damages:map_export"),
             reverse("reports:registry_estimate_export", args=[self.extra_report.pk]),
             reverse("repairs:assignments_export"),
             reverse("repairs:assignment_export", args=[self.task.pk]),
@@ -99,7 +98,6 @@ class ExportEndpointTests(TestCase):
             reverse("damages:stat_street", args=[self.west.pk, self.west_street.pk]),
             reverse("damages:stat_outside"),
             reverse("damages:register"),
-            reverse("damages:map"),
             reverse("reports:registry_detail", args=[self.extra_report.pk]),
             reverse("repairs:assignments"),
             reverse("repairs:assignment", args=[self.task.pk]),
@@ -152,16 +150,13 @@ class ExportEndpointTests(TestCase):
         self.assertGreater(expected_count, 1)
         self.assertEqual(len(rows) - 1, expected_count)
 
-    def test_map_export_respects_zone_and_status_filters(self):
-        self.client.force_login(self.official)
-        url = reverse("damages:map_export")
-        resp = self.client.get(url, {"show": "open", "zone": str(self.east.pk), "format": "csv"})
-        self.assertEqual(resp.status_code, 200)
-        rows = list(csv.reader(io.StringIO(resp.content.decode("utf-8-sig"))))
-        data_rows = rows[1:]
-        self.assertEqual(len(data_rows), 2)
-        for row in data_rows:
-            self.assertEqual(row[0], self.east.name_bg)
+    def test_public_map_has_no_export_endpoint_or_menu(self):
+        for user in (self.official, self.admin):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get("/damages/map/export/?format=csv").status_code, 404)
+            page = self.client.get(reverse("damages:map"))
+            self.assertEqual(page.status_code, 200)
+            self.assertNotContains(page, 'class="export-menu"')
 
     def test_kss_export_includes_boq_and_vat(self):
         self.client.force_login(self.official)

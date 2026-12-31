@@ -221,22 +221,53 @@ def refresh_outside_streets(base_dir=None, *, force=False):
 
 @require_safe
 def zones(request):
-    page = paginate(request, Zone.objects.filter(is_active=True).order_by("name_bg", "pk").values_list("pk", "name_bg"))
-    counts = {}
+    show_empty = request.GET.get("empty") == "1"
+    active_zones = list(Zone.objects.filter(is_active=True).order_by("name_bg", "pk").values_list("pk", "name_bg"))
     with connection.cursor() as cursor:
-        if page:
-            cursor.execute("""
-                SELECT zone_id, sum(report_count) FROM patch_zone_stats
-                WHERE zone_id = ANY(%s) GROUP BY zone_id
-            """, [[pk for pk, _name in page]])
-            counts = dict(cursor.fetchall())
-        cursor.execute("SELECT COALESCE(sum(report_count), 0) FROM patch_zone_stats WHERE zone_id IS NULL")
-        outside_count = cursor.fetchone()[0]
+        cursor.execute("""
+            SELECT s.zone_id, sum(s.report_count)
+            FROM patch_zone_stats s
+            LEFT JOIN zones z ON z.id = s.zone_id
+            WHERE s.zone_id IS NULL OR z.is_active
+            GROUP BY s.zone_id
+        """)
+        all_counts = dict(cursor.fetchall())
+        outside_count = int(all_counts.get(None, 0) or 0)
+        total_reports = sum(int(v or 0) for v in all_counts.values())
+        cursor.execute("""
+            SELECT b.zone_id, COALESCE(sum(b.report_count), 0), sum(b.estimated_eur)
+            FROM patch_street_budget b
+            LEFT JOIN zones z ON z.id = b.zone_id
+            WHERE b.zone_id IS NULL OR z.is_active
+            GROUP BY b.zone_id
+        """)
+        budget_map = {pk: (int(pending or 0), cost) for pk, pending, cost in cursor.fetchall()}
+        outside_pending, outside_cost = budget_map.get(None, (0, None))
+        total_pending = sum(pending for pending, _cost in budget_map.values())
         cursor.execute("SELECT tasks, responded, mean_hours FROM patch_first_response_stats")
         tasks, responded, mean_hours = cursor.fetchone()
-    page.object_list = [(pk, name, counts.get(pk, 0)) for pk, name in page]
-    return render(request, "damages/stat_zones.html", {"zones": page, "outside_count": outside_count, "tasks": tasks,
-                  "responded": responded, "mean_hours": mean_hours})
+    all_rows = [
+        (pk, name, int(all_counts.get(pk, 0) or 0), *budget_map.get(pk, (0, None)))
+        for pk, name in active_zones
+    ]
+    all_rows.sort(key=lambda row: (-row[3], -row[2], row[1].casefold(), row[0]))
+    empty_zone_count = sum(1 for row in all_rows if row[2] == 0)
+    visible_rows = all_rows if show_empty else [row for row in all_rows if row[2] > 0]
+    page = paginate(request, visible_rows)
+    return render(request, "damages/stat_zones.html", {
+        "zones": page,
+        "show_empty": show_empty,
+        "empty_zone_count": empty_zone_count,
+        "show_outside": bool(outside_count or show_empty),
+        "outside_count": outside_count,
+        "outside_pending": outside_pending,
+        "outside_cost": outside_cost,
+        "total_reports": total_reports,
+        "total_pending": total_pending,
+        "tasks": tasks,
+        "responded": responded,
+        "mean_hours": mean_hours,
+    })
 
 
 @require_safe
@@ -313,11 +344,24 @@ def zone(request, zone_id):
     area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id, is_active=True)
     with connection.cursor() as cursor:
         cursor.execute("""
-            SELECT c.category, count(*) FROM patch_public_map m
+            SELECT c.category,
+                   count(*) AS total,
+                   count(*) FILTER (WHERE m.status <> 'repaired') AS pending,
+                   count(*) FILTER (WHERE m.status <> 'repaired' AND d.id IS NULL) AS missing,
+                   sum(d.estimated_repair_cost) FILTER (WHERE m.status <> 'repaired') AS cost
+            FROM patch_public_map m
             JOIN damage_catalog c ON c.damage_code = m.damage_code
-            WHERE m.zone_id = %s GROUP BY c.category
+            LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
+            WHERE m.zone_id = %s
+            GROUP BY c.category
         """, [area.pk])
-        counts = dict(cursor.fetchall())
+        cat_rows = cursor.fetchall()
+        counts = {cat: int(total or 0) for cat, total, _p, _m, _c in cat_rows}
+        total_reports = sum(counts.values())
+        total_pending = sum(int(p or 0) for _cat, _t, p, _m, _c in cat_rows)
+        total_missing = sum(int(m or 0) for _cat, _t, _p, m, _c in cat_rows)
+        cost_values = [c for _cat, _t, _p, _m, c in cat_rows if c is not None]
+        total_cost = sum(cost_values, Decimal("0.00")) if cost_values else (Decimal("0.00") if total_pending == 0 else None)
         page = paginate_sql(
             request, cursor,
             count_sql="""
@@ -376,10 +420,23 @@ def zone(request, zone_id):
             """, location_params)
             for street_id, report_id in cursor:
                 photos.setdefault(street_id, []).append(report_id)
+    categories = [(label, counts.get(code, 0)) for code, label in CATEGORY_NAMES.items()]
+    active_categories = sorted(
+        ((label, count, round(count * 100 / total_reports)) for label, count in categories if count > 0),
+        key=lambda row: (-row[1], str(row[0]).casefold()),
+    )
+    zero_categories = [label for label, count in categories if count == 0]
     page.object_list = [(*row, *budgets.get(row[0], (0, 0, 0)), photos.get(row[0], [])) for row in page]
     return render(request, "damages/stat_zone.html", {
-        "zone": area, "streets": page,
-        "categories": [(label, counts.get(code, 0)) for code, label in CATEGORY_NAMES.items()],
+        "zone": area,
+        "streets": page,
+        "categories": categories,
+        "active_categories": active_categories,
+        "zero_categories": zero_categories,
+        "total_reports": total_reports,
+        "total_pending": total_pending,
+        "total_missing": total_missing,
+        "total_cost": total_cost,
     })
 
 
@@ -529,11 +586,24 @@ def zone_export(request, zone_id):
     area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id, is_active=True)
     with connection.cursor() as cursor:
         cursor.execute("""
-            SELECT c.category, count(*) FROM patch_public_map m
+            SELECT c.category,
+                   count(*) AS total,
+                   count(*) FILTER (WHERE m.status <> 'repaired') AS pending,
+                   count(*) FILTER (WHERE m.status <> 'repaired' AND d.id IS NULL) AS missing,
+                   sum(d.estimated_repair_cost) FILTER (WHERE m.status <> 'repaired') AS cost
+            FROM patch_public_map m
             JOIN damage_catalog c ON c.damage_code = m.damage_code
-            WHERE m.zone_id = %s GROUP BY c.category
+            LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
+            WHERE m.zone_id = %s
+            GROUP BY c.category
         """, [area.pk])
-        counts = dict(cursor.fetchall())
+        cat_rows = cursor.fetchall()
+        counts = {cat: int(total or 0) for cat, total, _p, _m, _c in cat_rows}
+        total_reports = sum(counts.values())
+        total_pending = sum(int(p or 0) for _cat, _t, p, _m, _c in cat_rows)
+        total_missing = sum(int(m or 0) for _cat, _t, _p, m, _c in cat_rows)
+        cost_values = [c for _cat, _t, _p, _m, c in cat_rows if c is not None]
+        total_cost = sum(cost_values, Decimal("0.00")) if cost_values else (Decimal("0.00") if total_pending == 0 else None)
         cursor.execute("""
             WITH totals AS (
                 SELECT s.id AS street_id, count(*) AS reports

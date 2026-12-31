@@ -51,6 +51,7 @@ def public_map(request):
             "reserve": _("Reserve"),
             "reject": _("Reject"),
             "markSpam": _("Mark as spam (counts toward reporting ban)"),
+            "close": _("Close"),
             "notReviewed": _("An inspector hasn't checked this report yet. The photo appears after approval."),
             "unnamed": _("Unnamed location"),
             "empty": _("No registered problems on the map yet."),

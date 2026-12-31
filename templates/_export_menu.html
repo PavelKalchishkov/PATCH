@@ -1,9 +1,9 @@
-{% load i18n %}
+{% load i18n static %}
 {% if user.is_authenticated and user.can_moderate %}
 <details class="export-menu"{% if menu_id %} id="{{ menu_id }}"{% endif %} data-base-url="{{ export_url }}">
   <summary class="btn ghost btn-sm export-trigger">
     <span>{% trans "Export" %}</span>
-    <span class="export-chevron" aria-hidden="true">▾</span>
+    <span class="export-chevron" aria-hidden="true"><svg class="ui-icon ui-icon-sm" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#chevron-down"></use></svg></span>
   </summary>
   <div class="export-menu-links" role="menu">
     <a role="menuitem" data-export-format="xlsx" href="{{ export_url }}?{% if export_query %}{{ export_query }}&amp;{% endif %}format=xlsx">Excel (.xlsx)</a>

@@ -2528,6 +2528,42 @@ msgid ""
 "Select a marker to see the damage and its location."
 msgstr "Сигнали от регистъра. Сините още чакат проверка от инспектор. Изберете маркер, за да видите повредата и местоположението ѝ."
 
+#: templates/damages/map.html:17
+msgid "Live road damage reports. Select a marker or a zone to filter."
+msgstr "Актуални сигнали за пътни повреди. Изберете маркер или зона за филтриране."
+
+#: templates/damages/map.html:52
+msgid "Coloured areas are active zones (select to filter); grey locked zones are closed."
+msgstr "Оцветените области са активни зони (изберете за филтър), а сивите с катинар са затворени."
+
+#: templates/damages/map.html:57
+msgid "Select a report for details."
+msgstr "Изберете сигнал за подробности."
+
+#: templates/damages/stat_zones.html:40
+msgid "Show zones without reports"
+msgstr "Покажи зоните без сигнали"
+
+#: templates/damages/stat_zones.html:38
+msgid "Hide zones without reports"
+msgstr "Скрий зоните без сигнали"
+
+#: templates/damages/stat_zones.html:60
+msgid "No zones with public reports yet."
+msgstr "Все още няма зони с публични сигнали."
+
+#: templates/damages/stat_zone.html:17
+msgid "View on map"
+msgstr "Виж на картата"
+
+#: templates/damages/stat_zone.html:63
+msgid "Streets"
+msgstr "Улици"
+
+#: templates/damages/stat_zone.html:60
+msgid "No public reports in this zone yet."
+msgstr "Все още няма публични сигнали в тази зона."
+
 #: templates/damages/map.html:14
 msgid "Select one or more zones on the map to see the reports in those zones."
 msgstr "Изберете една или повече зони на картата, за да видите сигналите в тях."

@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n static %}
 {% block title %}{% if contractor %}{% trans "Edit contractor" %}{% else %}{% trans "New contractor" %}{% endif %}{% endblock %}
 {% block content %}
 <section class="card narrow-card">
-  <p><a class="back-link" href="{% url 'repairs:contracts' %}">‹ {% trans "Back to contracts" %}</a></p>
+  <p><a class="back-link" href="{% url 'repairs:contracts' %}"><svg class="ui-icon ui-icon-sm" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#chevron-left"></use></svg><span>{% trans "Back to contracts" %}</span></a></p>
   <h2>{% if contractor %}{% trans "Edit contractor" %}{% else %}{% trans "New contractor" %}{% endif %}</h2>
   <form method="post" class="contract-form">{% csrf_token %}
     {{ form.as_p }}

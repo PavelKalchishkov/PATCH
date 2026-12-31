@@ -7,15 +7,14 @@
 {% block content %}
 <section class="map-layout">
   <div class="card map-card">
-    <div class="section-head">
+    <div class="section-head map-head">
       <h1>{% trans "Public damage map" %}</h1>
-      {% url 'damages:map_export' as export_url %}
-      {% include "_export_menu.html" with export_url=export_url menu_id="map-export-menu" %}
+      <div class="head-actions">
+        <a class="btn ghost btn-sm map-sublink" href="{% url 'damages:statistics' %}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg><span>{% trans "Zone statistics" %}</span></a>
+        <a class="btn ghost btn-sm map-sublink" href="{% url 'damages:heatmap' %}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg><span>{% trans "Heat map" %}</span></a>
+      </div>
     </div>
-    <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
-    · <a href="{% url 'damages:heatmap' %}">{% trans "Heat map" %}</a>
-    <p class="muted">{% trans "Reports from the registry. Blue ones are still waiting for an inspector. Select a marker to see the damage and its location." %}</p>
-    <p class="muted">{% trans "Select one or more zones on the map to see the reports in those zones." %}</p>
+    <p class="muted map-lead">{% trans "Live road damage reports. Select a marker or a zone to filter." %}</p>
     <div class="map-control-groups">
       <div class="map-control-group" role="group" aria-labelledby="map-status-label">
         <span class="map-control-label" id="map-status-label">{% trans "Status" %}</span>
@@ -53,16 +52,13 @@
       <span>{% trans "Check your connection and try again." %}</span>
       <button type="button" class="btn btn-sm" id="map-retry">{% trans "Try again" %}</button>
     </div>
-    <div class="map-legend">
-      <span><i class="dot dot-repaired"></i>{% trans "Repaired" context "count" %}</span>
-      <span><i class="dot dot-open"></i>{% trans "Not repaired" context "count" %}</span>
-      <span><i class="dot dot-review"></i>{% trans "Awaiting review" %}</span>
-      <span class="legend-note" id="map-zone-legend" hidden><i class="zone-key"></i>{% trans "Coloured areas are the registered zones." %} {% trans "Grey zones with a lock are closed." %} {% trans "Select one or more zones on the map. Click a selected zone again to remove it from the filter." %}</span>
+    <div class="map-legend" id="map-zone-legend" hidden>
+      <span class="legend-note"><i class="zone-key"></i>{% trans "Coloured areas are active zones (select to filter); grey locked zones are closed." %}</span>
     </div>
   </div>
   <aside class="card map-aside">
     <h2>{% trans "Registered problems" %}</h2>
-    <p class="muted" id="problem-hint">{% trans "Click a pin on the map, or pick one below." %}</p>
+    <p class="muted" id="problem-hint">{% trans "Select a report for details." %}</p>
     <div id="problem-error" class="form-error" role="alert" hidden>
       <span>{% trans "Check your connection and try again." %}</span>
       <button type="button" class="btn btn-sm" id="problem-retry">{% trans "Try again" %}</button>

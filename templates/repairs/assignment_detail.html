@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% load i18n app_text %}
+{% load i18n static app_text %}
 {% block content %}
 <section class="card">
   {% if request.GET.from == "notifications" %}
-    <p><a class="btn ghost btn-sm" href="{% url 'repairs:notifications' %}">‹ {% trans "Back to notifications" %}</a></p>
+    <p><a class="btn ghost btn-sm" href="{% url 'repairs:notifications' %}"><svg class="ui-icon ui-icon-sm" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#chevron-left"></use></svg><span>{% trans "Back to notifications" %}</span></a></p>
   {% endif %}
-  <a href="{% url 'repairs:assignments' %}">‹ {% if user.is_contractor %}{% trans "My work" %}{% else %}{% trans "Repair tasks" %}{% endif %}</a>
+  <a class="back-link" href="{% url 'repairs:assignments' %}"><svg class="ui-icon ui-icon-sm" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#chevron-left"></use></svg><span>{% if user.is_contractor %}{% trans "My work" %}{% else %}{% trans "Repair tasks" %}{% endif %}</span></a>
   <div class="task-head">
     <h1>{{ task_name }}</h1>
     <div class="head-actions">
