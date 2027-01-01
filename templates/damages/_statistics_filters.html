@@ -1,0 +1,7 @@
+{% load i18n %}
+<nav class="statistics-filters" aria-label="{% trans 'Filter by status' %}">
+  {% for value, label in filters %}
+    <a class="map-filter{% if show == value %} is-active{% endif %}"
+       href="?show={{ value }}"{% if show == value %} aria-current="true"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>

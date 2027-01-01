@@ -35,6 +35,45 @@ OUTSIDE_STREETS_LOCK = 784120936
 HEATMAP_CACHE_TTL = 300
 HEATMAP_SIMPLIFY_TOLERANCE = 0.00001
 
+REPORT_FILTERS = {
+    "all": "TRUE",
+    "open": "m.status <> 'repaired'",
+    "fixed": "m.status = 'repaired'",
+}
+STREET_FILTERS = {
+    "all": "total > 0",
+    "open": "pending > 0",
+    "fixed": "repaired > 0",
+    "completed": "repaired > 0 AND pending = 0",
+    "empty": "total = 0",
+}
+
+ZONE_STREETS = """
+    WITH locations AS (
+        SELECT id, street_type || ' ' || name_bg AS name FROM streets WHERE zone_id = %s AND is_active
+    ), counts AS (
+        SELECT l.id AS street_id,
+               count(*) AS total,
+               count(*) FILTER (WHERE m.status = 'repaired') AS repaired,
+               count(*) FILTER (WHERE m.status <> 'repaired') AS pending,
+               count(*) FILTER (WHERE m.status <> 'repaired' AND d.id IS NULL) AS missing,
+               sum(d.estimated_repair_cost) AS cost
+        FROM patch_public_map m
+        LEFT JOIN locations l ON l.id = m.street_id
+        LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected AND m.status <> 'repaired'
+        WHERE m.zone_id = %s
+        GROUP BY l.id
+    ), streets_with_counts AS (
+        SELECT l.id, l.name, COALESCE(c.total, 0) AS total, COALESCE(c.repaired, 0) AS repaired,
+               COALESCE(c.pending, 0) AS pending, COALESCE(c.missing, 0) AS missing, c.cost
+        FROM locations l
+        FULL JOIN counts c ON c.street_id = l.id
+    )
+"""
+
+ZONE_STREET_ORDER = "pending DESC, repaired DESC, name NULLS LAST, id"
+REPAIRED_STREET_ORDER = "repaired DESC, pending DESC, name NULLS LAST, id"
+
 HEATMAP_QUERY = """
     WITH registered AS MATERIALIZED (
         SELECT s.id, s.street_type || ' ' || s.name_bg AS name, z.id AS zone_id, z.name_bg AS zone_name,
@@ -226,17 +265,27 @@ def zones(request):
     with connection.cursor() as cursor:
         if page:
             cursor.execute("""
-                SELECT zone_id, sum(report_count) FROM patch_zone_stats
+                SELECT zone_id, sum(report_count),
+                       COALESCE(sum(report_count) FILTER (WHERE status <> 'repaired'), 0),
+                       COALESCE(sum(report_count) FILTER (WHERE status = 'repaired'), 0)
+                FROM patch_zone_stats
                 WHERE zone_id = ANY(%s) GROUP BY zone_id
             """, [[pk for pk, _name in page]])
-            counts = dict(cursor.fetchall())
-        cursor.execute("SELECT COALESCE(sum(report_count), 0) FROM patch_zone_stats WHERE zone_id IS NULL")
-        outside_count = cursor.fetchone()[0]
+            counts = {pk: (total, pending, repaired) for pk, total, pending, repaired in cursor}
+        cursor.execute("""
+            SELECT COALESCE(sum(report_count), 0),
+                   COALESCE(sum(report_count) FILTER (WHERE status <> 'repaired'), 0),
+                   COALESCE(sum(report_count) FILTER (WHERE status = 'repaired'), 0)
+            FROM patch_zone_stats WHERE zone_id IS NULL
+        """)
+        outside_count, outside_pending, outside_repaired = cursor.fetchone()
         cursor.execute("SELECT tasks, responded, mean_hours FROM patch_first_response_stats")
         tasks, responded, mean_hours = cursor.fetchone()
-    page.object_list = [(pk, name, counts.get(pk, 0)) for pk, name in page]
-    return render(request, "damages/stat_zones.html", {"zones": page, "outside_count": outside_count, "tasks": tasks,
-                  "responded": responded, "mean_hours": mean_hours})
+    page.object_list = [(pk, name, *counts.get(pk, (0, 0, 0))) for pk, name in page]
+    return render(request, "damages/stat_zones.html", {
+        "zones": page, "outside_count": outside_count, "outside_pending": outside_pending,
+        "outside_repaired": outside_repaired, "tasks": tasks, "responded": responded, "mean_hours": mean_hours,
+    })
 
 
 @require_safe
@@ -308,133 +357,100 @@ def _ruse_road_geometries(base_dir):
     return json.dumps(snapshot["boundary"]), json.dumps(roads, ensure_ascii=False, separators=(",", ":"))
 
 
+def _zone_categories(cursor, zone_id):
+    cursor.execute("""
+        SELECT c.category, count(*),
+               count(*) FILTER (WHERE m.status <> 'repaired'),
+               count(*) FILTER (WHERE m.status = 'repaired'),
+               sum(d.estimated_repair_cost)
+        FROM patch_public_map m
+        JOIN damage_catalog c ON c.damage_code = m.damage_code
+        LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected AND m.status <> 'repaired'
+        WHERE m.zone_id = %s
+        GROUP BY c.category
+    """, [zone_id])
+    counts = {code: (total, pending, repaired, cost) for code, total, pending, repaired, cost in cursor}
+    return [(label, *counts.get(code, (0, 0, 0, None))) for code, label in CATEGORY_NAMES.items()]
+
+
 @require_safe
 def zone(request, zone_id):
     area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id, is_active=True)
+    show = request.GET.get("show", "all")
+    if show not in STREET_FILTERS:
+        show = "all"
+    where = STREET_FILTERS[show]
+    order = REPAIRED_STREET_ORDER if show in {"fixed", "completed"} else ZONE_STREET_ORDER
+    report_show = "fixed" if show == "completed" else show
+    params = (area.pk, area.pk)
     with connection.cursor() as cursor:
-        cursor.execute("""
-            SELECT c.category, count(*) FROM patch_public_map m
-            JOIN damage_catalog c ON c.damage_code = m.damage_code
-            WHERE m.zone_id = %s GROUP BY c.category
-        """, [area.pk])
-        counts = dict(cursor.fetchall())
+        categories = _zone_categories(cursor, area.pk)
         page = paginate_sql(
             request, cursor,
-            count_sql="""
-                SELECT (SELECT count(*) FROM streets WHERE zone_id = %s AND is_active) + (EXISTS (
-                    SELECT 1 FROM patch_public_map m
-                    LEFT JOIN streets s ON s.id = m.street_id AND s.is_active
-                    WHERE m.zone_id = %s AND s.id IS NULL
-                ))::int
+            count_sql=ZONE_STREETS + f"SELECT count(*) FROM streets_with_counts WHERE {where}",
+            count_params=params,
+            rows_sql=ZONE_STREETS + f"""
+                SELECT id, name, total, repaired, pending, missing, cost
+                FROM streets_with_counts WHERE {where} ORDER BY {order}
             """,
-            count_params=(area.pk, area.pk),
-            rows_sql="""
-                WITH totals AS (
-                    SELECT s.id AS street_id, count(*) AS reports
-                    FROM patch_public_map m
-                    LEFT JOIN streets s ON s.id = m.street_id AND s.is_active
-                    WHERE m.zone_id = %s
-                    GROUP BY s.id
-                ), locations AS (
-                    SELECT id, street_type || ' ' || name_bg AS name FROM streets WHERE zone_id = %s AND is_active
-                    UNION ALL SELECT NULL, NULL WHERE EXISTS (SELECT 1 FROM totals WHERE street_id IS NULL)
-                )
-                SELECT l.id, l.name, COALESCE(t.reports, 0)
-                FROM locations l
-                LEFT JOIN totals t ON t.street_id IS NOT DISTINCT FROM l.id
-                ORDER BY COALESCE(t.reports, 0) DESC, l.name NULLS LAST, l.id
-            """,
-            rows_params=(area.pk, area.pk),
+            rows_params=params,
         )
-        photos = {}
-        budgets = {}
-        if page:
-            ids = [row[0] for row in page]
-            location_params = (area.pk, [pk for pk in ids if pk is not None], None in ids)
-            cursor.execute("""
-                SELECT s.id AS street_id,
-                       count(*) AS pending,
-                       count(*) - count(d.id) AS missing,
-                       sum(d.estimated_repair_cost) AS cost
-                FROM patch_public_map m
-                LEFT JOIN streets s ON s.id = m.street_id AND s.is_active
-                LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
-                WHERE m.zone_id = %s AND m.status <> 'repaired'
-                  AND (s.id = ANY(%s) OR (s.id IS NULL AND %s))
-                GROUP BY s.id
-            """, location_params)
-            budgets = {pk: (pending, missing, 0 if pending == 0 else cost) for pk, pending, missing, cost in cursor}
-            cursor.execute("""
-                SELECT street_id, id FROM (
-                    SELECT s.id AS street_id, m.id,
-                           row_number() OVER (PARTITION BY s.id ORDER BY m.created_at DESC, m.id) AS place
-                    FROM patch_public_map m
-                    LEFT JOIN streets s ON s.id = m.street_id AND s.is_active
-                    WHERE m.zone_id = %s
-                      AND (s.id = ANY(%s) OR (s.id IS NULL AND %s))
-                ) newest WHERE place <= 3 ORDER BY street_id, place
-            """, location_params)
-            for street_id, report_id in cursor:
-                photos.setdefault(street_id, []).append(report_id)
-    page.object_list = [(*row, *budgets.get(row[0], (0, 0, 0)), photos.get(row[0], [])) for row in page]
     return render(request, "damages/stat_zone.html", {
-        "zone": area, "streets": page,
-        "categories": [(label, counts.get(code, 0)) for code, label in CATEGORY_NAMES.items()],
+        "zone": area, "streets": page, "show": show, "report_show": report_show, "categories": categories,
+        "filters": [
+            ("all", _("All with reports")),
+            ("open", _("With unrepaired reports")),
+            ("fixed", _("With repaired reports")),
+            ("completed", _("All reports repaired")),
+            ("empty", _("Without reports")),
+        ],
+        "total": sum(total for _, total, _, _, _ in categories),
+        "pending": sum(pending for _, _, pending, _, _ in categories),
+        "repaired": sum(repaired for _, _, _, repaired, _ in categories),
+        "remaining_cost": _sum_optional_cost(cost for _, _, _, _, cost in categories),
     })
+
+
+def _street_scope(zone_id, street_id):
+    if zone_id is None:
+        return None, None, "m.zone_id IS NULL", ()
+
+    area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id, is_active=True)
+    if street_id is None:
+        return area, None, """
+            m.zone_id = %s AND NOT EXISTS (
+                SELECT FROM streets s WHERE s.id = m.street_id AND s.zone_id = m.zone_id AND s.is_active
+            )
+        """, (area.pk,)
+
+    road = get_object_or_404(Street.objects.only("name_bg", "street_type", "line_geom"), pk=street_id,
+                             zone=area, is_active=True)
+    return area, road, "m.zone_id = %s AND m.street_id = %s", (area.pk, road.pk)
 
 
 @require_safe
 def street(request, zone_id=None, street_id=None):
-    if zone_id is None:
-        area = None
-        road = None
-        count_sql = "SELECT count(*) FROM patch_public_map WHERE zone_id IS NULL"
-        rows_sql = """
-            SELECT id, damage_code, name_bg, status, official_priority, created_at, ST_Y(geom), ST_X(geom)
-            FROM patch_public_map
-            WHERE zone_id IS NULL
-            ORDER BY created_at DESC, id
-        """
-        params = ()
-    else:
-        area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id, is_active=True)
-        road = get_object_or_404(Street.objects.only("name_bg", "street_type", "line_geom"), pk=street_id,
-                                 zone=area, is_active=True) if street_id is not None else None
-        if street_id is None:
-            count_sql = """
-                SELECT count(*)
-                FROM patch_public_map m
-                WHERE m.zone_id = %s
-                  AND (m.street_id IS NULL OR NOT EXISTS (
-                      SELECT 1 FROM streets s WHERE s.id = m.street_id AND s.is_active
-                  ))
-            """
-            rows_sql = """
-                SELECT m.id, m.damage_code, m.name_bg, m.status, m.official_priority, m.created_at,
-                       ST_Y(m.geom), ST_X(m.geom)
-                FROM patch_public_map m
-                WHERE m.zone_id = %s
-                  AND (m.street_id IS NULL OR NOT EXISTS (
-                      SELECT 1 FROM streets s WHERE s.id = m.street_id AND s.is_active
-                  ))
-                ORDER BY m.created_at DESC, m.id
-            """
-            params = (area.pk,)
-        else:
-            count_sql = "SELECT count(*) FROM patch_public_map WHERE zone_id = %s AND street_id = %s"
-            rows_sql = """
-                SELECT id, damage_code, name_bg, status, official_priority, created_at, ST_Y(geom), ST_X(geom)
-                FROM patch_public_map
-                WHERE zone_id = %s AND street_id = %s
-                ORDER BY created_at DESC, id
-            """
-            params = (area.pk, street_id)
+    area, road, where, params = _street_scope(zone_id, street_id)
+    show = request.GET.get("show", "all")
+    if show not in REPORT_FILTERS:
+        show = "all"
+    status_filter = REPORT_FILTERS[show]
     with connection.cursor() as cursor:
+        cursor.execute(f"""
+            SELECT count(*), count(*) FILTER (WHERE m.status = 'repaired')
+            FROM patch_public_map m WHERE {where}
+        """, params)
+        total, repaired = cursor.fetchone()
         page = paginate_sql(
             request, cursor,
-            count_sql=count_sql,
+            count_sql=f"SELECT count(*) FROM patch_public_map m WHERE {where} AND {status_filter}",
             count_params=params,
-            rows_sql=rows_sql,
+            rows_sql=f"""
+                SELECT m.id, m.damage_code, m.name_bg, m.status, m.official_priority, m.created_at,
+                       ST_Y(m.geom), ST_X(m.geom)
+                FROM patch_public_map m WHERE {where} AND {status_filter}
+                ORDER BY m.created_at DESC, m.id
+            """,
             rows_params=params,
         )
         reports, pins = [], []
@@ -447,17 +463,25 @@ def street(request, zone_id=None, street_id=None):
                          "photo": f"{reverse('damages:public_photo', args=[pk])}?size=thumb"})
     line = json.loads(road.line_geom.geojson) if road is not None and road.line_geom else None
     page.object_list = reports
-    return render(request, "damages/stat_street.html", {"zone": area, "street": road, "reports": page,
-                  "snapshot": {"line": line, "pins": pins}})
-
-
-def _street_label(road):
-    return f"{road.street_type} {road.name_bg}" if road is not None else str(_("Without assigned street"))
+    return render(request, "damages/stat_street.html", {
+        "zone": area, "street": road, "reports": page, "show": show,
+        "total": total, "pending": total - repaired, "repaired": repaired,
+        "filters": [
+            ("all", _("All")),
+            ("open", pgettext("count", "Not repaired")),
+            ("fixed", pgettext("count", "Repaired")),
+        ],
+        "snapshot": {"line": line, "pins": pins},
+    })
 
 
 def _sum_optional_cost(values):
     present = [Decimal(str(val)) for val in values if val is not None]
     return sum(present, Decimal("0.00")) if present else None
+
+
+def _street_label(road):
+    return f"{road.street_type} {road.name_bg}" if road is not None else str(_("Without assigned street"))
 
 
 @never_cache
@@ -527,64 +551,28 @@ def zones_export(request):
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def zone_export(request, zone_id):
     area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id, is_active=True)
+    show = request.GET.get("show")
+    where = STREET_FILTERS[show] if show in STREET_FILTERS else "TRUE"
+    order = REPAIRED_STREET_ORDER if show in {"fixed", "completed"} else ZONE_STREET_ORDER
+    if show not in STREET_FILTERS:
+        order = "total DESC, name NULLS LAST, id"
     with connection.cursor() as cursor:
-        cursor.execute("""
-            SELECT c.category, count(*) FROM patch_public_map m
-            JOIN damage_catalog c ON c.damage_code = m.damage_code
-            WHERE m.zone_id = %s GROUP BY c.category
-        """, [area.pk])
-        counts = dict(cursor.fetchall())
-        cursor.execute("""
-            WITH totals AS (
-                SELECT s.id AS street_id, count(*) AS reports
-                FROM patch_public_map m
-                LEFT JOIN streets s ON s.id = m.street_id AND s.is_active
-                WHERE m.zone_id = %s
-                GROUP BY s.id
-            ), budgets AS (
-                SELECT s.id AS street_id,
-                       count(*) AS pending,
-                       count(*) - count(d.id) AS missing,
-                       sum(d.estimated_repair_cost) AS cost
-                FROM patch_public_map m
-                LEFT JOIN streets s ON s.id = m.street_id AND s.is_active
-                LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
-                WHERE m.zone_id = %s AND m.status <> 'repaired'
-                GROUP BY s.id
-            ), locations AS (
-                SELECT id, street_type || ' ' || name_bg AS name FROM streets WHERE zone_id = %s AND is_active
-                UNION ALL SELECT NULL, NULL WHERE EXISTS (SELECT 1 FROM totals WHERE street_id IS NULL)
-            )
-            SELECT l.id, l.name, COALESCE(t.reports, 0),
-                   COALESCE(b.pending, 0),
-                   COALESCE(b.missing, 0),
-                   CASE WHEN COALESCE(b.pending, 0) = 0 THEN 0 ELSE b.cost END
-            FROM locations l
-            LEFT JOIN totals t ON t.street_id IS NOT DISTINCT FROM l.id
-            LEFT JOIN budgets b ON b.street_id IS NOT DISTINCT FROM l.id
-            ORDER BY COALESCE(t.reports, 0) DESC, l.name NULLS LAST, l.id
-        """, [area.pk, area.pk, area.pk])
+        categories = _zone_categories(cursor, area.pk)
+        cursor.execute(ZONE_STREETS + f"""
+            SELECT id, name, total, pending, missing, CASE WHEN pending = 0 THEN 0 ELSE cost END
+            FROM streets_with_counts WHERE {where} ORDER BY {order}
+        """, [area.pk, area.pk])
         street_rows = cursor.fetchall()
 
-    rows = []
-    sum_reports = 0
-    sum_pending = 0
-    sum_missing = 0
-    cost_values = []
-    for street_id, name, total, pending, missing, cost in street_rows:
-        total_int = int(total or 0)
-        pending_int = int(pending or 0)
-        missing_int = int(missing or 0)
-        sum_reports += total_int
-        sum_pending += pending_int
-        sum_missing += missing_int
-        cost_values.append(cost)
-        rows.append([
-            name if street_id is not None else str(_("Without assigned street")),
-            total_int, pending_int, missing_int, cost,
-        ])
-
-    cat_rows = [[str(label), int(counts.get(code, 0) or 0)] for code, label in CATEGORY_NAMES.items()]
+    rows = [
+        [name if street_id is not None else str(_("Without assigned street")), total, pending, missing, cost]
+        for street_id, name, total, pending, missing, cost in street_rows
+    ]
+    sum_reports = sum(row[1] for row in rows)
+    sum_pending = sum(row[2] for row in rows)
+    sum_missing = sum(row[3] for row in rows)
+    cost_values = [row[4] for row in rows]
+    cat_rows = [[str(label), total] for label, total, _, _, _ in categories]
     cat_total = sum(count for _, count in cat_rows)
 
     doc = ExportDocument(
@@ -627,48 +615,17 @@ def zone_export(request, zone_id):
 @require_safe
 @role_required(UserRole.MUNICIPAL_OFFICIAL, UserRole.ADMIN)
 def street_export(request, zone_id=None, street_id=None):
-    if zone_id is None:
-        area = None
-        road = None
-        rows_sql = """
+    area, road, where, params = _street_scope(zone_id, street_id)
+    status_filter = REPORT_FILTERS.get(request.GET.get("show"), REPORT_FILTERS["all"])
+    with connection.cursor() as cursor:
+        cursor.execute(f"""
             SELECT m.damage_code, m.name_bg, m.status, m.official_priority,
                    d.estimated_repair_cost, m.created_at, ST_Y(m.geom), ST_X(m.geom)
             FROM patch_public_map m
             LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
-            WHERE m.zone_id IS NULL
+            WHERE {where} AND {status_filter}
             ORDER BY m.created_at DESC, m.id
-        """
-        params = ()
-    else:
-        area = get_object_or_404(Zone.objects.only("name_bg"), pk=zone_id, is_active=True)
-        road = get_object_or_404(Street.objects.only("name_bg", "street_type"), pk=street_id,
-                                 zone=area, is_active=True) if street_id is not None else None
-        if street_id is None:
-            rows_sql = """
-                SELECT m.damage_code, m.name_bg, m.status, m.official_priority,
-                       d.estimated_repair_cost, m.created_at, ST_Y(m.geom), ST_X(m.geom)
-                FROM patch_public_map m
-                LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
-                WHERE m.zone_id = %s
-                  AND (m.street_id IS NULL OR NOT EXISTS (
-                      SELECT 1 FROM streets s WHERE s.id = m.street_id AND s.is_active
-                  ))
-                ORDER BY m.created_at DESC, m.id
-            """
-            params = (area.pk,)
-        else:
-            rows_sql = """
-                SELECT m.damage_code, m.name_bg, m.status, m.official_priority,
-                       d.estimated_repair_cost, m.created_at, ST_Y(m.geom), ST_X(m.geom)
-                FROM patch_public_map m
-                LEFT JOIN damage_detections d ON d.report_id = m.id AND d.is_selected
-                WHERE m.zone_id = %s AND m.street_id = %s
-                ORDER BY m.created_at DESC, m.id
-            """
-            params = (area.pk, street_id)
-
-    with connection.cursor() as cursor:
-        cursor.execute(rows_sql, params)
+        """, params)
         fetched = cursor.fetchall()
 
     rows = []

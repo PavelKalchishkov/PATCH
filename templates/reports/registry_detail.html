@@ -1,6 +1,9 @@
 {% extends "base.html" %}
-{% load i18n app_text %}
+{% load i18n static app_text %}
 {% block title %}{{ report.catalog.name }}{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/report_history.css' %}">
+{% endblock %}
 {% block content %}
 <section class="card">
   {% if request.GET.from == "notifications" %}
@@ -100,26 +103,48 @@
       </fieldset>
     </form>
   {% endif %}
-  <h3>{% trans "Status history" %}</h3>
-  <ol class="timeline">
-    {% for entry in history %}
-      <li class="{{ entry.new_status }}">
-        <p class="timeline-meta"><time>{{ entry.created_at|date:"d.m.Y H:i" }}</time> · {{ entry.changed_by_user.full_name|default:"—" }}</p>
-        {% if entry.old_status != entry.new_status %}
-          <p class="timeline-change"><span class="timeline-label">{% trans "Status" %}</span>
-            {% if entry.old_status %}<span class="badge {{ entry.old_status }}">{{ entry.status_change.0 }}</span><span aria-hidden="true">→</span>{% endif %}
-            <span class="badge {{ entry.new_status }}">{{ entry.status_change.1 }}</span></p>
-        {% endif %}
-        {% if entry.old_priority != entry.new_priority %}
-          <p class="timeline-change"><span class="timeline-label">{% trans "Priority" %}</span>
-            {% if entry.old_priority %}<span class="badge {{ entry.old_priority }}">{{ entry.priority_change.0 }}</span><span aria-hidden="true">→</span>{% endif %}
-            <span class="badge {{ entry.new_priority }}">{{ entry.priority_change.1 }}</span></p>
-        {% endif %}
-        {% if entry.change_reason %}<p class="timeline-reason">{{ entry.change_reason|app_text }}</p>{% endif %}
-      </li>
-    {% endfor %}
-  </ol>
-  {% include "pagination.html" with page=history %}
+  <section class="report-history" aria-labelledby="report-history-heading">
+    <h3 id="report-history-heading">{% trans "Status history" %}</h3>
+    {% if history %}
+      {% trans "Status" as status_label %}
+      {% trans "Priority" as priority_label %}
+      {% regroup history by created_at|date:"Y-m-d" as history_days %}
+      {% for day in history_days %}
+        <div class="report-history-day">
+          <h4 class="report-history-date"><time datetime="{{ day.grouper }}">{{ day.list.0.created_at|date:"d.m.Y" }}</time></h4>
+          <ol class="report-history-list" role="list">
+            {% for entry in day.list %}
+              <li class="report-history-entry {% if entry.old_status != entry.new_status %}{{ entry.new_status }}{% elif entry.old_priority != entry.new_priority %}priority-only{% endif %}">
+                <div class="report-history-body">
+                  <dl class="report-history-changes">
+                    {% if entry.old_status != entry.new_status %}
+                      {% include "reports/_history_change.html" with label=status_label previous=entry.status_change.0 current=entry.status_change.1 kind=entry.new_status only %}
+                    {% endif %}
+                    {% if entry.old_priority != entry.new_priority %}
+                      {% include "reports/_history_change.html" with label=priority_label previous=entry.priority_change.0 current=entry.priority_change.1 kind=entry.new_priority only %}
+                    {% endif %}
+                  </dl>
+                  {% if entry.change_reason %}
+                    <p class="report-history-reason">
+                      <span class="report-history-label">{% trans "Reason" %}</span>
+                      <span>{{ entry.change_reason|app_text }}</span>
+                    </p>
+                  {% endif %}
+                </div>
+                <div class="report-history-meta">
+                  <time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:"H:i" }}</time>
+                  {% if entry.changed_by_user.full_name %}<span title="{{ entry.changed_by_user.full_name }}">{{ entry.changed_by_user.full_name }}</span>{% endif %}
+                </div>
+              </li>
+            {% endfor %}
+          </ol>
+        </div>
+      {% endfor %}
+      {% include "pagination.html" with page=history %}
+    {% else %}
+      <p class="muted">{% trans "No history yet." %}</p>
+    {% endif %}
+  </section>
 </section>
 {% if user.is_admin_role %}
 <section class="card danger-zone">

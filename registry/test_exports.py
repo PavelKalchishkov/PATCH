@@ -12,7 +12,7 @@ from openpyxl import load_workbook
 
 from accounts.models import User, UserRole
 from . import workflow as flow
-from .models import BOQItem, DamageCatalog, DamageDetection, RepairTask, RoadReport, Zone
+from .models import BOQItem, DamageCatalog, DamageDetection, RepairTask, RoadReport, Street, Zone
 
 
 class ExportEndpointTests(TestCase):
@@ -145,12 +145,36 @@ class ExportEndpointTests(TestCase):
         self.client.force_login(self.official)
         resp = self.client.get(reverse("damages:stat_street_export", args=[self.west.pk, self.west_street.pk]), {"format": "csv"})
         rows = list(csv.reader(io.StringIO(resp.content.decode("utf-8-sig"))))
-        expected_count = RoadReport.objects.filter(
+        public_reports = RoadReport.objects.filter(
             zone=self.west, street=self.west_street,
             status__in=("verified", "assigned_to_task", "repaired_by_contractor", "awaiting_inspection", "repaired"),
-        ).count()
+        )
+        expected_count = public_reports.count()
         self.assertGreater(expected_count, 1)
         self.assertEqual(len(rows) - 1, expected_count)
+
+        history = self.client.get(reverse("damages:stat_street_export", args=[self.west.pk, self.west_street.pk]),
+                                  {"format": "csv", "show": "fixed"})
+        history_rows = list(csv.reader(io.StringIO(history.content.decode("utf-8-sig"))))
+        repaired_count = public_reports.filter(status="repaired").count()
+        self.assertGreater(repaired_count, 1)
+        self.assertEqual(len(history_rows) - 1, repaired_count)
+        self.assertLess(len(history_rows), len(rows))
+
+    def test_zone_export_respects_segment_filters(self):
+        self.client.force_login(self.official)
+        empty_street = Street.objects.create(zone=self.west, name_bg="Контролна отсечка")
+        url = reverse("damages:stat_zone_export", args=[self.west.pk])
+        street_name = f"{self.west_street.street_type} {self.west_street.name_bg}"
+        empty_name = f"{empty_street.street_type} {empty_street.name_bg}"
+        for show, present, absent in (("fixed", street_name, empty_name), ("empty", empty_name, street_name)):
+            with self.subTest(show=show):
+                response = self.client.get(url, {"format": "csv", "show": show})
+                self.assertEqual(response.status_code, 200)
+                rows = csv.reader(io.StringIO(response.content.decode("utf-8-sig")))
+                names = {row[0] for row in rows if row}
+                self.assertIn(present, names)
+                self.assertNotIn(absent, names)
 
     def test_map_export_respects_zone_and_status_filters(self):
         self.client.force_login(self.official)

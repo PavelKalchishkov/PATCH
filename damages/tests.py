@@ -198,7 +198,7 @@ class PerformanceStageThreeTests(TestCase):
         self.assertEqual(res.status_code, 200)
 
         # Zone statistics uses a constant number of SQL queries regardless of row count (with pagination).
-        with self.assertNumQueries(6):
+        with self.assertNumQueries(4):
             res = statistics.zone(rf.get(f"/damages/statistics/{self.west.pk}/"), self.west.pk)
         self.assertEqual(res.status_code, 200)
 
@@ -710,7 +710,7 @@ class AccessibilityAndMobileStageThreeTests(TestCase):
         cls.pothole = DamageCatalog.objects.get(damage_code="POTHOLE")
         cls.west = Zone.objects.get(code="DEMO_RUSE")
 
-    def test_skip_link_headings_data_labels_aria_tabs_and_map_labels(self):
+    def test_headings_data_labels_aria_tabs_and_map_labels(self):
         from pathlib import Path
         from django.conf import settings
 
@@ -719,10 +719,10 @@ class AccessibilityAndMobileStageThreeTests(TestCase):
         )
         workflow.moderate(self.official.pk, report.pk, "verified", "OK")
 
-        # Home: skip link, main landmark, h1 -> h2 (no h3 jump), data-label on table cells.
+        # Home: main landmark, h1 -> h2 (no h3 jump), data-label on table cells.
         home_page = self.client.get(reverse("home"))
         self.assertEqual(home_page.status_code, 200)
-        self.assertContains(home_page, 'class="skip-link" href="#main-content"')
+        self.assertNotContains(home_page, 'href="#main-content"')
         self.assertContains(home_page, '<main class="wrap" id="main-content" tabindex="-1">')
         self.assertContains(home_page, "<h1", count=1)
         self.assertNotContains(home_page, "<h3")

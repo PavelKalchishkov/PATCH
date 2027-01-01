@@ -14,31 +14,53 @@
   }
   data.pins.forEach((pin) => {
     const number = Number(pin.number);
+    const statusClass = pin.repaired ? 'repaired' : 'unrepaired';
     const height = 36;
     const width = Math.max(height, 18 + String(number).length * 9);
     const icon = L.divIcon({
       className: 'street-marker',
       iconSize: [width, height],
       iconAnchor: [width / 2, height / 2],
-      html: `<span class="street-pin ${pin.repaired ? 'repaired' : 'unrepaired'}">${number}</span>`,
+      html: `<span class="street-pin ${statusClass}">${number}</span>`,
     });
     const card = document.createElement('div');
     card.className = 'street-card';
     const image = document.createElement('img');
-    image.src = pin.photo;
+    image.className = 'street-card-image';
+    image.addEventListener('error', () => { image.hidden = true; }, {once: true});
     image.alt = '';
-    image.width = 168;
-    image.height = 112;
+    image.width = 216;
+    image.height = 120;
     image.loading = 'lazy';
+    image.src = pin.photo;
+
+    const details = document.createElement('div');
+    details.className = 'street-card-details';
+    const heading = document.createElement('div');
+    heading.className = 'street-card-heading';
+    const index = document.createElement('span');
+    index.className = 'street-card-number';
+    index.textContent = number;
     const title = document.createElement('strong');
-    title.textContent = `${pin.number}. ${pin.name}`;
+    title.className = 'street-card-title';
+    title.textContent = pin.name;
     const status = document.createElement('span');
+    status.className = `badge ${statusClass}`;
     status.textContent = pin.status;
-    card.append(image, title, status);
-    L.marker([pin.lat, pin.lng], {icon, title: `${number}. ${pin.name}`, riseOnHover: true})
-      .bindTooltip(card, {direction: 'top', offset: [0, -height / 2]})
+    heading.append(index, title);
+    details.append(heading, status);
+    card.append(image, details);
+
+    const marker = L.marker([pin.lat, pin.lng], {icon, riseOnHover: true})
+      .bindTooltip(card, {
+        className: 'street-report-tooltip',
+        direction: 'top',
+        offset: [0, -height / 2 - 8],
+        opacity: 1,
+      })
       .on('click', () => { location.href = pin.url; })
       .addTo(map);
+    marker.getElement()?.setAttribute('aria-label', `${number}. ${pin.name}`);
     bounds.extend([pin.lat, pin.lng]);
   });
   if (bounds.isValid()) map.fitBounds(bounds, {padding: [30, 30], maxZoom: 18});

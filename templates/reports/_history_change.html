@@ -1,0 +1,10 @@
+<div class="report-history-change">
+  <dt class="report-history-label">{{ label }}</dt>
+  <dd>
+    {% if previous %}<span class="report-history-previous">{{ previous }}</span>{% endif %}
+    <span class="report-history-next">
+      {% if previous %}<span class="report-history-arrow">→</span>{% endif %}
+      <strong class="badge {{ kind }}">{{ current }}</strong>
+    </span>
+  </dd>
+</div>
