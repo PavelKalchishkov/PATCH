@@ -3,7 +3,7 @@
 {% block title %}{% trans "Create cost estimate" %} · {{ report.catalog.name }}{% endblock %}
 {% block content %}
 <section class="card">
-  <p><a class="back-link" href="{% url 'reports:registry_detail' report.pk %}">‹ {{ report.catalog.name }} · {{ report.zone_label }}</a></p>
+  <p><a class="back-link" href="{% url 'reports:registry_detail' report.pk %}"><svg class="ui-icon ui-icon-sm" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#chevron-left"></use></svg><span>{{ report.catalog.name }} · {{ report.zone_label }}</span></a></p>
   <h2>{% trans "Create cost estimate" %}</h2>
   {% if report.catalog.repair_method %}
     <p class="muted">{{ report.catalog.repair_method }}</p>

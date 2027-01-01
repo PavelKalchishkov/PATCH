@@ -9,22 +9,71 @@
 <section class="card">
   <div class="section-head">
     <h1>{% trans "Zone statistics" %}</h1>
-    {% url 'damages:statistics_export' as export_url %}
-    {% include "_export_menu.html" with export_url=export_url %}
+    <div class="head-actions">
+      <a class="btn ghost btn-sm map-sublink" href="{% url 'damages:heatmap' %}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg><span>{% trans "Heat map" %}</span></a>
+      {% url 'damages:statistics_export' as export_url %}
+      {% include "_export_menu.html" with export_url=export_url %}
+    </div>
   </div>
-  <a href="{% url 'damages:heatmap' %}">{% trans "Heat map" %}</a>
-  {% trans "Public reports" as reports_label %}
-  <table class="table">
-    <thead><tr><th>{% trans "Zone" %}</th><th>{% trans "Public reports" %}</th></tr></thead>
-    <tbody>{% for id, name, count in zones %}
-      <tr><td><a href="{% url 'damages:stat_zone' id %}">{{ name }}</a></td><td data-label="{{ reports_label }}">{{ count }}</td></tr>
-    {% empty %}<tr><td colspan="2">{% trans "No zones." %}</td></tr>{% endfor %}
-      <tr><td><a href="{% url 'damages:stat_outside' %}">{% trans "Outside registered zones" %}</a></td><td data-label="{{ reports_label }}">{{ outside_count }}</td></tr>
+  <dl class="stat-kpis">
+    <div>
+      <dt>{% trans "Public reports" %}</dt>
+      <dd>{{ total_reports }}</dd>
+    </div>
+    <div{% if total_pending %} class="is-accent"{% endif %}>
+      <dt>{% trans "Not repaired" context "count" %}</dt>
+      <dd>{{ total_pending }}</dd>
+    </div>
+    <div>
+      <dt>{% trans "First response (average)" %}</dt>
+      <dd>{% if mean_hours != None %}{{ mean_hours|floatformat:2 }} {% trans "hours" %}{% else %}—{% endif %}</dd>
+    </div>
+    <div>
+      <dt>{% trans "Recorded responses" %}</dt>
+      <dd>{{ responded }} / {{ tasks }}</dd>
+    </div>
+  </dl>
+  {% if empty_zone_count or show_empty %}
+  <div class="stat-table-bar">
+    {% if show_empty %}
+      <a class="btn ghost btn-sm stat-empty-toggle is-active" href="{% url 'damages:statistics' %}">{% trans "Hide zones without reports" %}</a>
+    {% else %}
+      <a class="btn ghost btn-sm stat-empty-toggle" href="?empty=1">{% trans "Show zones without reports" %} <span class="tab-count">{{ empty_zone_count }}</span></a>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% trans "Public reports" as reports_label %}{% trans "Not repaired" context "count" as pending_label %}{% trans "Estimated cost" as cost_label %}
+  <table class="table stat-zones-table">
+    <thead>
+      <tr>
+        <th scope="col">{% trans "Zone" %}</th>
+        <th scope="col" class="num">{{ reports_label }}</th>
+        <th scope="col" class="num">{{ pending_label }}</th>
+        <th scope="col" class="num">{{ cost_label }} (EUR)</th>
+      </tr>
+    </thead>
+    <tbody>{% for id, name, count, pending, cost in zones %}
+      <tr class="click-row">
+        <td><a class="row-cover" href="{% url 'damages:stat_zone' id %}">{{ name }}</a></td>
+        <td class="num {% if count %}stat-num-strong{% else %}stat-num-zero{% endif %}" data-label="{{ reports_label }}">{{ count }}</td>
+        <td class="num {% if pending %}stat-num-warn{% else %}stat-num-zero{% endif %}" data-label="{{ pending_label }}">{{ pending }}</td>
+        <td class="num {% if cost != None %}stat-cost{% else %}stat-num-zero{% endif %}" data-label="{{ cost_label }} (EUR)">{% if cost != None %}{{ cost|floatformat:2 }} €{% else %}—{% endif %}</td>
+      </tr>
+    {% empty %}
+      {% if not show_outside %}
+      <tr><td colspan="4" class="muted">{% if show_empty %}{% trans "No zones." %}{% else %}{% trans "No zones with public reports yet." %}{% endif %}</td></tr>
+      {% endif %}
+    {% endfor %}
+    {% if show_outside %}
+      <tr class="click-row">
+        <td><a class="row-cover" href="{% url 'damages:stat_outside' %}">{% trans "Outside registered zones" %}</a></td>
+        <td class="num {% if outside_count %}stat-num-strong{% else %}stat-num-zero{% endif %}" data-label="{{ reports_label }}">{{ outside_count }}</td>
+        <td class="num {% if outside_pending %}stat-num-warn{% else %}stat-num-zero{% endif %}" data-label="{{ pending_label }}">{{ outside_pending }}</td>
+        <td class="num {% if outside_cost != None %}stat-cost{% else %}stat-num-zero{% endif %}" data-label="{{ cost_label }} (EUR)">{% if outside_cost != None %}{{ outside_cost|floatformat:2 }} €{% else %}—{% endif %}</td>
+      </tr>
+    {% endif %}
     </tbody>
   </table>
   {% include "pagination.html" with page=zones %}
-  <h2>{% trans "Time to first contractor response" %}</h2>
-  <p>{% trans "Average for all zones" %} · <strong>{% if mean_hours != None %}{{ mean_hours|floatformat:2 }} {% trans "hours" %}{% else %}—{% endif %}</strong></p>
-  <p>{% blocktrans %}{{ responded }} of {{ tasks }} assignments have a recorded response. Acceptance, a postponement request or a refusal counts once per assignment.{% endblocktrans %}</p>
 </section>
 {% endblock %}

@@ -63,32 +63,122 @@
     }
   }
 
-  function popup(p, kind) {
-    const node = document.createElement('div');
+  const ICONS = document.documentElement.dataset.iconsUrl || '/static/img/icons.svg';
+
+  function makeIcon(name, className = 'ui-icon') {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', className);
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+    use.setAttribute('href', `${ICONS}#${name}`);
+    svg.append(use);
+    return svg;
+  }
+
+  function makePopupElement(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    return el;
+  }
+
+  function makePopupRow(label, valueNode) {
+    const row = makePopupElement('div', 'heat-popup-row');
+    row.append(makePopupElement('dt', '', label));
+    const dd = makePopupElement('dd', '');
+    dd.append(valueNode);
+    row.append(dd);
+    return row;
+  }
+
+  function makePriorityBadge(priority) {
+    const valid = priorities.includes(priority);
+    const badge = makePopupElement('span', valid ? `badge ${priority}` : 'badge', T[priority] || '—');
+    return badge;
+  }
+
+  function popupAccent(kind, shape) {
+    return kind === 'unmatched_report' ? pointColor : (shape?.options?.color || neutral);
+  }
+
+  function popup(p, kind, shape) {
     const report = kind === 'unmatched_report';
-    const title = document.createElement('strong');
-    title.textContent = report ? p.damage : p.street + ' · ' + p.zone;
-    node.append(title);
-    const rows = [
-      [T.priorityLabel, T[p.priority] || '—'],
-      [T.repairCostLabel, p.cost === null ? '—' : euro.format(p.cost)],
-    ];
+    const card = makePopupElement('div', 'heat-popup-card');
+    card.style.setProperty('--popup-accent', popupAccent(kind, shape));
+
+    const head = makePopupElement('div', 'heat-popup-head');
+    head.append(makePopupElement('div', 'heat-popup-title', report ? p.damage : p.street));
     if (!report) {
-      rows.unshift([T.activeLabel, number.format(p.active)]);
-      rows.push([T.noEstimate, number.format(p.active - p.estimated)]);
+      const meta = makePopupElement('div', 'heat-popup-meta');
+      const marker = makePopupElement(
+        'span',
+        kind === 'outside_street' ? 'heat-popup-marker is-outside' : 'heat-popup-marker'
+      );
+      marker.setAttribute('aria-hidden', 'true');
+      meta.append(marker, makePopupElement('span', '', p.zone));
+      head.append(meta);
     }
-    for (const [label, value] of rows) {
-      const line = document.createElement('div');
-      line.textContent = label + ' · ' + value;
-      node.append(line);
+    card.append(head);
+
+    const body = makePopupElement('div', 'heat-popup-body');
+    if (!report && !p.active) {
+      const empty = makePopupElement('div', 'heat-popup-empty');
+      const dot = makePopupElement('span', 'heat-popup-dot');
+      dot.setAttribute('aria-hidden', 'true');
+      empty.append(dot, makePopupElement('span', '', T.noActive));
+      body.append(empty);
+    } else if (!report) {
+      const metrics = makePopupElement('div', 'heat-popup-metrics');
+      const activeTile = makePopupElement('div', 'heat-popup-metric');
+      activeTile.append(
+        makePopupElement('span', 'heat-popup-metric-label', T.activeLabel),
+        makePopupElement('span', 'heat-popup-metric-value', number.format(p.active))
+      );
+      const costMissing = p.cost === null;
+      const costTile = makePopupElement('div', 'heat-popup-metric');
+      costTile.append(
+        makePopupElement('span', 'heat-popup-metric-label', T.repairCostLabel),
+        makePopupElement(
+          'span',
+          costMissing ? 'heat-popup-metric-value is-muted' : 'heat-popup-metric-value',
+          costMissing ? '—' : euro.format(p.cost)
+        )
+      );
+      metrics.append(activeTile, costTile);
+      body.append(metrics);
+
+      const rows = makePopupElement('dl', 'heat-popup-rows');
+      rows.append(makePopupRow(T.priorityLabel, makePriorityBadge(p.priority)));
+      const unestimated = p.active - p.estimated;
+      if (unestimated > 0) {
+        rows.append(makePopupRow(T.noEstimate, makePopupElement('span', 'heat-popup-num', number.format(unestimated))));
+      }
+      body.append(rows);
+    } else {
+      const rows = makePopupElement('dl', 'heat-popup-rows');
+      rows.append(makePopupRow(T.reportPriorityLabel || T.priorityLabel, makePriorityBadge(p.priority)));
+      const costMissing = p.cost === null;
+      const costNode = makePopupElement(
+        'span',
+        costMissing ? 'heat-popup-num is-muted' : 'heat-popup-num',
+        costMissing ? T.noEstimate : euro.format(p.cost)
+      );
+      rows.append(makePopupRow(T.repairCostLabel, costNode));
+      body.append(rows);
     }
+    card.append(body);
+
     if (p.url) {
-      const link = document.createElement('a');
+      const foot = makePopupElement('div', 'heat-popup-foot');
+      const link = makePopupElement('a', 'heat-popup-action');
       link.href = p.url;
-      link.textContent = report ? T.reportDetails : T.streetStatistics;
-      node.append(link);
+      const chevron = makeIcon('chevron-right');
+      link.append(makePopupElement('span', '', report ? T.reportDetails : T.streetStatistics), chevron);
+      foot.append(link);
+      card.append(foot);
     }
-    return node;
+    return card;
   }
 
   function streetStroke(active) {
@@ -103,7 +193,9 @@
       onEachFeature(feature, shape) {
         // Only clicks on the map background should clear the street selection.
         shape.options.bubblingMouseEvents = false;
-        shape.bindPopup(() => popup(feature.properties, kind));
+        shape.bindPopup(() => popup(feature.properties, kind, shape), {
+          className: 'heat-popup', maxWidth: 320, minWidth: 244,
+        });
         if (kind === 'street' || kind === 'outside_street') {
           shape.on('mouseover', () => {
             hoveredStreet = shape;
@@ -220,9 +312,16 @@
     });
     hoveredStreet?.setStyle(hoverStroke);
     if (selectedStroke) selectedStroke.setStyle({color: selectedStreet.options.color});
+    if (selectedStreet?.isPopupOpen?.()) {
+      const card = selectedStreet.getPopup()?.getElement()?.querySelector('.heat-popup-card');
+      if (card) card.style.setProperty('--popup-accent', selectedStreet.options.color || neutral);
+    }
   }
 
   map.on('click', clearSelection);
+  map.on('popupclose', (event) => {
+    if (event.popup?._source === selectedStreet) clearSelection();
+  });
   for (const button of modeButtons) button.addEventListener('click', () => {
     mode = button.dataset.mode;
     display();

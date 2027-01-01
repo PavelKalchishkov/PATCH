@@ -76,7 +76,7 @@
         <td>
           <a class="report-count-link" href="{% url 'accounts:user_reports' account.id %}"
              title="{% blocktrans with name=account.full_name %}See all reports by {{ name }}{% endblocktrans %}">
-            {% blocktrans count counter=account.report_count %}{{ counter }} report{% plural %}{{ counter }} reports{% endblocktrans %} ›
+            {% blocktrans count counter=account.report_count %}{{ counter }} report{% plural %}{{ counter }} reports{% endblocktrans %}<svg class="ui-icon ui-icon-sm" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#chevron-right"></use></svg>
           </a>
         </td>
         <td class="row-actions">

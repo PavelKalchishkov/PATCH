@@ -23,7 +23,6 @@ urlpatterns = [
     path("statistics/<int:zone_id>/without-street/", statistics.street, name="stat_without_street"),
     path("statistics/<int:zone_id>/without-street/export/", statistics.street_export, name="stat_without_street_export"),
     path("map/", views.public_map, name="map"),
-    path("map/export/", map_data.map_export, name="map_export"),
     path("map.geojson", map_data.map_geojson, name="map_geojson"),
     path("map/reports.json", map_data.report_list, name="map_reports"),
     path("map/<uuid:report_id>/", views.public_report, name="public_report"),

@@ -3,7 +3,7 @@
 {% block title %}{% trans "Mark finished" %}{% endblock %}
 {% block content %}
 <section class="card narrow-card">
-  <a href="{% url 'repairs:assignment' task.pk %}">‹ {{ task.name }}</a>
+  <a class="back-link" href="{% url 'repairs:assignment' task.pk %}"><svg class="ui-icon ui-icon-sm" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#chevron-left"></use></svg><span>{{ task.name }}</span></a>
   <h1>{% trans "Mark finished" %}</h1>
   <p class="muted">{{ item.report.catalog.name }} · {% if item.report.street %}{{ item.report.street.street_type }} {{ item.report.street.name_bg }}, {% endif %}{{ item.report.zone_label }}</p>
   <form method="post" enctype="multipart/form-data" id="proof-form"

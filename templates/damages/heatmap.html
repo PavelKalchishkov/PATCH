@@ -11,6 +11,7 @@
          data-active-label="{% trans 'Active damages' %}"
          data-no-active="{% trans 'No active damages reported' %}"
          data-priority-label="{% trans 'Highest priority' %}"
+         data-report-priority-label="{% trans 'Priority' %}"
          data-repair-cost-label="{% trans 'Estimated repair cost' %}"
          data-no-estimate="{% trans 'Without estimate' %}"
          data-street-statistics="{% trans 'Street segment statistics' %}"
@@ -19,14 +20,23 @@
          data-report-details="{% trans 'View report' %}"
          data-low="{% trans 'Low' %}" data-medium="{% trans 'Medium' %}"
          data-high="{% trans 'High' %}" data-critical="{% trans 'Critical' %}">
-  <a href="{% url 'damages:map' %}">{% trans "Public map" %}</a> ·
-  <a href="{% url 'damages:statistics' %}">{% trans "Zone statistics" %}</a>
-  <h1>{% trans "Heat map" %}</h1>
-  <p>{% trans "Street colors show confirmed damage that is still open. Dashed lines mark streets outside registered zones. Dots show reports without a matched street." %}</p>
-  <div class="map-filters" role="group" aria-label="{% trans 'Color by' %}">
-    <button type="button" class="map-filter is-active" data-mode="active" aria-pressed="true">{% trans "Active damages" %}</button>
-    <button type="button" class="map-filter" data-mode="priority" aria-pressed="false">{% trans "Priority" %}</button>
-    <button type="button" class="map-filter" data-mode="cost" aria-pressed="false">{% trans "Estimated repair cost" %} (EUR)</button>
+  <div class="section-head map-head">
+    <h1>{% trans "Heat map" %}</h1>
+    <div class="head-actions">
+      <a class="btn ghost btn-sm map-sublink" href="{% url 'damages:map' %}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15"/><path d="M15 6v15"/></svg><span>{% trans "Public map" %}</span></a>
+      <a class="btn ghost btn-sm map-sublink" href="{% url 'damages:statistics' %}"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 20V10"/><path d="M12 20V4"/><path d="M6 20v-6"/></svg><span>{% trans "Zone statistics" %}</span></a>
+    </div>
+  </div>
+  <p class="muted map-lead">{% trans "Street colors show confirmed damage that is still open. Dashed lines mark streets outside registered zones. Dots show reports without a matched street." %}</p>
+  <div class="map-control-groups">
+    <div class="map-control-group heat-control-group" role="group" aria-labelledby="heat-mode-label">
+      <span class="map-control-label" id="heat-mode-label">{% trans "Color by" %}</span>
+      <div class="map-filters">
+        <button type="button" class="map-filter is-active" data-mode="active" aria-pressed="true">{% trans "Active damages" %}</button>
+        <button type="button" class="map-filter" data-mode="priority" aria-pressed="false">{% trans "Priority" %}</button>
+        <button type="button" class="map-filter" data-mode="cost" aria-pressed="false">{% trans "Estimated repair cost" %} (EUR)</button>
+      </div>
+    </div>
   </div>
   <p class="muted" id="heat-status" role="status" hidden></p>
   <button type="button" class="btn ghost btn-sm" id="heat-retry" hidden>{% trans "Try again" %}</button>

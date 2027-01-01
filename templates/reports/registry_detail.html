@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% load i18n app_text %}
+{% load i18n static app_text %}
 {% block title %}{{ report.catalog.name }}{% endblock %}
 {% block content %}
 <section class="card">
   {% if request.GET.from == "notifications" %}
-    <p><a class="btn ghost btn-sm" href="{% url 'repairs:notifications' %}">‹ {% trans "Back to notifications" %}</a></p>
+    <p><a class="btn ghost btn-sm" href="{% url 'repairs:notifications' %}"><svg class="ui-icon ui-icon-sm" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#chevron-left"></use></svg><span>{% trans "Back to notifications" %}</span></a></p>
   {% endif %}
   <h2>{{ report.catalog.name }}</h2>
   <p>{{ report.zone_label }}{% if report.street %} · {{ report.street.street_type }} {{ report.street.name_bg }}{% endif %}</p>
@@ -107,12 +107,12 @@
         <p class="timeline-meta"><time>{{ entry.created_at|date:"d.m.Y H:i" }}</time> · {{ entry.changed_by_user.full_name|default:"—" }}</p>
         {% if entry.old_status != entry.new_status %}
           <p class="timeline-change"><span class="timeline-label">{% trans "Status" %}</span>
-            {% if entry.old_status %}<span class="badge {{ entry.old_status }}">{{ entry.status_change.0 }}</span><span aria-hidden="true">→</span>{% endif %}
+            {% if entry.old_status %}<span class="badge {{ entry.old_status }}">{{ entry.status_change.0 }}</span><svg class="ui-icon ui-icon-sm" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#arrow-right"></use></svg>{% endif %}
             <span class="badge {{ entry.new_status }}">{{ entry.status_change.1 }}</span></p>
         {% endif %}
         {% if entry.old_priority != entry.new_priority %}
           <p class="timeline-change"><span class="timeline-label">{% trans "Priority" %}</span>
-            {% if entry.old_priority %}<span class="badge {{ entry.old_priority }}">{{ entry.priority_change.0 }}</span><span aria-hidden="true">→</span>{% endif %}
+            {% if entry.old_priority %}<span class="badge {{ entry.old_priority }}">{{ entry.priority_change.0 }}</span><svg class="ui-icon ui-icon-sm" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#arrow-right"></use></svg>{% endif %}
             <span class="badge {{ entry.new_priority }}">{{ entry.priority_change.1 }}</span></p>
         {% endif %}
         {% if entry.change_reason %}<p class="timeline-reason">{{ entry.change_reason|app_text }}</p>{% endif %}

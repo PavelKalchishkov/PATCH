@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% load i18n %}
+{% load i18n static %}
 {% block title %}{% trans "Profile" %}{% endblock %}
 {% block content %}
 <section class="card profile-head">
@@ -11,7 +11,7 @@
       <span class="badge {% if user.is_active %}verified{% else %}rejected{% endif %}">{% if user.is_active %}{% trans "Active" %}{% else %}{% trans "Blocked" %}{% endif %}</span>
       <span class="badge">{{ user.get_role_display }}</span>
       {% if user.email_verified %}
-        <span class="badge verified" title="{% trans 'Your email address is confirmed' %}">✓ {% trans "Email verified" %}</span>
+        <span class="badge verified" title="{% trans 'Your email address is confirmed' %}"><svg class="ui-icon ui-icon-xs" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#check"></use></svg>{% trans "Email verified" %}</span>
       {% else %}
         <span class="badge scheduled_for_repair">{% trans "Email not verified" %}</span>
       {% endif %}
@@ -35,7 +35,7 @@
     <p class="muted">{% trans "Your name and email are shown to inspectors on your reports. You sign in with your email." %}</p>
     {% if user.email_verified %}
       <div class="verify-box is-verified">
-        <strong>✓ {% trans "Your email address is verified" %}</strong>
+        <strong class="verify-heading"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="{% static 'img/icons.svg' %}#check"></use></svg>{% trans "Your email address is verified" %}</strong>
         <span class="muted small">{% blocktrans with email=user.email date=user.email_verified_at|date:"d.m.Y" %}{{ email }}, confirmed on {{ date }}. Your reports show as coming from a verified account.{% endblocktrans %}</span>
       </div>
     {% else %}
