@@ -599,11 +599,6 @@ def zone_export(request, zone_id):
         """, [area.pk])
         cat_rows = cursor.fetchall()
         counts = {cat: int(total or 0) for cat, total, _p, _m, _c in cat_rows}
-        total_reports = sum(counts.values())
-        total_pending = sum(int(p or 0) for _cat, _t, p, _m, _c in cat_rows)
-        total_missing = sum(int(m or 0) for _cat, _t, _p, m, _c in cat_rows)
-        cost_values = [c for _cat, _t, _p, _m, c in cat_rows if c is not None]
-        total_cost = sum(cost_values, Decimal("0.00")) if cost_values else (Decimal("0.00") if total_pending == 0 else None)
         cursor.execute("""
             WITH totals AS (
                 SELECT s.id AS street_id, count(*) AS reports
